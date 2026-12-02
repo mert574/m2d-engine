@@ -37,7 +37,8 @@
   "allowScripts": {
     "esbuild@0.21.5": true,
     "webgpu@0.6.2": true,
-    "@onirenaud/node-webgl@0.2.0": true
+    "@onirenaud/node-webgl@0.2.0": true,
+    "fsevents@2.3.3": true
   },
   "devDependencies": {
     "oxlint": "1.66.0",
