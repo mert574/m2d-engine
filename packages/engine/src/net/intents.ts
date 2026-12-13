@@ -103,8 +103,8 @@ export type AnyArg = ArgType<never, unknown>;
 export type ResolvedArgs<A> = { [F in keyof A]: A[F] extends ArgType<never, infer R> ? R : never };
 
 /** One intent as a game declares it. */
-export interface IntentDeclaration<A extends Record<string, AnyArg>> {
-  args?: A;
+export interface IntentDeclaration<A> {
+  args?: A & Record<string, AnyArg>;
   /** Per second per player (default 5). */
   rate?: number;
   /** Returns `reject(reason)` to refuse; anything else is success. */
@@ -247,7 +247,7 @@ export function entity<T extends Entity = Entity>({ actor, owned = false, within
  * `args` declaration: `int()` a number, `entity()` the live Entity,
  * `oneOf(['a', 'b'])` the literal union.
  */
-export function defineIntents<T extends Record<string, Record<string, AnyArg>>>(
+export function defineIntents<T extends Record<string, unknown>>(
   declarations: { [K in keyof T]: IntentDeclaration<T[K]> }
 ): IntentSet {
   return new IntentSet(declarations as Record<string, IntentDeclaration<Record<string, AnyArg>>>);

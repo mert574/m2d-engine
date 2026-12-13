@@ -67,7 +67,7 @@ export const BUILTIN_CONSTRAINTS: ReadonlyMap<string, ConstraintClass> = new Map
 
 /**
  * Where each built-in lives under `m2d-engine/`, for an editor to write a
- * registration import. One entry per built-in; `builtins.test.js` holds the
+ * registration import. One entry per built-in; `builtins.test.ts` holds the
  * two maps to the same keys and each path to exporting its class.
  */
 export const BUILTIN_MODULES: ReadonlyMap<string, string> = new Map(Object.entries({

@@ -72,7 +72,7 @@
  * - **`raycast` returns every body crossing the segment, nearest first**,
  *   each with the hit point, surface normal and distance.
  *
- * `test/physics.test.js` is this contract written as executable, tolerance-
+ * `test/physics.test.ts` is this contract written as executable, tolerance-
  * based tests.
  */
 
@@ -125,8 +125,9 @@ interface SharedPhysicsWorld {
  */
 export type PhysicsWorld = PhysicsWorld2D | PhysicsWorld3D;
 
-export type PhysicsWorld2D = SharedPhysicsWorld & RapierPhysicsWorld;
-export type PhysicsWorld3D = SharedPhysicsWorld & RapierPhysicsWorld3D;
+// The backend first: a call that fits both signatures gets the backend's answer.
+export type PhysicsWorld2D = RapierPhysicsWorld & SharedPhysicsWorld;
+export type PhysicsWorld3D = RapierPhysicsWorld3D & SharedPhysicsWorld;
 
 /**
  * What `createPhysicsWorld` takes. The dimension picks the rest: gravity is

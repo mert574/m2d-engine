@@ -81,7 +81,7 @@ const DEFAULT_THEME: Theme = {
 };
 
 export class Road extends Entity {
-  /** It paints the view, not its body: never culled (core/viewCull.js). */
+  /** It paints the view, not its body: never culled (core/viewCull.ts). */
   override get drawBounds(): null {
     return null;
   }

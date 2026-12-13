@@ -1,10 +1,9 @@
 {
-  // The engine's TypeScript tests: the source's settings plus Node's types,
-  // which the source itself never sees (it runs in a browser too). The
-  // JavaScript tests are parsed, not checked, until phase 15 converts them.
+  // The engine's tests and Vitest configs: the source's settings plus Node's
+  // types, which the source itself never sees (it runs in a browser too).
   "extends": "../tsconfig.json",
   "compilerOptions": {
     "types": ["node"]
   },
-  "include": ["**/*.ts", "../src/**/*"]
+  "include": ["**/*.ts", "../src/**/*", "../*.config.ts"]
 }

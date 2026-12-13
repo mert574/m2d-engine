@@ -120,7 +120,7 @@ export default async function start(canvas: HTMLCanvasElement): Promise<M2D> {
     setGravity(gravity() - event.scroll!.y * 2);
   });
   game.input.on('pinch', (event) => {
-    log(`pinch scale ${(event.scale as number).toFixed(2)}`, event);
+    log(`pinch scale ${event.scale!.toFixed(2)}`, event);
     setGravity(gravity() * (event.scaleDelta as number));
   });
 

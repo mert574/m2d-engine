@@ -55,7 +55,7 @@ placeable rather than invisible. For constraints the engine gained one
 narrow rule: the base's `static params = {}` still means "nothing
 settable", but a class that sets **`params = null`** opts out of the
 check and takes any bag — the placeholder's move, pinned in
-`sceneConstraints.test.js`, no behaviour change for any real class.
+`sceneConstraints.test.ts`, no behaviour change for any real class.
 
 Asset URLs were the other gap: a File System Access folder is not
 served, so a scene's `textures/...` reach nothing. `assetUrls.ts`

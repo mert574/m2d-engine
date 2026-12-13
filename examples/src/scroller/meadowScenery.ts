@@ -122,7 +122,7 @@ function drawStrip(
 const plane = (description: string) => s.array(s.ref('image'), { description });
 
 export class Meadow extends Entity {
-  /** It paints the view, not its body: never culled (core/viewCull.js). */
+  /** It paints the view, not its body: never culled (core/viewCull.ts). */
   override get drawBounds(): null {
     return null;
   }
@@ -327,7 +327,7 @@ export class Meadow extends Entity {
 }
 
 export class ForeMeadow extends Entity {
-  /** It paints the view, not its body: never culled (core/viewCull.js). */
+  /** It paints the view, not its body: never culled (core/viewCull.ts). */
   override get drawBounds(): null {
     return null;
   }

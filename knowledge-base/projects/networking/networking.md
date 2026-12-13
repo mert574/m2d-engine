@@ -12,7 +12,7 @@ Goal: multiplayer through an authoritative server, with no networking code in th
 
 ## Backlog
 
-**3D online.** A 3D match runs headless, and two yard clients agree on every transform (`server3d.test.js`). Reviewed against the code on 17 Nov 2026.
+**3D online.** A 3D match runs headless, and two yard clients agree on every transform (`server3d.test.ts`). Reviewed against the code on 17 Nov 2026.
 
 | Gap | Done when |
 | --- | --- |
@@ -20,7 +20,7 @@ Goal: multiplayer through an authoritative server, with no networking code in th
 | Prediction (`Predictor` refuses 3D) | The local hero predicts and reconciles. The yard's hero already steers from the tick's `input.heading`, which is what a replay feeds it |
 | Interpolation (a 3D replica draws the latest server transform) | Remote entities blend between states, with rotations slerped |
 | Interest measures x and y (`Replicator.#relevant`) | Interest and event culling measure ground or full distance in 3D, documented in metres |
-| No 3D demo online | The yard joins with `?online=`, with a two-client test like `keepOnline.test.js` |
+| No 3D demo online | The yard joins with `?online=`, with a two-client test like `keepOnline.test.ts` |
 | `guide/multiplayer.md` says prediction and interpolation are 2D only | That sentence is gone |
 
 **Datagrams over WebTransport.** Larger than it looks:

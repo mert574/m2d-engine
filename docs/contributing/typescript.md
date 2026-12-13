@@ -1,10 +1,10 @@
 # TypeScript
 
-The repository is moving to TypeScript throughout, one phase at a time
-(`knowledge-base/projects/types`). The sources of the engine, the server,
-the kit and the editor packages are TypeScript, and so are the docs' demos,
-config and theme, and the examples; the tests follow. The engine, the
-server and the kit publish compiled JavaScript with declarations. One toolchain checks both languages.
+The repository is TypeScript throughout: the packages, the examples, the
+docs' demos, config and theme, the scripts and the tests
+(`knowledge-base/projects/types` is the record of the conversion). The
+engine, the server and the kit publish compiled JavaScript with
+declarations.
 
 ## The shared config
 
@@ -51,7 +51,7 @@ node scripts/typesRatchet.ts --update
 
 Nothing that silences the compiler is allowed at all: `@ts-ignore`,
 `@ts-expect-error` and `@ts-nocheck` are lint errors. Where a type is hard,
-write it; where the dependency is still JavaScript, `unknown` and a
+write it; where a dependency says nothing, `unknown` and a
 narrowing check say more than `any`.
 
 ## Commands
@@ -109,7 +109,7 @@ Each entry is an `index`-style module of explicit named exports
 and free to change. A test asserts what ships: every entry loads in plain
 Node from `dist` and has a declaration beside it
 (`packages/engine/test/entries.test.ts`, `packages/server/test/entries.test.ts`,
-`packages/kit/test/entries.test.js`).
+`packages/kit/test/entries.test.ts`).
 
 A worker is named by a URL, which `rewriteRelativeImportExtensions` does not
 rewrite. Code that only Node runs takes the extension from its own module
@@ -176,9 +176,7 @@ are stale and substitutes them for its source. A `tsconfig.build.json`
 that extends a referencing config restates the reference: `references` is
 never inherited through `extends`.
 
-Only `m2d-engine/testing` is still JavaScript, so its declarations come
-from its JSDoc and an untyped parameter there declares as `any`. No package
-describes the engine to itself: where the engine says too little, derive
+No package describes the engine to itself: where the engine says too little, derive
 the type from what it does say rather than writing a second description
 that drifts:
 
@@ -237,6 +235,19 @@ conversion behave exactly as the JavaScript did:
 - **A resource that exists exactly while the renderer is ready** (`gl`, the
   batch, the passes) is read through `!` after the `#ready` check that
   guards every entry point, rather than re-checking each one.
+
+## Tests
+
+Tests are checked like the source. Three situations come up only there:
+
+- **A value that is wrong on purpose** is cast through `unknown` where it
+  is written (`'sideways' as unknown as Axis`), so the rest of the call
+  stays checked.
+- **A stand-in** is cast once, where it is built, and has only what the
+  code under test reads. A type error inside it usually means it is not
+  shaped like the real thing: fix the stand-in.
+- **What the test put there itself** is read with `!`
+  (`entity.getConstraint('health')!`).
 
 The vendored Basis transcoder stays JavaScript, shipped as is, with a
 declaration of the calls the engine makes

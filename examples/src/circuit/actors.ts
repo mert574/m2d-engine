@@ -717,7 +717,7 @@ interface Crack { x: number; y: number; angle: number; length: number }
 
 /** A stretch of the lap, as fractions of it, measured off the scene's road path. */
 class RoadStretch extends Entity {
-  /** It paints the view, not its body: never culled (core/viewCull.js). */
+  /** It paints the view, not its body: never culled (core/viewCull.ts). */
   override get drawBounds(): null {
     return null;
   }

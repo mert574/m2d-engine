@@ -93,8 +93,8 @@ Add one test file that hands the backend to the conformance harness. Put it unde
 
 ```js
 import { MyRenderer } from '../../src/core/renderers/myRenderer.ts';
-import { describeRendererConformance } from '../conformance/rendererConformance.js';
-import { createCanvasElement, readWebGLPixels } from '../../src/testing/environment.js';
+import { describeRendererConformance } from '../conformance/rendererConformance.ts';
+import { createCanvasElement, readWebGLPixels } from '../../src/testing/environment.ts';
 
 describeRendererConformance({
   name: 'MyRenderer',

@@ -1,6 +1,6 @@
 # Physics API
 
-`game.physics` is the physics world. Bodies are the objects it creates. The contract is implemented over Rapier, in two dimensions by default and in three on request, and `packages/engine/test/physics.test.js` and `physics3d.test.js` are the contract written as tests.
+`game.physics` is the physics world. Bodies are the objects it creates. The contract is implemented over Rapier, in two dimensions by default and in three on request, and `packages/engine/test/physics.test.ts` and `physics3d.test.ts` are the contract written as tests.
 
 Units are pixels and seconds in two dimensions, metres and seconds in three. The rest of this page describes the 2D world, where rotation is an angle in radians; see [Three dimensions](#three-dimensions) for what changes.
 

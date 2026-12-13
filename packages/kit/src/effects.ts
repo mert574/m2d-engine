@@ -165,7 +165,7 @@ export class HitBurst extends Constraint {
     this.timeLeft = this.duration;
   }
 
-  /** A hit, wherever it was simulated. See the engine's core/events.js. */
+  /** A hit, wherever it was simulated. See the engine's core/events.ts. */
   override onWorldEvent(name: string): void {
     if (name === 'damage') this.flash();
   }

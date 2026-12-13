@@ -177,7 +177,7 @@ export class UIBackdrop extends UIElement {
   }
 
   /** Decorative, and behind everything: never a hit target. */
-  override contains(): boolean {
+  override contains(_x: number, _y: number): boolean {
     return false;
   }
 

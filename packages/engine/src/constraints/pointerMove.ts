@@ -71,8 +71,8 @@ export class PointerMove extends Constraint {
     button?: number;
     agent?: string;
     maxPathLength?: number;
-    onArrive?: () => void;
-    onMove?: (dx: number, dy: number) => void;
+    onArrive?(this: Entity): void;
+    onMove?(this: Entity, dx: number, dy: number): void;
   } = {}) {
     super(entity);
     this.speed = options.speed ?? 200;

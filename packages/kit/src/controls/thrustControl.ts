@@ -37,9 +37,9 @@ export interface ThrustControlOptions {
   /** Seconds between boosts. */
   boostCooldown?: number;
   /** Called while the fire key is held, bound to the entity. */
-  onFire?: () => void;
+  onFire?(this: Entity): void;
   /** Called when a boost ignites, bound to the entity. */
-  onBoost?: () => void;
+  onBoost?(this: Entity): void;
 }
 
 /**

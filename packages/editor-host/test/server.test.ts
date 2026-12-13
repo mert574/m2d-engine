@@ -88,7 +88,7 @@ describe('the MCP server', () => {
     actors.set('Mist', Mist, 'kit');
     // The shape a kit registers (m2d-kit/actors); inlined so the host's
     // tests do not compile the kit. The kit's own fragments are played in
-    // examples/test/kitCast.test.js.
+    // examples/test/kitCast.test.ts.
     prefabTemplates.set('mob', { description: 'A walking enemy', dimensions: 2, prefab: {
       actor: 'Block', physics: { bodyType: 'dynamic', lockRotation: true },
       constraints: { health: { type: 'Health', params: { maxHealth: 60, whenDead: 'remove' } } }

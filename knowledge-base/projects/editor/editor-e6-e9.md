@@ -200,5 +200,5 @@ The owner's four asks after E7 and the first wave of the GUI-reach audit
   flips `scene.cycle.target`.
 - **Collision filters**: `physics.category` and `mask` by name or bit.
 - **2D lights**: a 2D prefab `light` draws at the body each frame.
-- Tests: `packages/engine/test/sceneRules.test.js` (rules, HUD, lights,
+- Tests: `packages/engine/test/sceneRules.test.ts` (rules, HUD, lights,
   categories, cycle).

@@ -538,7 +538,7 @@ export class ScannerAgent extends TopDownPlayer {
     lampSpread: s.number({ initial: 0.42, positive: true, unit: 'rad', label: 'Hand lamp spread', description: 'Half the cone\'s width' })
   };
 
-  /** Its ambient light fills the view, so it is never culled (core/viewCull.js). */
+  /** Its ambient light fills the view, so it is never culled (core/viewCull.ts). */
   override get drawBounds(): null {
     return null;
   }

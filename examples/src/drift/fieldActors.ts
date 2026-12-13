@@ -525,7 +525,7 @@ interface Star { x: number; y: number; size: number; sheet: StarSheet; phase: nu
  * because the background hook runs under the tile layers.
  */
 export class Sky extends Entity {
-  /** It paints the view, not its body: never culled (core/viewCull.js). */
+  /** It paints the view, not its body: never culled (core/viewCull.ts). */
   override get drawBounds(): null {
     return null;
   }

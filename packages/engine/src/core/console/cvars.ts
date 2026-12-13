@@ -109,6 +109,9 @@ function parseValue(definition: CVarEntry, raw: unknown): CVarValue {
   return value;
 }
 
+/** Where persisted values are kept: the part of `Storage` the registry uses. */
+export type CVarStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
 export interface CVarRegistryOptions {
   /**
    * Scope for persisted values, so two games on one origin keep separate
@@ -119,13 +122,13 @@ export interface CVarRegistryOptions {
    * Defaults to `localStorage` where it exists; absent (node, blocked
    * cookies) persistence is silently off.
    */
-  storage?: Storage | null;
+  storage?: CVarStorage | null;
 }
 
 export class CVarRegistry {
   vars: Map<string, CVarEntry>;
   saveId: string;
-  storage: Storage | null;
+  storage: CVarStorage | null;
 
   constructor(options: CVarRegistryOptions = {}) {
     this.vars = new Map();

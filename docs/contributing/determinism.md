@@ -1,6 +1,6 @@
 # Determinism
 
-The simulation is a function of three inputs: its fixed ticks, the input snapshot each tick reads, and the seed. Nothing else. Run the same scene with the same inputs and the same seed and every body ends in a bit-identical place, whether the display drew 30, 60 or 144 frames along the way. `packages/engine/test/determinism.test.js` pins this and must keep passing.
+The simulation is a function of three inputs: its fixed ticks, the input snapshot each tick reads, and the seed. Nothing else. Run the same scene with the same inputs and the same seed and every body ends in a bit-identical place, whether the display drew 30, 60 or 144 frames along the way. `packages/engine/test/determinism.test.ts` pins this and must keep passing.
 
 This is not pedantry. It is what makes Night Circuit's replay and ghost a few kilobytes of input instead of a video, what makes a restarted level play the same, and it is the prerequisite for networking: a server-authoritative model, lockstep and rollback all assume that the same ticks produce the same world everywhere. Every nondeterminism left in now is a desync bug waiting in that future.
 
@@ -60,5 +60,5 @@ A quick review checklist for any change touching gameplay or the engine:
 1. Does anything in a `fixedUpdate` path read the camera, a `render*` field, a wall clock or `Math.random()`?
 2. Does anything per-frame write a body, a velocity, health, or any state a `fixedUpdate` reads?
 3. Does a new feature tempt game code to break 1 or 2? Give it a deterministic door.
-4. Would it run headless? A presentation read in simulation code throws in a [headless game](../guide/headless), so `test/headless.test.js` and a game's own headless run catch what this checklist misses.
-5. `npm run test:node`. `determinism.test.js` is the backstop. It runs every engine actor and constraint from a scripted input stream at several frame rates and through a pause and slow motion. It only covers the scenes it runs and will not catch a nondeterministic demo on its own.
+4. Would it run headless? A presentation read in simulation code throws in a [headless game](../guide/headless), so `test/headless.test.ts` and a game's own headless run catch what this checklist misses.
+5. `npm run test:node`. `determinism.test.ts` is the backstop. It runs every engine actor and constraint from a scripted input stream at several frame rates and through a pause and slow motion. It only covers the scenes it runs and will not catch a nondeterministic demo on its own.

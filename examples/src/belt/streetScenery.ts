@@ -52,7 +52,7 @@ function shift(camera: Camera, parallax: number): { x: number; y: number } {
 }
 
 export class Street extends Entity {
-  /** It paints the view, not its body: never culled (core/viewCull.js). */
+  /** It paints the view, not its body: never culled (core/viewCull.ts). */
   override get drawBounds(): null {
     return null;
   }
@@ -354,7 +354,7 @@ export class Street extends Entity {
 
 /** Bollards along the kerb, in front of the pavement, a little nearer than it. */
 export class Foreground extends Entity {
-  /** It paints the view, not its body: never culled (core/viewCull.js). */
+  /** It paints the view, not its body: never culled (core/viewCull.ts). */
   override get drawBounds(): null {
     return null;
   }

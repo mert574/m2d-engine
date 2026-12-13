@@ -188,7 +188,7 @@ const result = await game.players.local.send('sell', { slot: 3, vendor: shopkeep
 if (!result.ok) toast(result.reason);
 ```
 
-An intent runs at the start of a tick, before entities update, in a deterministic order. Players take turns going first: `players.turnOrder(tick)` is the players by id, rotated by the tick. Within a player, intents run by sequence number. Because intents run one after another, a same-tick contest is decided by the game's own rule. Two players buying the last charm in one tick: the first to run takes it and the second is refused with `sold-out`. Cinder Keep's `examples/test/keepIntents.test.js` pins that. The server stamps the tick on arrival; the client never chooses it. The sender is the connection the message arrived on, never a field of the message.
+An intent runs at the start of a tick, before entities update, in a deterministic order. Players take turns going first: `players.turnOrder(tick)` is the players by id, rotated by the tick. Within a player, intents run by sequence number. Because intents run one after another, a same-tick contest is decided by the game's own rule. Two players buying the last charm in one tick: the first to run takes it and the second is refused with `sold-out`. Cinder Keep's `examples/test/keepIntents.test.ts` pins that. The server stamps the tick on arrival; the client never chooses it. The sender is the connection the message arrived on, never a field of the message.
 
 | Declaration field | Default | Meaning |
 | --- | --- | --- |

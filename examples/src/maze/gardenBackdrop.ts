@@ -31,7 +31,7 @@ interface Cloud { x: number; y: number; vx: number; vy: number; radius: number }
 interface Butterfly { anchor: Vector2; color: string; fx: number; fy: number; phase: number; reach: number }
 
 export class GardenBackdrop extends Entity {
-  /** It paints the court, not its body: never culled (core/viewCull.js). */
+  /** It paints the court, not its body: never culled (core/viewCull.ts). */
   override get drawBounds(): null {
     return null;
   }

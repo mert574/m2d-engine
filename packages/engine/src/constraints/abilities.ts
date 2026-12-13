@@ -49,7 +49,7 @@ export class Abilities extends Constraint {
 
   constructor(entity: Entity, options: {
     abilities?: (Omit<Ability, 'locked' | 'remaining'> & { locked?: boolean; remaining?: number })[];
-    onCast?: (ability: Ability, ok: boolean) => void;
+    onCast?(this: Entity, ability: Ability, ok: boolean): void;
     canCast?: () => boolean;
   } = {}) {
     super(entity);

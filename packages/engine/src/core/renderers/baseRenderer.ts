@@ -1084,7 +1084,7 @@ export class BaseRenderer {
     }
   }
 
-  getStats(): RendererStats {
+  getStats(): this['stats'] {
     return { ...this.stats };
   }
 }

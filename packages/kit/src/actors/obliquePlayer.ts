@@ -111,7 +111,7 @@ export class ObliquePlayer extends TopDownPlayer {
     };
   }
 
-  get isAirborne(): boolean {
+  override get isAirborne(): boolean {
     return this.elevation > 0 || this.lift > 0;
   }
 

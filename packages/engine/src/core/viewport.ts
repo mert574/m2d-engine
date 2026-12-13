@@ -217,7 +217,7 @@ export function computeViewport({
  * `resolveWorldScale`.
  *
  */
-export function sameResolution(a: Resolution, b: Resolution): boolean {
+export function sameResolution(a: Resolution | undefined, b: Resolution | undefined): boolean {
   const nativeA = a === 'native' || a == null;
   const nativeB = b === 'native' || b == null;
   if (nativeA || nativeB) return nativeA && nativeB;

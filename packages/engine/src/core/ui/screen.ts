@@ -138,7 +138,7 @@ export class UIScreen extends UIElement {
    * stack's dispatch rather than by covering the display with a hit box,
    * which would also make every click look like a click on the screen.
    */
-  override contains(): boolean {
+  override contains(_x: number, _y: number): boolean {
     return false;
   }
 

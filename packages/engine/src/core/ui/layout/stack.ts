@@ -223,7 +223,7 @@ export class Spacer extends UIElement {
     this.height = value;
   }
 
-  override contains(): boolean {
+  override contains(_x: number, _y: number): boolean {
     return false;
   }
 }

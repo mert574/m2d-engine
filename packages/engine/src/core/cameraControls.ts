@@ -60,7 +60,7 @@ export class CameraControls {
       const pitch = orbitDrag.pitch ?? 0.004;
       this.#off.push(input.on('drag', (event) => {
         if (event.consumed) return;
-        const { ui } = event.delta as { ui: Point };
+        const { ui } = event.delta!;
         orbit.orbit(-ui.x * yaw, ui.y * pitch);
         event.consume();
       }));

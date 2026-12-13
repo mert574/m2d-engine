@@ -65,10 +65,10 @@ export class KeyboardControl extends Constraint {
     continuous?: boolean;
     verticalMovement?: boolean;
     inputSpace?: 'world' | 'screen';
-    onMove?: (dx: number, dy: number) => void;
-    onDirectionChange?: (direction: 1 | -1) => void;
-    onJump?: () => void;
-    onAttack?: () => void;
+    onMove?(this: Entity, dx: number, dy: number): void;
+    onDirectionChange?(this: Entity, direction: 1 | -1): void;
+    onJump?(this: Entity): void;
+    onAttack?(this: Entity): void;
   } = {}) {
     super(entity);
 

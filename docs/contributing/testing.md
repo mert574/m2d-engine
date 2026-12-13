@@ -9,35 +9,35 @@ npm run test:watch     # Node suite, re-run on change
 npm run test:editor    # the editor's GUI, driven in a Chrome with the GPU
 ```
 
-The engine's tests are three Vitest projects declared in `packages/engine/vitest.config.js`. `npm test` runs `node` and `gpu`.
+The engine's tests are three Vitest projects declared in `packages/engine/vitest.config.ts`. `npm test` runs `node` and `gpu`.
 
 | Project | Files | Runs in | Why |
 | --- | --- | --- | --- |
 | `node` | everything outside `test/gpu/` and `test/browser/` | Node, with `@napi-rs/canvas` for fixtures | Fast. Everything that needs no GPU |
-| `gpu` | `test/gpu/**` | Node, on the machine's GPU: WebGL2 through ANGLE, WebGPU through Dawn | Everything that builds a game or draws. The WebGL conformance run, curves, shadow lights, views, the view cull, and the `webgpu.*.test.js` suites for the 3D renderer: lighting, shadows, props, streaming, the loader and pixel-level smoke scenes. `test/gpu/engine/` holds the engine-level suites that construct an `M2D` (resize lifecycle, settings menu, console, volumes, quality) |
+| `gpu` | `test/gpu/**` | Node, on the machine's GPU: WebGL2 through ANGLE, WebGPU through Dawn | Everything that builds a game or draws. The WebGL conformance run, curves, shadow lights, views, the view cull, and the `webgpu.*.test.ts` suites for the 3D renderer: lighting, shadows, props, streaming, the loader and pixel-level smoke scenes. `test/gpu/engine/` holds the engine-level suites that construct an `M2D` (resize lifecycle, settings menu, console, volumes, quality) |
 | `browser` | `test/browser/**` and `test/gpu/*` | Headless Chromium through Playwright | What needs a real browser: Pointer Events, pointer lock, edit mode, WebGL context loss, the model loader's worker. It runs the `gpu` renderer files too, which checks the Node stand-ins against Chromium; `test/gpu/engine/` stays out, since those suites use Node's `window` stub. Not part of `npm test`: run it when you change one of those flows or the gpu environment |
 
-All three load `test/helpers/setupPhysics.js`, which awaits `initPhysics()` once per worker so every suite can construct a game synchronously.
+All three load `src/testing/setup.ts`, which awaits `initPhysics()` once per worker so every suite can construct a game synchronously.
 
-A suite that constructs an `M2D` in the node project installs a `window` global with `installWindowStub()` from `test/helpers/environment.js`. The stub carries the real `performance` object, which Rapier's WASM glue reads its clock through whenever `window` exists. A stub without it panics on the first physics step. See [Troubleshooting](./troubleshooting#development-environment).
+A suite that constructs an `M2D` in the node project installs a `window` global with `installWindowStub()` from `src/testing/environment.ts`. The stub carries the real `performance` object, which Rapier's WASM glue reads its clock through whenever `window` exists. A stub without it panics on the first physics step. See [Troubleshooting](./troubleshooting#development-environment).
 
-In the examples workspace, `examples/test/scenes.test.js` validates every example scene JSON against the loader twice: once against stub registries, for structure and cross-references, and once in a real headless game for every example folder with an `m2d.project.json`, with that game's own `register(game)`, so an actor property or constraint param its class does not declare fails the suite rather than the game. `sceneWriter.test.js` holds the scenes to the canonical writer's form. Every example is also played headless with its real scene and cast: `rowWaves`, `fieldGate`, `keepIntents`, `groveTicks`, `beelineHeadless`, `circuitDriving` and the four that walk a level end to end and leave it on Escape (`valleyRun`, `facilityRun`, `workshopDrops`, `yardWalk`). `courtyards` and `meadow` check a property of the shipped scene files, since what matters there is the layout a person edits. A headless run catches a presentation read in simulation code (a renderer asked in a constructor, a camera read in a tick), which no other suite can.
+In the examples workspace, `examples/test/scenes.test.ts` validates every example scene JSON against the loader twice: once against stub registries, for structure and cross-references, and once in a real headless game for every example folder with an `m2d.project.json`, with that game's own `register(game)`, so an actor property or constraint param its class does not declare fails the suite rather than the game. `sceneWriter.test.ts` holds the scenes to the canonical writer's form. Every example is also played headless with its real scene and cast: `rowWaves`, `fieldGate`, `keepIntents`, `groveTicks`, `beelineHeadless`, `circuitDriving` and the four that walk a level end to end and leave it on Escape (`valleyRun`, `facilityRun`, `workshopDrops`, `yardWalk`). `courtyards` and `meadow` check a property of the shipped scene files, since what matters there is the layout a person edits. A headless run catches a presentation read in simulation code (a renderer asked in a constructor, a camera read in a tick), which no other suite can.
 
 ## Layers
 
 | Layer | File | Project | Proves |
 | --- | --- | --- | --- |
-| Backend contract | `conformance/rendererConformance.js`, run once per backend | gpu, browser | A backend rasterizes every primitive correctly |
-| Caller contract | `engineDrawCalls.test.js` | node | Engine and actor code emit the right draw calls |
-| UI and wiring | `uiRenderer.test.js`, `rendererRegistry.test.js`, `rendererRefusal.test.js` | node | Screen-space forwarding, backend selection, the refusal without WebGL2 |
-| Browser environment | `browser/environment.smoke.test.js` | browser | WebGL2 exists, pixel readback is top-left, fixtures upload |
-| Context loss | `browser/webglContextLoss.test.js` | browser | A resize during a lost WebGL context is replayed on restore |
+| Backend contract | `conformance/rendererConformance.ts`, run once per backend | gpu, browser | A backend rasterizes every primitive correctly |
+| Caller contract | `engineDrawCalls.test.ts` | node | Engine and actor code emit the right draw calls |
+| UI and wiring | `uiRenderer.test.ts`, `rendererRegistry.test.ts`, `rendererRefusal.test.ts` | node | Screen-space forwarding, backend selection, the refusal without WebGL2 |
+| Browser environment | `browser/environment.smoke.test.ts` | browser | WebGL2 exists, pixel readback is top-left, fixtures upload |
+| Context loss | `browser/webglContextLoss.test.ts` | browser | A resize during a lost WebGL context is replayed on restore |
 
-Engine-level suites: `viewport.test.js` for sizing math and projection, `gpu/engine/resizeLifecycle.test.js` for camera, input mapping and filter plumbing across resizes, `worldOverlay.test.js`, `gpu/engine/settingsMenu.test.js`, `pause.test.js` (the loop's pause gate, the tick and `game.time` integration), `time.test.js` (the clocks, the tick and timers, driven by hand), `determinism.test.js` (the same scene at 30, 60 and 144 frames per second ends in bit-identical state; seeded replay; the camera's frame-rate correction), `sceneActions.test.js`, `sceneLoader.test.js`, `constraints.test.js`, `geometry.test.js`.
+Engine-level suites: `viewport.test.ts` for sizing math and projection, `gpu/engine/resizeLifecycle.test.ts` for camera, input mapping and filter plumbing across resizes, `worldOverlay.test.ts`, `gpu/engine/settingsMenu.test.ts`, `pause.test.ts` (the loop's pause gate, the tick and `game.time` integration), `time.test.ts` (the clocks, the tick and timers, driven by hand), `determinism.test.ts` (the same scene at 30, 60 and 144 frames per second ends in bit-identical state; seeded replay; the camera's frame-rate correction), `sceneActions.test.ts`, `sceneLoader.test.ts`, `constraints.test.ts`, `geometry.test.ts`.
 
-`input.test.js` drives the input system through `game.input.push`, so the recognizers, router and coordinate mapping under test are the real ones. `browser/input.test.js` covers what needs a browser: real `PointerEvent` mapping, canvas capture styles, delivery inside the DOM handler and listener cleanup.
+`input.test.ts` drives the input system through `game.input.push`, so the recognizers, router and coordinate mapping under test are the real ones. `browser/input.test.ts` covers what needs a browser: real `PointerEvent` mapping, canvas capture styles, delivery inside the DOM handler and listener cleanup.
 
-`physics.test.js` is the physics contract: units, fixed-step pacing, resting contact, body mutation, kinematic and character behaviour, events, queries, continuous collision detection and lifecycle. It asserts with tolerances and never against Rapier internals. `browser/physics.smoke.test.js` checks the WASM module loads in a real browser.
+`physics.test.ts` is the physics contract: units, fixed-step pacing, resting contact, body mutation, kinematic and character behaviour, events, queries, continuous collision detection and lifecycle. It asserts with tolerances and never against Rapier internals. `browser/physics.smoke.test.ts` checks the WASM module loads in a real browser.
 
 ### Conformance tests
 
@@ -45,36 +45,36 @@ Engine-level suites: `viewport.test.js` for sizing math and projection, `gpu/eng
 
 ### Recording renderer
 
-`RecordingRenderer` (`src/testing/recordingRenderer.js`) is a `BaseRenderer` that records calls instead of drawing. It catches wrong option names, unbalanced push and pop pairs and debug drawing that ignores the flag. It inherits the shared logic in `BaseRenderer` so that code is exercised too.
+`RecordingRenderer` (`src/testing/recordingRenderer.ts`) is a `BaseRenderer` that records calls instead of drawing. It catches wrong option names, unbalanced push and pop pairs and debug drawing that ignores the flag. It inherits the shared logic in `BaseRenderer` so that code is exercised too. `callsTo` and `optionsFor` are typed by the method they are asked for.
 
 ### Helpers
 
 | File | Provides |
 | --- | --- |
-| `src/testing/testGame.js` | `makeTestGame` builds a game on a `RecordingRenderer`. `makeBody`, `expectBalancedStacks` |
-| `src/testing/input.js` | `pointerDown`, `click`, `drag`, `scroll`, `keyDown` and clock helpers over `game.input.push` |
-| `src/testing/environment.js` | Canvas creation and pixel readback for Node and the browser |
-| `src/testing/setup.js` | Awaits `initPhysics()` once per worker |
-| `test/helpers/pixels.js` | `snapshot`, `expectColorAt`, `expectNotColorAt`, `expectTransparentAt` |
-| `test/helpers/fixtures.js` | Test images |
-| `test/helpers/gpuEnvironment.js` | The `gpu` project's browser stand-ins. See [The gpu project](#the-gpu-project) |
-| `test/helpers/cast.js`, `scenarios.js`, `net.js` | The engine's own test cast and scenes |
+| `src/testing/testGame.ts` | `makeTestGame` builds a game on a `RecordingRenderer`, typed as a `TestGame`: an `M2D` with that renderer, a 2D camera and a 2D physics world. `makeBody`, `expectBalancedStacks` |
+| `src/testing/input.ts` | `pointerDown`, `click`, `drag`, `scroll`, `keyDown` and clock helpers over `game.input.push` |
+| `src/testing/environment.ts` | Canvas creation and pixel readback for Node and the browser |
+| `src/testing/setup.ts` | Awaits `initPhysics()` once per worker |
+| `test/helpers/pixels.ts` | `snapshot`, `expectColorAt`, `expectNotColorAt`, `expectTransparentAt` |
+| `test/helpers/fixtures.ts` | Test images |
+| `test/helpers/gpuEnvironment.ts` | The `gpu` project's browser stand-ins. See [The gpu project](#the-gpu-project) |
+| `test/helpers/cast.ts`, `scenarios.ts`, `net.ts` | The engine's own test cast and scenes |
 
 ## Test helpers for code on the engine
 
-The helpers in `src/testing/` are the `m2d-engine/testing` entry, so the kit's tests, the examples' and a game's build on the same `makeTestGame`, `RecordingRenderer`, input and environment helpers instead of copying them. It is public API and versioned with the rest of the package; loading it needs `vitest` and, outside a browser, `@napi-rs/canvas` (both optional peer dependencies). `m2d-engine/testing/setup` is the setup module that compiles physics once per worker; Vitest's `setupFiles` takes a path rather than a package entry, so a package points it at a one-line local file that imports it (`packages/kit/test/setup.js`).
+The helpers in `src/testing/` are the `m2d-engine/testing` entry, so the kit's tests, the examples' and a game's build on the same `makeTestGame`, `RecordingRenderer`, input and environment helpers instead of copying them. It is public API and versioned with the rest of the package; loading it needs `vitest` and, outside a browser, `@napi-rs/canvas` (both optional peer dependencies). `m2d-engine/testing/setup` is the setup module that compiles physics once per worker; Vitest's `setupFiles` takes a path rather than a package entry, so a package points it at a one-line local file that imports it (`packages/kit/test/setup.ts`).
 
-What stays in `test/helpers/` is the engine's own: its pixel assertions, the GPU environment, and `cast.js`, a cast composed from the engine's capabilities that drives its suites without ever importing the kit.
+What stays in `test/helpers/` is the engine's own: its pixel assertions, the GPU environment, and `cast.ts`, a cast composed from the engine's capabilities that drives its suites without ever importing the kit.
 
 ## Validating a new backend
 
 One file. The WebGL2 backend's file is the template.
 
 ```js
-// test/gpu/webglRenderer.conformance.test.js
+// test/gpu/webglRenderer.conformance.test.ts
 import { WebGLRenderer } from '../../src/core/renderers/webglRenderer.ts';
-import { describeRendererConformance } from '../conformance/rendererConformance.js';
-import { createCanvasElement, readWebGLPixels } from '../../src/testing/environment.js';
+import { describeRendererConformance } from '../conformance/rendererConformance.ts';
+import { createCanvasElement, readWebGLPixels } from '../../src/testing/environment.ts';
 
 describeRendererConformance({
   name: 'WebGLRenderer',
@@ -90,7 +90,7 @@ Nothing in the suite is gated: every primitive, tint, blending, batched particle
 
 ## The gpu project
 
-`helpers/gpuEnvironment.js` is installed before any test module loads. It gives `document.createElement('canvas')` a canvas whose `'2d'` context is Skia (`@napi-rs/canvas`), whose `'webgl2'` context is ANGLE (`@onirenaud/node-webgl`) and whose `'webgpu'` context is Dawn (`webgpu`, Dawn's own Node binding). Around it, it stands in for what the renderers reach for: `createImageBitmap`, `ImageBitmap`, `ImageData`, `OffscreenCanvas`, `requestAnimationFrame`, a `fetch` that reads `file:` URLs, and the document tree as far as the 3D renderer's HUD overlay walks it. Dawn's Node binding has no canvas and no external images, so the environment supplies a `GPUCanvasContext` over a texture and a `copyExternalImageToTexture` that uploads the source's pixels. Nothing in the engine knows it is in Node.
+`helpers/gpuEnvironment.ts` is installed before any test module loads. It gives `document.createElement('canvas')` a canvas whose `'2d'` context is Skia (`@napi-rs/canvas`), whose `'webgl2'` context is ANGLE (`@onirenaud/node-webgl`) and whose `'webgpu'` context is Dawn (`webgpu`, Dawn's own Node binding). Around it, it stands in for what the renderers reach for: `createImageBitmap`, `ImageBitmap`, `ImageData`, `OffscreenCanvas`, `requestAnimationFrame`, a `fetch` that reads `file:` URLs, and the document tree as far as the 3D renderer's HUD overlay walks it. Dawn's Node binding has no canvas and no external images, so the environment supplies a `GPUCanvasContext` over a texture and a `copyExternalImageToTexture` that uploads the source's pixels. Nothing in the engine knows it is in Node.
 
 The GPU is the machine's own. Without one, Mesa's CPU drivers stand in: lavapipe for Dawn's Vulkan and llvmpipe for ANGLE's OpenGL. That is how CI runs it, with `mesa-vulkan-drivers`, `libgl1-mesa-dri` and `libegl1` installed. To run the suite on the CPU drivers on a machine that has a GPU:
 
@@ -106,7 +106,7 @@ On a machine with lavapipe installed, Dawn prints two `artificially reduced` war
 
 ## The browser project
 
-Run it when you change a flow only it covers (input, pointer lock, edit mode, context loss, the loader's worker) or `helpers/gpuEnvironment.js`. One-time setup:
+Run it when you change a flow only it covers (input, pointer lock, edit mode, context loss, the loader's worker) or `helpers/gpuEnvironment.ts`. One-time setup:
 
 ```bash
 npx playwright install chromium
@@ -118,13 +118,23 @@ To use an installed Chrome or Chromium instead, set `M2D_BROWSER` to its path. I
 M2D_BROWSER=/usr/bin/chromium npm run test:browser
 ```
 
-Headless Chromium has no GPU. `vitest.browser.config.js` passes flags so WebGL2 uses the SwiftShader software rasterizer, and WebGPU runs on Dawn over SwiftShader's Vulkan. `browser/environment.smoke.test.js` fails first with a clear message if WebGL2 is still unavailable, and `gpu/webgpu.smoke.test.js` does the same for WebGPU. The Vulkan flags are load-bearing: with only the ANGLE flags, the WebGPU instance is torn down on first use. The config also launches Chromium without `DISPLAY`: SwiftShader's display connects to the X server named there even when headless, and a server that refuses it leaves the page with no WebGL2 at all. A 2D-canvas snapshot of a WebGPU canvas reads back empty under SwiftShader, so 3D tests read pixels through `renderer.readPixels()` in the same task as the draw.
+Headless Chromium has no GPU. `vitest.browser.config.ts` passes flags so WebGL2 uses the SwiftShader software rasterizer, and WebGPU runs on Dawn over SwiftShader's Vulkan. `browser/environment.smoke.test.ts` fails first with a clear message if WebGL2 is still unavailable, and `gpu/webgpu.smoke.test.ts` does the same for WebGPU. The Vulkan flags are load-bearing: with only the ANGLE flags, the WebGPU instance is torn down on first use. The config also launches Chromium without `DISPLAY`: SwiftShader's display connects to the X server named there even when headless, and a server that refuses it leaves the page with no WebGL2 at all. A 2D-canvas snapshot of a WebGPU canvas reads back empty under SwiftShader, so 3D tests read pixels through `renderer.readPixels()` in the same task as the draw.
 
 On a machine with a GPU, real-GPU flags replace the SwiftShader ones and run the tier several times faster:
 
 ```bash
 M2D_BROWSER_FLAGS='--use-angle=gl-egl --enable-unsafe-webgpu --enable-features=Vulkan --ignore-gpu-blocklist' npm run test:browser
 ```
+
+On Windows, with an installed Chrome (PowerShell):
+
+```powershell
+$env:M2D_BROWSER = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+$env:M2D_BROWSER_FLAGS = '--enable-unsafe-webgpu --ignore-gpu-blocklist'
+npm run test:browser
+```
+
+An installed Chrome there has no WebGPU adapter with the default flags.
 
 A minimal Linux or WSL2 install may lack system libraries. If the browser fails with `error while loading shared libraries`:
 

@@ -190,7 +190,7 @@ export class Frame3D {
   /** Exposure applied before tonemapping. */
   exposure: number;
   /** Bloom; `intensity` 0 skips the passes. */
-  bloom: { threshold: number; intensity: number; scatter: number };
+  bloom: { threshold: number; intensity: number; scatter?: number };
   /** Shadows; `enabled: false` turns every shadow off. */
   shadow: { distance: number; normalOffset: number; bias: number; enabled: boolean };
   /** Metres from the camera past which a light is faded out and dropped; see `addLight`. */

@@ -106,8 +106,8 @@ required, rewrote every `.json` scene, and missed every scene written as
 an **object literal in source** — all thirteen `docs/demos` pages and
 Night Circuit's race scenes. The loader rejects version 1 outright, so
 those demos had been failing on load since that commit, on the published
-documentation site, and nothing caught it because `scenes.test.js` reads
-files. `examples/test/inlineScenes.test.js` now closes that: it parses
+documentation site, and nothing caught it because `scenes.test.ts` reads
+files. `examples/test/inlineScenes.test.ts` now closes that: it parses
 the demo sources with acorn, finds the object literals whose shape says
 scene (a `version` beside a `type` of `level` or `ui` — a signature the
 circuit's saved-lap record and the asset manifests do not match), and
@@ -128,7 +128,7 @@ independent fixes; one PR each or one sweep.
 | --- | --- | --- |
 | Night Circuit inline scenes | `examples/src/circuit/main.js` builds scenes with `version: 1`; `SceneLoader` accepts only version 2, so the races should fail to load | Verified in the browser; scenes updated to version 2 with well-formed ids |
 | Docs demo scenes | Most `docs/demos/*.js` use `version: 1` and id-less objects | Every docs demo loads on its page |
-| Inline scenes untested | `scenes.test.js` validates only JSON files, which is how the two above slipped through | Inline scene literals (circuit, docs demos) are validated in a test, by export or by extraction |
+| Inline scenes untested | `scenes.test.ts` validates only JSON files, which is how the two above slipped through | Inline scene literals (circuit, docs demos) are validated in a test, by export or by extraction |
 | `uses` cannot bind environments | `SceneLoader.#resolveUses` handles `spritesheet`, `model`, `prefab`; an `environment` uid fails with "a scene cannot use directly" | An environment binds through `uses` like any asset, with a test |
 | Prefab assets cannot carry 3D | A prefab asset's `data` allows only `actor`, `spritesheet`, `defaultAnimation`, `physics`, `constraints`; `mesh` and `light` are scene-only | The manifest prefab schema accepts `mesh` and `light`; a 3D prefab lives in a manifest and a scene uses it |
 | Manifest docs omit `environment` | The asset-manifest reference doesn't document the type | Documented |
@@ -147,7 +147,7 @@ writer never invents an order it would have to defend), two-space indent,
 a value inline while the line fits 100 columns and one entry per line
 past that, which packs a long array of short tuples one tuple per line.
 Every shipped scene and manifest is now the writer's output byte for
-byte, enforced by `examples/test/sceneWriter.test.js` beside the lossless
+byte, enforced by `examples/test/sceneWriter.test.ts` beside the lossless
 and idempotence tests; the five generator scripts emit through it (the
 lot went from one 160 KB line to ~9,400 diffable ones, and the reformat
 of everything else *removed* a net 9,000 lines by inlining short
@@ -310,7 +310,7 @@ numbers await a desktop run of `yard?views=2`, the demo deliverable: a
 picture-in-picture canvas circling the hero on its own camera while the
 main view stays interactive.
 
-Tests: `test/gpu/views.test.js` — two 3D views showing different
+Tests: `test/gpu/views.test.ts` — two 3D views showing different
 pictures of one assembled frame (instances counted once), a view facing
 the scene from the opposite side (its frustum culled independently),
 remove-and-keep-rendering, and the 2D two-canvas walk with the
@@ -376,11 +376,11 @@ game code and do run — they are what a 2D scene's look *is*, and the
 engine's own headless rule already forbids them side effects. The
 contract is: build everything, call no hook, step nothing, route nothing.
 
-Tests: `test/editMode.test.js` (headless materialize with hook spies, the
+Tests: `test/editMode.test.ts` (headless materialize with hook spies, the
 never-ticks proof under gravity, inert `gameOver`, hook-free unload, the
 same game without the flag playing normally, and the
 edit → play → stop → edit cycle restoring the document's state); and
-`test/browser/editMode.test.js` (the materialized document drawn and
+`test/browser/editMode.test.ts` (the materialized document drawn and
 pixel-checked with no hook run, a UI scene whose button cannot fire,
 engine input still delivered, cvars with no storage, and the full cycle
 leaving no listener on the page).

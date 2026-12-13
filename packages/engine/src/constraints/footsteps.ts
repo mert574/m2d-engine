@@ -41,7 +41,7 @@ export class Footsteps extends Constraint {
   index: number;
   wasAirborne: boolean;
 
-  constructor(entity: Entity, options: { sounds?: string[]; stride?: number; minSpeed?: number; landing?: boolean; onStep?: (index: number) => void } = {}) {
+  constructor(entity: Entity, options: { sounds?: string[]; stride?: number; minSpeed?: number; landing?: boolean; onStep?(this: Entity, index: number): void } = {}) {
     super(entity);
     this.sounds = options.sounds ?? [];
     this.stride = options.stride ?? 34;
@@ -78,7 +78,7 @@ export class Footsteps extends Constraint {
 
   get #grounded(): boolean {
     // An actor with a faked third axis says so with its own `isAirborne`.
-    const entity = this.entity as Entity & { isAirborne?: boolean };
+    const entity = this.entity;
     if ('isAirborne' in entity) return !entity.isAirborne;
     return typeof entity.isOnGround === 'function' ? entity.isOnGround() : true;
   }

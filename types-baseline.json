@@ -1,18 +1,1 @@
-{
-  "examples": {
-    "any": 0,
-    "js": 30
-  },
-  "packages/engine": {
-    "any": 0,
-    "js": 111
-  },
-  "packages/kit": {
-    "any": 0,
-    "js": 17
-  },
-  "packages/server": {
-    "any": 0,
-    "js": 15
-  }
-}
+{}

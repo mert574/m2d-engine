@@ -68,6 +68,26 @@ export interface RoutedEvent {
   modifiers?: { shift: boolean; ctrl: boolean; alt: boolean; meta: boolean };
   /** The wheel's travel, on a `scroll`. */
   scroll?: { x: number; y: number };
+  /** Where a drag began. */
+  start?: UIAndWorld;
+  /** A drag's travel since the last event. */
+  delta?: UIAndWorld;
+  /** A drag's travel since `start`. */
+  total?: UIAndWorld;
+  /** On a `dragend` that dropped nothing: a second finger or the system took the pointer. */
+  cancelled?: boolean;
+  /** Between a pinch's two fingers. */
+  centre?: UIAndWorld;
+  /** Between a pinch's two fingers, in UI units. */
+  distance?: number;
+  /** A pinch's spread: over the whole gesture, and since the last event. */
+  scale?: number;
+  scaleDelta?: number;
+  /** A pinch's turn in radians: over the whole gesture, and since the last event. */
+  rotation?: number;
+  rotationDelta?: number;
+  /** On a `pointerlockchange`: whether the browser holds the pointer now. */
+  locked?: boolean;
   [key: string]: unknown;
 }
 
@@ -76,6 +96,9 @@ interface UIContainerLike {
   hitTest(x: number, y: number, exclude?: InputTarget | null): InputTarget | null;
   treeHandles(type: string): boolean;
 }
+
+/** One position, or one distance, in the UI's units and in the world's. */
+interface UIAndWorld { ui: { x: number; y: number }; world: { x: number; y: number; z?: number } }
 
 type Band = 'overlay' | 'ui' | 'world';
 

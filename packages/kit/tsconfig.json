@@ -13,6 +13,6 @@
     // config rewrites them to `.js` on the way out (tsconfig.build.json).
     "allowImportingTsExtensions": true
   },
-  "include": ["src/**/*", "test/**/*"],
+  "include": ["src/**/*", "test/**/*", "*.config.ts"],
   "references": [{ "path": "../engine/tsconfig.build.json" }]
 }

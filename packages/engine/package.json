@@ -60,7 +60,7 @@
       "default": "./dist/testing.js"
     },
     "./testing/setup": {
-      "m2d-source": "./src/testing/setup.js",
+      "m2d-source": "./src/testing/setup.ts",
       "types": "./dist/testing/setup.d.ts",
       "default": "./dist/testing/setup.js"
     }
@@ -72,7 +72,7 @@
     "src"
   ],
   "sideEffects": [
-    "./src/testing/setup.js",
+    "./src/testing/setup.ts",
     "./dist/testing/setup.js"
   ],
   "scripts": {

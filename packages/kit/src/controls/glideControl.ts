@@ -42,9 +42,9 @@ export interface GlideControlOptions {
   /** Bindings, as physical key codes; merged over the defaults. */
   keys?: Partial<Record<Heading, string>>;
   /** Called with the direction when the body sets off or turns. */
-  onMove?: (dx: number, dy: number) => void;
+  onMove?(this: Entity, dx: number, dy: number): void;
   /** Called when the body comes to rest. */
-  onStop?: () => void;
+  onStop?(this: Entity): void;
 }
 
 /**

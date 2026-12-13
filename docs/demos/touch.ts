@@ -81,7 +81,7 @@ export default async function start(canvas: HTMLCanvasElement): Promise<M2D> {
     game.player!.body.setPosition(event.world);
   });
   game.input.on('pinch', (event) => {
-    status(`pinch scale ${(event.scale as number).toFixed(2)}, rotation ${((event.rotation as number) * 180 / Math.PI).toFixed(0)}°`);
+    status(`pinch scale ${event.scale!.toFixed(2)}, rotation ${(event.rotation! * 180 / Math.PI).toFixed(0)}°`);
   });
   game.input.on('pointerdown', (event) => {
     status(`${event.pointerType} down at ${Math.round(event.world.x)}, ${Math.round(event.world.y)}`);

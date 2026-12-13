@@ -104,6 +104,8 @@ export interface Entity {
    * drawing.
    */
   heading?: number;
+  /** In the air by the actor's own account, where the physics world cannot tell: a faked hop in a plane. `Footsteps` asks. */
+  isAirborne?: boolean;
   /** Set on the player by the console's `noclip`; a game may honour it, by flying for one. */
   noclip?: boolean;
   /** Out of play until a rule's `unseal` clears it; the actor says what that means for it. */

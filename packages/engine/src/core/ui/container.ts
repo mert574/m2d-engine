@@ -46,7 +46,7 @@ export class Container extends UIElement {
    * answer a hit test would mean every click anywhere landed on the UI band
    * and nothing in the world could ever be clicked.
    */
-  override contains(): boolean {
+  override contains(_x: number, _y: number): boolean {
     return false;
   }
 }

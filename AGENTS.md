@@ -16,7 +16,7 @@ camera or a renderer:
 
 | Workspace | Contents |
 | --- | --- |
-| `packages/engine` | The engine, published to npm as `m2d-engine`: compiled `dist/` behind named entries (`m2d-engine`, `/schema`, `/physics`, `/actors`, `/constraints`, `/ui`, `/renderers`, `/net`, `/nav`, `/quality`, `/testing`). TypeScript source in `src/`; `src/testing/` and the tests in `test/` are still JavaScript (`knowledge-base/projects/types`) |
+| `packages/engine` | The engine, published to npm as `m2d-engine`: compiled `dist/` behind named entries (`m2d-engine`, `/schema`, `/physics`, `/actors`, `/constraints`, `/ui`, `/renderers`, `/net`, `/nav`, `/quality`, `/testing`). TypeScript source in `src/`, tests in `test/` |
 | `packages/server` | The authoritative multiplayer host, published as `m2d-server`. TypeScript, published as compiled JavaScript with declarations |
 | `packages/kit` | `m2d-kit`: the stock cast, scenery (sky, particles, ambient sound), prefab templates and helpers — too opinionated for the engine, too reusable for one game. TypeScript, published as compiled JavaScript with declarations; no DOM at load |
 | `packages/editor-core` | The editor's headless core (document, writer, commands, validation). TypeScript, no DOM |
@@ -134,7 +134,7 @@ npx playwright install chromium   # once, for test:browser
   scene hook) and random numbers from `game.rng`.
   Nothing in game code reads `performance.now()`, calls `setTimeout` or uses
   `Math.random()` for anything the simulation sees.
-- `test/determinism.test.js` must keep passing: the same scene at 30, 60 and
+- `test/determinism.test.ts` must keep passing: the same scene at 30, 60 and
   144 fps ends in bit-identical state. The full contract — including why
   simulation code never reads the camera — is
   `docs/contributing/determinism.md`.

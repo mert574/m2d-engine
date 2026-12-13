@@ -42,7 +42,7 @@ describe('the server\'s published form', () => {
   });
 
   it('runs a match', async () => {
-    const match = new URL('./fixtures/arenaMatch.js', import.meta.url).href;
+    const match = new URL('./fixtures/arenaMatch.ts', import.meta.url).href;
     expect(await inPlainNode(`
       import { createServer, issueTicket } from 'm2d-server';
       const secret = 's'.repeat(40);

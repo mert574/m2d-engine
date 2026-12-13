@@ -17,22 +17,23 @@ export interface InteractiveEvent {
   [key: string]: unknown;
 }
 
-type Handler = (event: InteractiveEvent) => void;
-
-/** The handler options, by event; see `EVENT_HANDLERS`. */
+/**
+ * The handler options, by event; see `EVENT_HANDLERS`. Methods, so one may
+ * name its own actor: `onClick(this: Crate)`.
+ */
 export interface InteractiveHandlers {
-  onPointerDown?: Handler;
-  onPointerUp?: Handler;
-  onClick?: Handler;
-  onDoubleClick?: Handler;
-  onRightClick?: Handler;
-  onHover?: Handler;
-  onHoverEnd?: Handler;
-  onDragStart?: Handler;
-  onDrag?: Handler;
-  onDragEnd?: Handler;
-  onDrop?: Handler;
-  onScroll?: Handler;
+  onPointerDown?(this: Entity, event: InteractiveEvent): void;
+  onPointerUp?(this: Entity, event: InteractiveEvent): void;
+  onClick?(this: Entity, event: InteractiveEvent): void;
+  onDoubleClick?(this: Entity, event: InteractiveEvent): void;
+  onRightClick?(this: Entity, event: InteractiveEvent): void;
+  onHover?(this: Entity, event: InteractiveEvent): void;
+  onHoverEnd?(this: Entity, event: InteractiveEvent): void;
+  onDragStart?(this: Entity, event: InteractiveEvent): void;
+  onDrag?(this: Entity, event: InteractiveEvent): void;
+  onDragEnd?(this: Entity, event: InteractiveEvent): void;
+  onDrop?(this: Entity, event: InteractiveEvent): void;
+  onScroll?(this: Entity, event: InteractiveEvent): void;
 }
 
 /** What `Interactive` takes beside the handlers. */
@@ -66,8 +67,7 @@ export interface InteractiveOptions extends InteractiveHandlers {
  *     onDrop(event)  { console.log('landed on', event.dropTarget?.entity); }
  *   }));
  *
- * Handlers are bound to the entity, like every other constraint's callbacks,
- * and receive the full input event (see input/inputManager.ts).
+ * Handlers are bound to the entity and receive the full input event (see input/inputManager.ts).
  *
  * ## Hit area
  *
@@ -117,7 +117,7 @@ export class Interactive extends Constraint {
   isDragging: boolean;
   grabOffset: { x: number; y: number };
   heldAt: { x: number; y: number } | null;
-  handlers: Map<string, Handler>;
+  handlers: Map<string, (event: InteractiveEvent) => void>;
 
   constructor(entity: Entity, options: InteractiveOptions = {}) {
     super(entity);
