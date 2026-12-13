@@ -161,7 +161,11 @@ function circuitScene(map: CircuitMap) {
   const course = placer();
   course.add('road', 0, 0, 16, 16, { path: 'road', layer: 'ground', art: named(ROAD_ART), ...roadLook(map) });
   course.add('road', 0, 0, 16, 16, { path: 'road', layer: 'over', art: named(ROAD_ART), ...roadLook(map) });
-  course.add('director', 0, 0, 16, 16, { path: 'road', cars: named(CAR_ART), ghost: 'carBlack', ...(map.pace ? { pace: map.pace } : {}) });
+  const roadGrip = map.theme?.roadGrip ?? 1;
+  course.add('director', 0, 0, 16, 16, {
+    path: 'road', cars: named(CAR_ART), ghost: 'carBlack',
+    ...(map.pace ? { pace: map.pace } : {}), ...(roadGrip !== 1 ? { roadGrip } : {})
+  });
   // Where the car starts: a car-length short of the line, so the lap arms as the nose crosses it.
   const grid = at(startAt - 90 / track.length, 0);
   course.add('spawn', grid.x, grid.y, 120, 120);

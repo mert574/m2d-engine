@@ -13,7 +13,8 @@ import { saveBest, loadBest, raceSignature } from '../src/circuit/replay.ts';
  * director, with one car placed by hand.
  */
 
-const SCENE = JSON.parse(readFileSync(new URL('../src/circuit/scenes/circuit2.json', import.meta.url), 'utf8'));
+const sceneOf = (name) => JSON.parse(readFileSync(new URL(`../src/circuit/scenes/${name}.json`, import.meta.url), 'utf8'));
+const SCENE = sceneOf('circuit2');
 
 beforeAll(async () => {
   await initPhysics();
@@ -175,12 +176,12 @@ describe('a lap\'s splits', () => {
     });
   });
 
-  async function round() {
+  async function round(name = 'circuit2') {
     const { game } = await bootHeadless('circuit', { seed: 1 });
     Object.defineProperty(game, 'camera', { value: { follow() {}, x: 0, y: 0 } });
     game.input.on = () => () => {};
-    game.sceneManager.addScene('circuit2', { fetch: async () => structuredClone(SCENE) });
-    await game.sceneManager.switchTo('circuit2');
+    game.sceneManager.addScene(name, { fetch: async () => sceneOf(name) });
+    await game.sceneManager.switchTo(name);
     game.setupCollisionHandlers();
     // Just past the green light, before the car has driven itself anywhere.
     game.step(183);
@@ -214,6 +215,13 @@ describe('a lap\'s splits', () => {
 
     lap(game, director);
     expect(typeof director.split.delta).toBe('number');
+    game.destroy();
+  });
+
+  it.each([['circuit2', 1], ['circuit5', 0.82], ['circuit6', 0.95]])('gives the car the grip of the asphalt on %s', async (name, grip) => {
+    const { game, director } = await round(name);
+    expect(director.car.surface).toBe('road');
+    expect(director.car.drive.surfaceGrip).toBe(grip);
     game.destroy();
   });
 
@@ -294,5 +302,10 @@ describe('stored bests', () => {
 
     expect(loadBest('circuit2', 'other')).toBeNull();
     expect(loadBest('circuit2')).toBeNull();
+
+    // The menu has no scene to sign, and still drops a lap driven under older rules.
+    saveBest('circuit2', { ...best, signature: signature.replace(/^\d+/, (revision) => String(revision - 1)) });
+    expect(loadBest('circuit2')).toBeNull();
+    expect(stored.has('m2d-circuit:best:circuit2')).toBe(false);
   });
 });

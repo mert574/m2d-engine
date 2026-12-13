@@ -215,7 +215,8 @@
               "carYellow": "carYellow"
             },
             "ghost": "carBlack",
-            "pace": 1.3
+            "pace": 1.3,
+            "roadGrip": 0.95
           }
         },
         { "id": "spawn-1", "prefab": "spawn", "x": 8851, "y": 6666, "width": 120, "height": 120 },

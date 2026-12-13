@@ -176,7 +176,7 @@ const STORE_PREFIX = 'm2d-circuit:best:';
  * the surfaces, the barriers — so every stored best stops pretending its
  * inputs would still drive the same lap.
  */
-const RULES_REVISION = 3;
+const RULES_REVISION = 4;
 
 /**
  * What a stored best was recorded against: the driving rules and the map.
@@ -227,9 +227,9 @@ export function saveBest(mapName: string, best: BestLap): void {
 }
 
 /**
- * The stored best round for `mapName`, or null. With a `signature`, a
- * best recorded against other rules or another map is dropped — and
- * removed, so the menu stops showing a time nothing can replay.
+ * The stored best round for `mapName`, or null. A best driven under other
+ * rules is dropped, and with a `signature` so is one from another map —
+ * and removed, so the menu stops showing a time nothing can replay.
  */
 export function loadBest(mapName: string, signature?: string): BestLap | null {
   try {
@@ -237,7 +237,8 @@ export function loadBest(mapName: string, signature?: string): BestLap | null {
     if (!raw) return null;
     const data = JSON.parse(raw) as StoredBest;
     if (data.version !== 1) return null;
-    if (signature && data.signature !== signature) {
+    const sameRules = data.signature?.startsWith(`${RULES_REVISION}.`);
+    if (!sameRules || (signature && data.signature !== signature)) {
       localStorage.removeItem(STORE_PREFIX + mapName);
       return null;
     }
