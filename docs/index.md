@@ -17,7 +17,7 @@ features:
   - title: Physics
     details: Fixed-timestep simulation on Rapier, 2D or 3D. Units are pixels and seconds, metres in 3D. Static, dynamic, kinematic and character bodies, continuous collision detection and render interpolation.
   - title: Rendering
-    details: One drawing API over two 2D backends; WebGL2 batches draw calls and adds tint, particles, lights and post effects. A WebGPU renderer draws 3D scenes with physically based materials, shadows, glTF models and GPU culling.
+    details: A batched WebGL2 renderer draws 2D games, with tint, particles, lights and post effects. A WebGPU renderer draws 3D scenes with physically based materials, shadows, glTF models and GPU culling.
   - title: Scenes
     details: Levels and menus are JSON with prefabs and layers. Every reference is validated on load, and a bad scene fails with the path to the field that caused it.
   - title: Input

@@ -1,16 +1,12 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  // The TypeScript conversion's two rules (knowledge-base/projects/types):
-  // no explicit `any`, and no comment that silences the compiler. Nothing
-  // else is linted yet; adding a category is its own decision.
-  //
-  // `no-explicit-any` is a warning while the migration runs: the count is
-  // held by `scripts/typesRatchet.ts` against `types-baseline.json`, which
-  // may only go down, and the rule becomes an error when it reaches zero.
+  // No explicit `any`, and no comment that silences the compiler
+  // (docs/contributing/typescript.md). Nothing else is linted yet; adding a
+  // category is its own decision.
   "categories": { "correctness": "off" },
   "plugins": ["typescript"],
   "rules": {
-    "typescript/no-explicit-any": "warn",
+    "typescript/no-explicit-any": "error",
     "typescript/ban-ts-comment": ["error", {
       "ts-expect-error": true,
       "ts-ignore": true,
@@ -18,5 +14,5 @@
       "ts-check": false
     }]
   },
-  "ignorePatterns": ["**/dist/**", "**/node_modules/**", "site/**", "packages/engine/src/core/renderers/webgpu/basis/**"]
+  "ignorePatterns": ["**/dist/**", "**/node_modules/**", "site/**"]
 }

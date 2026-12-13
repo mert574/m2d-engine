@@ -8,7 +8,6 @@
  * Kenney's Space Shooter Redux (CC0); see THIRD_PARTY_NOTICES.md.
  */
 import { writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import type { Vector2 } from 'm2d-engine';
 import { writeScene } from 'm2d-editor-core';
 import type { PrefabConfig, SpriteSheetConfig } from 'm2d-engine/schema';

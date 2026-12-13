@@ -8,8 +8,7 @@
     "lib": ["ES2025", "DOM", "DOM.Iterable"],
     "types": ["node", "vite/client"],
     "allowImportingTsExtensions": true,
-    "resolveJsonModule": true,
-    "erasableSyntaxOnly": true
+    "resolveJsonModule": true
   },
   "include": ["src/**/*.ts", "scripts/**/*.ts", "test/**/*.ts", "*.config.ts"],
   "references": [

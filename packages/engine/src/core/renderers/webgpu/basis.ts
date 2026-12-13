@@ -13,9 +13,10 @@
  * The wasm (~500 KB) is fetched and compiled once, lazily, on the first
  * KTX2 image seen, so a scene without models pays nothing.
  */
-import type { BasisModule } from './basis/basis_transcoder.js';
+import { loadTranscoder } from './basis/transcoder.ts';
+import type { BasisModule } from './basis/transcoder.ts';
 
-export type { BasisModule } from './basis/basis_transcoder.js';
+export type { BasisModule } from './basis/transcoder.ts';
 
 /** transcoder_texture_format values (basis_universal). */
 const TRANSCODE_FORMAT = { etc2: 1, bc7: 6, astc: 10, rgba8: 13 } as const;
@@ -25,18 +26,9 @@ export type TranscodeTarget = keyof typeof TRANSCODE_FORMAT;
 
 let pending: Promise<BasisModule> | null = null;
 
-/**
- * Compile and initialize the transcoder wasm, once per page. The vendored
- * script is imported here, not at the top, so nothing loads it until a
- * KTX2 texture actually appears.
- */
+/** Fetch and start the transcoder, once per page, when the first KTX2 texture appears. */
 export function initBasis(): Promise<BasisModule> {
-  pending ??= import('./basis/basis_transcoder.js').then(({ default: BASIS }) => BASIS({
-    locateFile: (file) => new URL(`./basis/${file}`, import.meta.url).href
-  })).then((module) => {
-    module.initializeBasis();
-    return module;
-  });
+  pending ??= loadTranscoder(new URL('./basis/basis_transcoder.wasm', import.meta.url).href);
   return pending;
 }
 
@@ -77,7 +69,7 @@ export interface TranscodedTexture {
 export function transcodeKTX2(
   basis: BasisModule, bytes: Uint8Array, target: TranscodeTarget, name = 'texture'
 ): TranscodedTexture {
-  const file = new basis.KTX2File(bytes);
+  const file = basis.openKTX2(bytes);
   try {
     if (!file.isValid()) throw new Error(`M2D: ${name} is not a valid KTX2 file`);
     const width = file.getWidth();

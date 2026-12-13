@@ -55,7 +55,7 @@ describe('the engine\'s entries', () => {
   });
 
   it('carry the runtime files modules load beside themselves', () => {
-    for (const file of ['core/ui/fonts/exo-latin.woff2', 'core/renderers/webgpu/basis/basis_transcoder.js', 'core/renderers/webgpu/basis/basis_transcoder.wasm', 'core/gltfWorker.js']) {
+    for (const file of ['core/ui/fonts/exo-latin.woff2', 'core/renderers/webgpu/basis/basis_transcoder.wasm', 'core/gltfWorker.js']) {
       expect(existsSync(new URL(`../dist/${file}`, import.meta.url)), file).toBe(true);
     }
   });

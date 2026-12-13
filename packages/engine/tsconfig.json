@@ -6,7 +6,5 @@
     "lib": ["ES2025", "DOM", "DOM.Iterable"],
     "allowImportingTsExtensions": true
   },
-  "include": ["src/**/*"],
-  // Vendored, shipped as is; `basis_transcoder.d.ts` describes it.
-  "exclude": ["src/core/renderers/webgpu/basis/basis_transcoder.js"]
+  "include": ["src/**/*"]
 }

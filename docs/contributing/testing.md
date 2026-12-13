@@ -70,7 +70,7 @@ What stays in `test/helpers/` is the engine's own: its pixel assertions, the GPU
 
 One file. The WebGL2 backend's file is the template.
 
-```js
+```ts
 // test/gpu/webglRenderer.conformance.test.ts
 import { WebGLRenderer } from '../../src/core/renderers/webglRenderer.ts';
 import { describeRendererConformance } from '../conformance/rendererConformance.ts';

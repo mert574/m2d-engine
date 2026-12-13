@@ -477,7 +477,7 @@ culling lifts `MAX_LIGHTS`. A proper transparency pass for `BLEND`.
 system tool): UASTC+zstd for normal, metallic-roughness and occlusion
 maps (ETC1S's shared codebook smears correlated channels), ETC1S q192
 for colour and emissive, mip chains in the file, and the cap at 4096. The
-engine transcodes at load with Binomial's transcoder, vendored at
+engine transcodes at load with Binomial's transcoder, its wasm vendored at
 `webgpu/basis/` from the build three.js ships (Apache-2.0, checksums in
 the directory README, lazily imported so a scene without models pays
 nothing) to the best of ASTC/BC7/ETC2/RGBA8 the device granted;

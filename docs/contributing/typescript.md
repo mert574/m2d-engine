@@ -27,42 +27,28 @@ Settings worth knowing, and why:
 | --- | --- |
 | `module`/`moduleResolution: nodenext` | Relative imports carry their extension. One emitted file then runs in Node and in a browser with no bundler |
 | `target`/`lib: ES2025`, no DOM in the base | Everything the language has shipped, as long as the infrastructure runs it — ES2025 is the floor of Node 24 and of every browser that ships WebGPU. The base stays runtime-neutral: a package that touches the DOM asks for it, so a package meant to run headless cannot reach a browser API by accident |
-| `strict`, `noUncheckedIndexedAccess`, `noImplicitOverride`, `noImplicitReturns`, `noFallthroughCasesInSwitch` | Never relaxed, not even for a file mid-conversion: a `.ts` file is fully strict from its first commit |
+| `strict`, `noUncheckedIndexedAccess`, `noImplicitOverride`, `noImplicitReturns`, `noFallthroughCasesInSwitch` | Never relaxed, in any package or for any file |
 | `verbatimModuleSyntax` | A type-only import says `import type`, so what is erased at runtime is visible in the source |
 | `customConditions: ["m2d-source"]` | The workspace's packages resolve to their source; see [Inside the repo](#inside-the-repo-the-source) |
-| `allowJs`, `checkJs: false` | A JavaScript module not yet converted is parsed but not checked. It leaves the base when the conversion is done |
+| `erasableSyntaxOnly` | No enums, namespaces, parameter properties or decorators: the source runs without a build, under Node's type stripping or Vite, as the same code with its types taken out |
 | `noEmit` | The default. A package that publishes turns it off in its `tsconfig.build.json` |
-
-Source that runs without a build — under Node's type stripping, or Vite —
-keeps to **erasable syntax**: no enums, namespaces, parameter properties
-or decorators.
 
 ## No `any`
 
-Explicit `any` is the one debt allowed while the conversion runs, and it is
-counted: `scripts/typesRatchet.ts` holds each workspace's count of explicit
-`any` (oxlint's `typescript/no-explicit-any`) and of JavaScript files
-against `types-baseline.json`. A count above the baseline fails `npm test`.
-A count below it fails too, until the gain is locked in:
-
-```bash
-node scripts/typesRatchet.ts --update
-```
-
-Nothing that silences the compiler is allowed at all: `@ts-ignore`,
-`@ts-expect-error` and `@ts-nocheck` are lint errors. Where a type is hard,
+Explicit `any` is a lint error (oxlint's `typescript/no-explicit-any`), and
+so is anything that silences the compiler: `@ts-ignore`,
+`@ts-expect-error` and `@ts-nocheck`. Where a type is hard,
 write it; where a dependency says nothing, `unknown` and a
 narrowing check say more than `any`.
 
 ## Commands
 
 ```bash
-npm run typecheck      # every workspace, then the root scripts
-npm run lint           # oxlint: the banned comments
-npm run types:ratchet  # the counts against the baseline
+npm run typecheck   # every workspace, then the root scripts
+npm run lint        # oxlint: no `any`, none of the banned comments
 ```
 
-`npm test` runs all three first, so a type error fails the suite before
+`npm test` runs both first, so a type error fails the suite before
 any test does. A single package:
 
 ```bash
@@ -89,8 +75,7 @@ checking — it keeps the `.ts` extensions the source writes
 ```
 
 `rewriteRelativeImportExtensions` turns the source's `./sky.ts` into
-`./sky.js` on the way out — in the JavaScript modules that import a
-converted one as well — so the emitted files load in plain Node with no
+`./sky.js` on the way out, so the emitted files load in plain Node with no
 loader. `prepare` builds on install, so a fresh checkout has a `dist`.
 
 The public API is the entries in `exports`, each a name rather than a
@@ -210,20 +195,18 @@ and `entity.body` are each a union of the 2D and the 3D class:
 What a 2D renderer lacks (`createFrame`, `createView`, `unloadModel`) is
 optional on `game.renderer`.
 
-## Converting a module
-
-A module converts by becoming `.ts` under the strict config, with its
-JSDoc types turned into TypeScript and its prose kept. The JavaScript
-modules that import it change their import to `.ts`. Two rules make the
-conversion behave exactly as the JavaScript did:
+## Rules for the source
 
 - **A field a base constructor sets is `declare`d in the subclass.** With
   `target: ES2025`, `hp: number;` in a subclass defines the field as
   `undefined` after `super()` returns, wiping what the base set. Write
   `declare hp: number;`.
-- **A narrowing helper must keep the old behaviour for every value**, not
-  only the expected ones; where a JavaScript property read coerced its key,
-  the TypeScript does too (`variants[String(tag)]`).
+- **A callback bound to its entity is declared as a method**:
+  `onClick?(this: Entity, event: InteractiveEvent): void`. A method's `this`
+  is compared both ways, so a game may write `onClick(this: Crate)`; a
+  function property would refuse it.
+- **A type over frozen data is written out** where a caller may give
+  another value: `Object.freeze({ count: 120 })` infers `count: 120`.
 - **An in-range index asserts rather than branches.** `noUncheckedIndexedAccess`
   types every element read as possibly undefined, including a typed array's
   and a tuple's under a variable index. In the numeric kernels — a flat
@@ -248,7 +231,3 @@ Tests are checked like the source. Three situations come up only there:
   shaped like the real thing: fix the stand-in.
 - **What the test put there itself** is read with `!`
   (`entity.getConstraint('health')!`).
-
-The vendored Basis transcoder stays JavaScript, shipped as is, with a
-declaration of the calls the engine makes
-(`src/core/renderers/webgpu/basis/basis_transcoder.d.ts`).

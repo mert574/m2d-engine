@@ -339,7 +339,7 @@ A screen on its way out stays in `stack.exiting`: it still draws, beneath the li
 
 ## UIBackdrop
 
-`new UIBackdrop(options)` from `backdrop.js`. The layered background a menu sits on, drawn back to front. Everything goes through the ordinary renderer contract. Never a hit target.
+`new UIBackdrop(options)` from `m2d-engine/ui`. The layered background a menu sits on, drawn back to front. Everything goes through the ordinary renderer contract. Never a hit target.
 
 | Option | Default | Meaning |
 | --- | --- | --- |

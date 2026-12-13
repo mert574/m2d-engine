@@ -12,7 +12,6 @@
  * drawn through the scene's isometric projection as a 128 by 64 diamond.
  */
 import { writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { writeScene } from 'm2d-editor-core';
 import type { SpriteSheetConfig } from 'm2d-engine/schema';
 import { seedTarget } from './seedScene.ts';

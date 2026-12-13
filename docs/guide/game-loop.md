@@ -27,7 +27,7 @@ The settings menu toggles the same flag from its Paused row, and pauses automati
 
 ## Game over
 
-`game.gameOver()` sets `game.isGameOver` and plays the `gameOver` sound. While the flag is set, the ticks skip the scene's `fixedUpdate` and the loop stops updating the camera and the scene, and draws a game-over screen over the world. Physics keeps stepping, so loose bodies keep moving under the screen. Set `game.paused` as well to freeze them. The engine calls `gameOver` when the entity named `Player` falls more than 50 px below `worldHeight`. The built-in `Player` actors call it when their health reaches zero.
+`game.gameOver()` sets `game.isGameOver` and plays the `gameOver` sound. While the flag is set, the ticks skip the scene's `fixedUpdate` and the loop stops updating the camera and the scene, and draws a game-over screen over the world. Physics keeps stepping, so loose bodies keep moving under the screen. Set `game.paused` as well to freeze them. The kit's `Player` and `TopDownPlayer` call it when their health reaches zero, and a scene's rule can (`{ "do": "gameOver" }`). Falling out of a level ends the game only when the level has a [pit](../reference/scene-format#world) to fall into.
 
 On that screen R restarts the current scene and M switches to the scene named `mainMenu`.
 

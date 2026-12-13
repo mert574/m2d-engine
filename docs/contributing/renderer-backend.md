@@ -91,7 +91,7 @@ Two behaviours are pinned by tests because backends get them wrong. A partial `d
 
 Add one test file that hands the backend to the conformance harness. Put it under `test/gpu/` if the backend draws through WebGL2 or WebGPU, under `test/browser/` if it needs something only a browser has, otherwise under `test/`.
 
-```js
+```ts
 import { MyRenderer } from '../../src/core/renderers/myRenderer.ts';
 import { describeRendererConformance } from '../conformance/rendererConformance.ts';
 import { createCanvasElement, readWebGLPixels } from '../../src/testing/environment.ts';

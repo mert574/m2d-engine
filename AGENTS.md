@@ -61,7 +61,7 @@ that covers it in the same change, following
 | Architecture and the rules each module keeps | `docs/contributing/architecture.md` |
 | The determinism contract: what simulation code may read | `docs/contributing/determinism.md` |
 | Tests, conformance harness, Chromium setup | `docs/contributing/testing.md` |
-| TypeScript: the shared config, the package entries, the source condition, the `any` ratchet | `docs/contributing/typescript.md` |
+| TypeScript: the shared config, the package entries, the source condition, no `any` | `docs/contributing/typescript.md` |
 | Adding a demo, deployment | `docs/contributing/adding-a-demo.md`, `docs/contributing/deployment.md` |
 | Common issues | `docs/contributing/troubleshooting.md` |
 | Roadmap (big picture only) | `docs/contributing/roadmap.md` |
@@ -89,7 +89,7 @@ that covers it in the same change, following
 | `projects/engine-surface/engine-surface.md` | The test for what is first-class in the engine; the `m2d-kit` package for everything reusable but opinionated; the demotions to kit actors, constraints and prefabs; phases laid as dependency layers. |
 | `projects/3d/3d.md` | 3D places and the asset library: backlog and record, with the renderer's plan `3d-and-editor` beside it. |
 | `projects/canvas-removal/canvas-removal.md` | Shipped Nov 2026: the Canvas 2D backend and the renderer capability flags removed, every contract feature mandatory, a page without WebGL2 told so, and the GPU tests run in Node on Dawn and ANGLE with the browser tier on demand; the decisions and what each phase learned. |
-| `projects/types/types.md` | In progress: the whole monorepo in strict TypeScript with no `any`. The conversion's decisions, the phase order (tests last), and what each finished phase learned. |
+| `projects/types/types.md` | Shipped Dec 2026: the whole monorepo in strict TypeScript with no `any`. The conversion's decisions, the phase order, how the subagents worked, and what each phase learned. |
 | `projects/pathfinding/pathfinding.md` | One navigation API over a baked navmesh in 2D and 3D: the choice of recast-navigation-js, the phases and their record. |
 | `projects/npc-ai/npc-ai.md` | The behaviour ladder (patrol, alert, telegraph, attack, recover), sight and hearing, and the games that adopted it. |
 | `projects/scripting/scripting.md` | Planned: attaching a script to an object or event from the editor. |
@@ -107,9 +107,9 @@ npm run docs:dev       # documentation site
 npm run editor examples/src/yard      # the editor on one game's folder (random port, printed; MCP at /mcp)
 npm run editor new my-game --template 3d   # a new project from a template (2d or 3d)
 npm run editor:mcp examples/src/yard  # the MCP endpoint over stdio, when no editor is running
-npm test               # typecheck, lint, the types ratchet, then node + gpu engine suites and every workspace's tests
+npm test               # typecheck, lint, then node + gpu engine suites and every workspace's tests
 npm run typecheck      # every workspace that has a tsconfig
-npm run types:ratchet  # explicit `any` and JavaScript files against types-baseline.json (--update locks a gain in)
+npm run lint           # no `any`, no comment that silences the compiler
 npm run test:node      # fast engine suite, no GPU
 npm run test:gpu       # WebGL2 and WebGPU renderers in Node, on the GPU or Mesa's CPU drivers
 npm run test:browser   # browser tier in headless Chromium: input, edit mode, context loss; on demand

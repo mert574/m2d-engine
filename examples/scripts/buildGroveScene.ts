@@ -10,7 +10,6 @@
  * under `src/oblique/textures/` (see THIRD_PARTY_NOTICES.md).
  */
 import { writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { writeScene } from 'm2d-editor-core';
 import type { PrefabConfig, SpriteSheetConfig } from 'm2d-engine/schema';
 import { seedTarget } from './seedScene.ts';
