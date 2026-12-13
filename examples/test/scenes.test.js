@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { SceneLoader, SCENE_VERSION } from 'm2d-engine/schema';
-import { basename } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { sceneFiles, projectGames } from './helpers.js';
+import { siteFiles } from '../scripts/siteFiles.ts';
 
 /**
  * Every scene the repo ships must satisfy the engine's scene schema, so
@@ -44,6 +45,24 @@ describe('each declared game loads its scenes with its own classes', async () =>
     const data = JSON.parse(readFileSync(path, 'utf8'));
     const displayed = Object.assign(Object.create(game), { headless: false });
     expect(() => new SceneLoader(displayed).load(data)).not.toThrow();
+  });
+});
+
+describe('the built site ships what scenes name', () => {
+  const examples = sceneFiles().filter(({ example }) => example !== 'first-game');
+
+  /** Every `url` under a value. */
+  const urls = (value) => {
+    if (!value || typeof value !== 'object') return [];
+    return Object.entries(value).flatMap(([key, child]) => (key === 'url' && typeof child === 'string' ? [child] : urls(child)));
+  };
+
+  it.each(examples)('$name', ({ path }) => {
+    const root = join(dirname(path), '..');
+    const shipped = new Set(siteFiles(root));
+    // A model is built, not committed, so a checkout may not have it yet.
+    const named = urls(JSON.parse(readFileSync(path, 'utf8')).assets).filter((url) => existsSync(join(root, url)));
+    expect(named.filter((url) => !shipped.has(url))).toEqual([]);
   });
 });
 

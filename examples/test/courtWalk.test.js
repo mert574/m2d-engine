@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { initPhysics } from 'm2d-engine/physics';
 import { M2D } from 'm2d-engine';
 import { register, GAME } from '../src/yard/game.js';
+import { playHeadless } from './helpers.js';
 
 /**
  * The Court — the yard's click-to-move demo, authored entirely through
@@ -84,6 +85,14 @@ describe('the court', () => {
     game.step(30);
     expect(walker.getConstraint('walk').moving).toBe(false);
     expect(Math.hypot(walker.position.x - start.x, walker.position.z - start.z)).toBeLessThan(0.1);
+    game.destroy();
+  });
+
+  it('returns to the menu on Escape', async () => {
+    const { game, press, current, settled } = await playHeadless('yard', 'court');
+    press('Escape');
+    await settled();
+    expect(current()).toBe('mainMenu');
     game.destroy();
   });
 });

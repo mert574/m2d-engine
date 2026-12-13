@@ -1,21 +1,10 @@
 import { defineConfig } from 'vite';
-import { resolve, sep } from 'node:path';
+import { resolve } from 'node:path';
 import { execSync } from 'child_process';
-import { cpSync, existsSync, readFileSync, readdirSync } from 'node:fs';
+import { cpSync, existsSync, readdirSync } from 'node:fs';
 import { ensureDevCert } from './scripts/devCert.mjs';
 import { workspaceResolve } from '../scripts/workspaceResolve.ts';
-import { qualityVariants } from 'm2d-engine/quality';
-
-/**
- * The folders an example's models are built into at quality levels other
- * than the defaults: the dev server's, which the site does not ship.
- */
-function variantFolders(example) {
-  const projectFile = resolve(import.meta.dirname, `src/${example}/m2d.project.json`);
-  if (!existsSync(projectFile)) return new Set();
-  const { quality } = JSON.parse(readFileSync(projectFile, 'utf8'));
-  return new Set(qualityVariants(quality).map((variant) => variant.folder).filter(Boolean));
-}
+import { siteFiles } from './scripts/siteFiles.ts';
 
 /** `serve` for the dev server, `build` for the site. */
 let command = 'build';
@@ -44,24 +33,15 @@ const assetsPlugin = {
     }
   },
   writeBundle(output) {
-    // Scene JSON names runtime files (images, models, sounds, music) that
-    // Vite cannot discover as imports, so each example's folders of them
-    // are copied beside its page in the build's output folder.
+    // Scene JSON names runtime files (images, models, sounds, navmeshes)
+    // that Vite cannot discover as imports, so each example's are copied
+    // beside its page in the build's output folder.
     const out = output.dir ?? resolve(import.meta.dirname, 'dist');
     const examples = readdirSync(resolve(import.meta.dirname, 'src'))
       .filter((name) => existsSync(resolve(import.meta.dirname, `src/${name}/index.html`)));
     for (const example of examples) {
-      const variants = variantFolders(example);
-      // A library's raw downloads (`library/sources`) are the editor's, not
-      // the game's; the models' other quality levels are the dev server's.
-      const shipped = (path) => {
-        const parts = path.split(sep);
-        return !parts.join('/').includes('/library/sources') && !parts.some((part) => variants.has(part));
-      };
-      for (const folder of ['assets', 'textures', 'models', 'sounds', 'music', 'library']) {
-        const source = resolve(import.meta.dirname, `src/${example}/${folder}`);
-        if (existsSync(source)) cpSync(source, resolve(out, `${example}/${folder}`), { recursive: true, filter: shipped });
-      }
+      const root = resolve(import.meta.dirname, `src/${example}`);
+      for (const file of siteFiles(root)) cpSync(resolve(root, file), resolve(out, example, file));
     }
   }
 };

@@ -77,7 +77,7 @@ export class Thug extends Ghost {
     // Brushing past a thug does nothing; the hurt comes from a telegraphed
     // swing, or there is no reading the fight.
     this.constraints.delete('contactDamage');
-    this.addConstraint('strike', new Attack(this, {
+    this.addConstraint('attack', new Attack(this, {
       damage: 14, range: 95, arc: Math.PI * 0.9, cooldown: 100, knockback: 3000,
       targets: ['player'],
       windup: this.windupTime * 60,
@@ -146,7 +146,7 @@ export class Thug extends Ghost {
     }
     const hurt = (this.constraints.get('damageFlash')?.timeLeft ?? 0) > 0;
     const airborne = this.elevation > 0;
-    const strike = this.getConstraint('strike');
+    const strike = this.getConstraint('attack');
     if (strike.isWindingUp || this.strikeHold > 0) {
       // The raised-arms pose, held through the windup and the blow. The
       // windup is the attack's replicated state, so a client holds it too.
@@ -163,7 +163,7 @@ export class Thug extends Ghost {
     drawGroundShadow(renderer, a.x, a.y, 46, { ...shadowForLift(this.renderElevation), ratio: 0.3 });
     // The tell: a ring tightening at the feet through the windup, and a
     // flash along the blow when it lands.
-    const strike = this.getConstraint('strike');
+    const strike = this.getConstraint('attack');
     if (strike.isWindingUp && strike.windup > 0) {
       const k = Math.max(0, 1 - strike.windupTime / strike.windup);
       renderer.pushTransform({ x: a.x, y: a.y, scaleX: 1, scaleY: 0.4 });

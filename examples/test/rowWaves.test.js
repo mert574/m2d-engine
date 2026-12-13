@@ -77,6 +77,23 @@ describe('Ash Row\'s waves', () => {
     game.destroy();
   });
 
+  it('winds up and strikes a rogue who stands in reach', async () => {
+    const { game, section } = await row();
+    game.players.local.avatar = game.player;
+    const { x, y } = section(1)[0].position;
+    walkTo(game, x - 60, y);
+    const health = game.player.getConstraint('health');
+    const full = health.currentHealth;
+    let woundUp = false;
+    for (let tick = 0; tick < 600 && health.currentHealth === full; tick++) {
+      run(game, 1);
+      woundUp ||= section(1).some((each) => each.getConstraint('attack').isWindingUp);
+    }
+    expect(woundUp).toBe(true);
+    expect(health.currentHealth).toBeLessThan(full);
+    game.destroy();
+  });
+
   it('opens the door when the row is clear, and only then', async () => {
     const { game, section } = await row();
     walkTo(game, 5080);

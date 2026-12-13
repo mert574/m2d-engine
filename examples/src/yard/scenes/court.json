@@ -18,7 +18,13 @@
       "wheelZoom": { "speed": 0.0012 },
       "orbitDrag": { "yaw": 0.005, "pitch": 0.004 }
     },
-    "lighting": { "shadowDistance": 50 }
+    "lighting": { "shadowDistance": 50 },
+    "rules": [
+      {
+        "when": { "event": "action", "action": "menu" },
+        "then": [{ "do": "switch", "scene": "mainMenu" }]
+      }
+    ]
   },
   "assets": {
     "navmeshes": { "walker": { "url": "scenes/court.walker.navmesh", "stamp": "ffacbed78ef73f31" } },
