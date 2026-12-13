@@ -18,6 +18,9 @@ import type { Connection } from './server.ts';
 /** Beside this module: `.ts` in the source, `.js` in what is published. */
 const WORKER = new URL(`./matchWorker${extname(import.meta.url)}`, import.meta.url);
 
+/** How long a stopping worker gets to exit before it is terminated. */
+const STOP_GRACE_MS = 2000;
+
 export interface MatchHostOptions {
   /** URL of the match definition module. */
   module: string | URL;
@@ -51,6 +54,8 @@ export class MatchHost {
   lastBeat: number;
   stats: MatchStats;
   worker: Worker;
+  /** Settles once the worker thread is gone. */
+  exited: Promise<void>;
   watchdog: NodeJS.Timeout;
 
   constructor(id: string, { module, memoryMb, watchdogMs, onEnd, send, close }: MatchHostOptions) {
@@ -74,7 +79,12 @@ export class MatchHost {
     });
     this.worker.on('message', (message: FromWorker) => this.#receive(message));
     this.worker.on('error', (error: Error) => this.#finish(`match error: ${error.message}`));
-    this.worker.on('exit', (code) => this.#finish(code === 0 ? 'match ended' : `match stopped (${code})`));
+    this.exited = new Promise((resolve) => {
+      this.worker.once('exit', (code) => {
+        this.#finish(code === 0 ? 'match ended' : `match stopped (${code})`);
+        resolve();
+      });
+    });
     this.watchdog = setInterval(() => {
       if (Date.now() - this.lastBeat > watchdogMs) {
         this.#finish('match stopped responding');
@@ -150,9 +160,16 @@ export class MatchHost {
     this.onEnd(this);
   }
 
-  stop(): Promise<number> {
-    this.#post({ type: 'stop' });
+  /**
+   * Asks the worker to exit between ticks. Terminating a thread that is
+   * inside Rapier's WASM, or still loading its modules, can crash the whole
+   * process, so `terminate` is only the fallback for a worker that does not
+   * answer in time.
+   */
+  stop(): Promise<void> {
+    this.worker.postMessage({ type: 'stop' } satisfies ToWorker);
     this.#finish('server shutting down');
-    return this.worker.terminate();
+    const fallback = setTimeout(() => this.worker.terminate(), STOP_GRACE_MS);
+    return this.exited.finally(() => clearTimeout(fallback));
   }
 }

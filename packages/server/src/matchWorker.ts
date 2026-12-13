@@ -277,7 +277,8 @@ port.on('message', (message: ToWorker) => {
       if (match.reconnectSeconds === 0) remove(message.pid);
       break;
     }
-    case 'stop': stopped = true; break;
+    // Called between ticks, so the thread never ends inside Rapier.
+    case 'stop': process.exit(0);
   }
 });
 
