@@ -1897,6 +1897,38 @@ export function describeRendererConformance<Target extends HTMLCanvasElement>(ha
         expect(lampBehind).toBeGreaterThan(headlightBehind + 30);
         renderer.setAmbientLight(null);
       });
+
+      it('lights a standing caster from in front, and not its top', () => {
+        // A block whose foot is y 40 to 60 and whose front face is drawn over
+        // y 30 to 60, with its top above that, over y 10 to 30.
+        renderer.setAmbientLight('#101010');
+        renderFrame({
+          world: (r) => {
+            r.drawRect({ x: 0, y: 0, width: W, height: H, fillStyle: '#ffffff' });
+            r.drawShadowCaster({ x: 100, y: 50, width: 60, height: 20, rise: 30 });
+            r.drawLight({ x: 100, y: 66, rise: 20, squash: 0.5, radius: 90, color: '#ffffff', intensity: 1.2, shadows: true });
+          }
+        });
+        const snap = read();
+        expect(snap.at(100, 45)[0], 'the face in front of the light').toBeGreaterThan(100);
+        expect(snap.at(100, 20)[0], 'the top, above the light').toBeLessThanOrEqual(18);
+        expect(snap.at(100, 72)[0], 'the ground at its foot').toBeGreaterThan(100);
+        renderer.setAmbientLight(null);
+      });
+
+      it('lays a squashed light flat on the ground', () => {
+        renderer.setAmbientLight('#101010');
+        renderFrame({
+          world: (r) => {
+            r.drawRect({ x: 0, y: 0, width: W, height: H, fillStyle: '#ffffff' });
+            r.drawLight({ x: 100, y: 60, squash: 0.5, radius: 80, color: '#ffffff', intensity: 1 });
+          }
+        });
+        const snap = read();
+        expect(snap.at(148, 60)[0]).toBeGreaterThan(snap.at(100, 108)[0] + 20);
+        expect(Math.abs(snap.at(140, 60)[0] - snap.at(100, 80)[0]), 'as bright half as far up').toBeLessThanOrEqual(4);
+        renderer.setAmbientLight(null);
+      });
     });
 
     // ===================================================================

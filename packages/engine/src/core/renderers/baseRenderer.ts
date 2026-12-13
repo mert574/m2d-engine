@@ -204,6 +204,13 @@ export interface LightOptions {
    * own `z`.
    */
   z?: number;
+  /**
+   * How far up the screen the light hangs from its foot at `x, y`. The
+   * ground is lit around the foot, standing walls around the light itself.
+   */
+  rise?: number;
+  /** How flat the ground lies: 0.5 for a 2:1 isometric floor, 1 from above. */
+  squash?: number;
   isScreenSpace?: boolean;
 }
 
@@ -220,6 +227,12 @@ export interface ShadowCasterOptions {
   radius?: number;
   /** How tall the caster is; it blocks lights whose `z` is at most this. */
   z?: number;
+  /**
+   * How far up the screen the caster is drawn standing on its outline, which
+   * is then its convex foot. Its sides are lit from in front and its top from
+   * above, instead of as the ground they cover.
+   */
+  rise?: number;
 }
 
 /**
@@ -727,6 +740,11 @@ export class BaseRenderer {
    *   the game likes. A caster only blocks lights at or below its own `z`,
    *   so a street lamp at 1 clears a barrier at 0.3 while a headlight at
    *   0.2 does not
+   * @param {number} [options.rise=0] - How far up the screen the light hangs
+   *   from its foot at `x, y`. The ground is lit around the foot and
+   *   standing casters around the light itself
+   * @param {number} [options.squash=1] - How flat the ground lies: 0.5 for a
+   *   2:1 isometric floor, so the pool of light lies on it
    * @param {boolean} [options.isScreenSpace=false] - Position in screen space
    */
   drawLight(options: LightOptions): void { throw new Error('Method not implemented'); }
@@ -753,6 +771,10 @@ export class BaseRenderer {
    *   octagon)
    * @param {number} [options.z=Infinity] - How tall the caster is. It
    *   blocks lights whose `z` is at most this; the default blocks all
+   * @param {number} [options.rise=0] - How far up the screen the caster is
+   *   drawn standing on its outline, which must be convex. A shadowed light
+   *   then reaches a side only from in front of it, and the top only from
+   *   above
    */
   drawShadowCaster(options: ShadowCasterOptions): void { throw new Error('Method not implemented'); }
 

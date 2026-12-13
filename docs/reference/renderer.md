@@ -154,6 +154,21 @@ Lights are submitted every frame. A light is a disc; give it `angle` and `cone` 
 
 A light drawn with `shadows: true` is blocked by the frame's shadow casters: `drawShadowCaster` takes a polygon (`points`), a rectangle (`x`, `y`, `width`, `height`, `rotation`) or a circle (`x`, `y`, `radius`), and everything behind that silhouette, as seen from the light, stays at ambient. Casters are submitted per frame like lights. A wall drawn in one pass can this way shadow the ground drawn beneath it.
 
+Where walls are drawn standing up, in an isometric or three-quarter view, give both their height on the screen:
+
+```ts
+renderer.drawShadowCaster({ points: foot, rise: 64 });  // a block on its projected tile
+renderer.drawLight({ x, y, rise: 50, squash: 0.5, radius: 380, shadows: true });  // a torch on a wall
+```
+
+| Field | On | Meaning |
+| --- | --- | --- |
+| `rise` | `drawShadowCaster` | How far up the screen the caster's top is drawn from its outline, which must be convex. The light reaches a side only from in front of it and the top only from above, and the near wall covers the far one |
+| `rise` | `drawLight` | How far up the screen the light hangs. `x` and `y` are then its foot on the ground: the ground is lit around the foot, standing casters around the light |
+| `squash` | `drawLight` | How flat the ground lies: 0.5 for a 2:1 isometric floor, 1 (the default) seen from above |
+
+The foot belongs in front of the wall the light hangs on. A light whose foot is inside a caster is not blocked by it. Sprites are lit as the ground or the wall they are drawn over, so add a small light without shadows to a flame or to whoever carries it.
+
 Post effects apply to the world pass only, so UI stays unaffected. Every effect is optional and off unless given; `setPostEffects` replaces the whole set, so pass everything you want each time.
 
 | Effect | Fields | Meaning |

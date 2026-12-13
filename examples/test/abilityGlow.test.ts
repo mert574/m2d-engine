@@ -6,13 +6,14 @@ import type { LevelDocument, ProjectDeclaration } from 'm2d-engine/schema';
 import { initPhysics } from 'm2d-engine/physics';
 import { RecordingRenderer, displayCanvas, installWindowStub, stubDocumentListeners } from 'm2d-engine/testing';
 import * as keep from '../src/iso/game.ts';
+import { Torch, Wall } from '../src/iso/keepActors.ts';
 import * as grove from '../src/oblique/game.ts';
 import { extentOf } from './drawExtent.ts';
 
 /**
  * The glow of Cinder Keep's and Hollow Grove's abilities: each one cast in
  * its real scene and drawn into a recording renderer, against the same
- * avatar drawn before the cast.
+ * avatar drawn before the cast. And where the keep's torches light from.
  */
 
 installWindowStub();
@@ -100,6 +101,32 @@ describe('what an ability adds to the light', () => {
     expect(bounds.y).toBeLessThanOrEqual(ink.top);
     expect(bounds.x + bounds.width).toBeGreaterThanOrEqual(ink.right);
     expect(bounds.y + bounds.height).toBeGreaterThanOrEqual(ink.bottom);
+    game.destroy();
+  });
+});
+
+describe("the keep's torches", () => {
+  it('light from the floor in front of their wall, below its top', async () => {
+    const { game, renderer } = await play(KEEP);
+    const walls = [...game.entities].filter(entity => entity instanceof Wall);
+    const torches = [...game.entities].filter(entity => entity instanceof Torch);
+    expect(torches.length).toBeGreaterThan(0);
+
+    renderer.reset();
+    walls[0]!.draw(0);
+    const top = renderer.optionsFor('drawShadowCaster')[0]!.rise!;
+    expect(top).toBeGreaterThan(0);
+
+    for (const torch of torches) {
+      renderer.reset();
+      torch.draw(0);
+      const light = renderer.optionsFor('drawLight').find(options => options.shadows)!;
+      expect(light.rise).toBeGreaterThan(0);
+      expect(light.rise).toBeLessThan(top);
+      const foot = game.projection!.toWorld(light.x, light.y);
+      const inside = walls.filter(wall => Math.abs(wall.position.x - foot.x) < wall.size.x / 2 && Math.abs(wall.position.y - foot.y) < wall.size.y / 2);
+      expect(inside.map(wall => wall.sceneId), `under ${torch.sceneId}`).toEqual([]);
+    }
     game.destroy();
   });
 });

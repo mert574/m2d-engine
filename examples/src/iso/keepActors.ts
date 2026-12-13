@@ -18,17 +18,41 @@ import { creditEmber, newStock, type Stock } from './keepIntents.ts';
  * coordinate, its `renderAnchor` is where those feet land on screen, and
  * the sprites are isometric art (Stone Soup blocks, Flare figures) that
  * needs no rotation. Ground shadows are ellipses at the anchor, as in the
- * grove; the walls throw real shadows from the torches on WebGL, cast by
- * their projected footprint.
+ * grove. The walls stand on their projected footprint, so a torch lights the
+ * faces in front of it and the floor at its foot, and nothing behind a wall.
  */
 
 const TILE = 64;
 const EMBER = '#ff9a4a';
+/** How far up the screen a wall's top is from its foot, in the block art. */
+const WALL_RISE = TILE + 1;
+/** The floor's height over its width on the screen. */
+const FLOOR_SQUASH = 0.5;
 
 type Projection = NonNullable<M2D['projection']>;
 
 function groundShadow(renderer: BaseRenderer, x: number, y: number, width: number, spread = 1, fade = 1): void {
   drawGroundShadow(renderer, x, y, width, { spread, fade, ratio: 0.5, color: '0, 0, 0' });
+}
+
+interface Flame {
+  /** On the screen, where it burns. */
+  x: number;
+  y: number;
+  /** On the screen, the floor under it. */
+  foot: { x: number; y: number };
+  color: string;
+  intensity: number;
+  /** How far it lights the floor and the walls. */
+  radius: number;
+  /** How far it lights itself and whoever carries it. */
+  halo: number;
+}
+
+/** Light the floor under a flame, the walls that face it, and the flame. */
+function castLight(renderer: BaseRenderer, { x, y, foot, color, intensity, radius, halo }: Flame): void {
+  renderer.drawLight({ x, y, radius: halo, color, intensity });
+  renderer.drawLight({ x: foot.x, y: foot.y, rise: foot.y - y, squash: FLOOR_SQUASH, radius, color, intensity, shadows: true });
 }
 
 /** The projected diamond of a ground tile centred on `x, y`, for shadow casting. */
@@ -42,6 +66,11 @@ function diamond(projection: Projection, x: number, y: number, size: number): Ar
  * so its bottom corner meets the bottom corner of the floor diamond.
  */
 export class Wall extends Platform {
+  /** It hides the light of torches and of the knight well past its block. */
+  override get drawBounds() {
+    return this.boundsAround(TILE * 5);
+  }
+
   static override properties = {
     frame: s.number({ initial: 0, label: 'Frame', description: 'Which block of the sheet this stone is' }),
     seed: s.number({ description: 'Fixes the weathering; the position decides when unset' })
@@ -76,7 +105,7 @@ export class Wall extends Platform {
     const pos = this.renderPosition;
     this.sprite!.draw(this.currentAnim, pos.x, pos.y, { width: this.spriteSize!.x, height: this.spriteSize!.y, globalAlpha: alpha });
     const g = this.position;
-    this.game.renderer.drawShadowCaster({ points: diamond(this.game.projection!, g.x, g.y, TILE * 0.9) });
+    this.game.renderer.drawShadowCaster({ points: diamond(this.game.projection!, g.x, g.y, TILE), rise: WALL_RISE });
   }
 }
 
@@ -92,6 +121,7 @@ export class Torch extends Entity {
   };
 
   override name = 'Torch';
+  face: 'east' | 'south';
   /** Where its flicker starts, radians. */
   flicker: number;
   time: number;
@@ -103,7 +133,8 @@ export class Torch extends Entity {
     this.spriteSize = { x: 64, y: 96 };
     // On the south face the flame hangs down-left of the block's centre; on
     // the east face down-right. Either way above the floor, on the wall.
-    const side = options.face === 'south' ? -1 : 1;
+    this.face = options.face ?? 'east';
+    const side = this.face === 'south' ? -1 : 1;
     this.renderOffset.x = side * TILE * 0.5;
     this.renderOffset.y = -TILE * 0.55;
     this.depth = Infinity;
@@ -131,7 +162,14 @@ export class Torch extends Entity {
       fillStyle: { type: 'radial', x: fx, y: fy, r0: 0, r1: 70, stops: [{ offset: 0, color: `rgba(255, 170, 90, ${0.35 * flicker})` }, { offset: 1, color: 'rgba(255, 170, 90, 0)' }] },
       blend: 'additive'
     });
-    this.game.renderer.drawLight({ x: fx, y: fy, radius: 380 * flicker, color: EMBER, intensity: 1.0, shadows: true, z: 60 });
+    castLight(this.game.renderer, { x: fx, y: pos.y, foot: this.foot, color: EMBER, intensity: 1, radius: 380 * flicker, halo: 70 });
+  }
+
+  /** Where the floor is under the flame, just clear of the wall it hangs on. */
+  get foot(): { x: number; y: number } {
+    const { x, y } = this.position;
+    const out = TILE * 0.6;
+    return this.face === 'south' ? this.game.projection!.toScreen(x, y + out) : this.game.projection!.toScreen(x + out, y);
   }
 }
 
@@ -179,7 +217,7 @@ export class Ember extends Coin {
       blend: 'additive'
     });
     renderer.drawArc({ x: pos.x, y: pos.y, radius: 7, fillStyle: { type: 'radial', x: pos.x - 2, y: pos.y - 2, r0: 0, r1: 7, stops: [{ offset: 0, color: '#fff1c8' }, { offset: 0.5, color: EMBER }, { offset: 1, color: '#9a3a1a' }] } });
-    renderer.drawLight({ x: pos.x, y: pos.y, radius: 140 * pulse, color: EMBER, intensity: 0.6, z: 20 });
+    castLight(renderer, { x: pos.x, y: pos.y, foot: anchor, color: EMBER, intensity: 0.6, radius: 140 * pulse, halo: 50 });
   }
 }
 
@@ -220,7 +258,7 @@ export class Stair extends Trigger {
       renderer.drawPath({ points: inner.map(p => ({ x: p.x, y: p.y + s * 6 })), closed: true, fillStyle: `rgba(10, 8, 14, ${0.35 + s * 0.15})`, strokeStyle: `rgba(${colour}, ${0.5 - s * 0.1})`, lineWidth: 1 });
     }
     const a = this.renderAnchor;
-    renderer.drawLight({ x: a.x, y: a.y, radius: 220, color: this.sealed ? '#9a70ff' : '#ffc878', intensity: 0.5 * breathe, z: 10 });
+    renderer.drawLight({ x: a.x, y: a.y, squash: FLOOR_SQUASH, radius: 220, color: this.sealed ? '#9a70ff' : '#ffc878', intensity: 0.5 * breathe, shadows: true });
   }
 }
 
@@ -367,7 +405,7 @@ export class Knight extends ObliquePlayer {
     }
     super.draw(deltaTime);
     drawOver(this, this.effects);
-    renderer.drawLight({ x: a.x, y: a.y - 40, radius: 320, color: '#ffd9a8', intensity: 0.8, z: 40 });
+    castLight(renderer, { x: a.x, y: a.y - 40, foot: a, color: '#ffd9a8', intensity: 0.8, radius: 320, halo: 100 });
   }
 }
 
@@ -442,7 +480,7 @@ export class Quartermaster extends Entity {
     renderer.drawArc({ x: 22, y: -36, radius: 6, fillStyle: '#e8c49a' });
     renderer.popTransform();
 
-    renderer.drawLight({ x: a.x + 34, y: a.y - 50, radius: 160, color: '#ffc06a', intensity: 0.6, z: 30 });
+    castLight(renderer, { x: a.x + 34, y: a.y - 50, foot: { x: a.x + 34, y: a.y }, color: '#ffc06a', intensity: 0.6, radius: 160, halo: 80 });
   }
 }
 

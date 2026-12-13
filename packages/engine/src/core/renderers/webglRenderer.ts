@@ -27,6 +27,9 @@ type StateEntry =
   | { kind: 'transform'; screen: boolean; matrix: Mat2D }
   | { kind: 'clip'; screen: boolean; positions: number[]; indices: number[] };
 
+/** Where one unit up the screen goes under a matrix. */
+const screenUp = (m: Mat2D): [number, number] => [-m[2], -m[3]];
+
 /** Which space a draw call belongs to; all this backend reads to pick a matrix. */
 interface PassOptions {
   isScreenSpace?: boolean;
@@ -814,8 +817,10 @@ export class WebGLRenderer extends BaseRenderer {
 
   override drawLight(options: LightOptions): void {
     if (!this.#ready || !this.#effectsActive) return;
-    const { x, y, radius, color = '#ffffff', intensity = 1, angle, cone, shadows = false, z = 0 } = options;
+    const { x, y, radius, color = '#ffffff', intensity = 1, angle, cone, shadows = false, z = 0, rise = 0, squash = 1 } = options;
     const m = this.#matrixFor(options);
+    const [upX, upY] = screenUp(m);
+    const upScale = Math.hypot(upX, upY) || 1;
     const [sx, sy] = mat.apply(m, x, y);
     const light: PassLight = {
       x: sx,
@@ -824,7 +829,10 @@ export class WebGLRenderer extends BaseRenderer {
       color: parseColor(color),
       intensity,
       shadows,
-      z
+      z,
+      up: [upX / upScale, upY / upScale],
+      rise: rise * upScale,
+      squash
     };
     if (cone !== undefined && angle !== undefined) {
       // The matrix may itself rotate; the beam turns with it.
@@ -878,7 +886,12 @@ export class WebGLRenderer extends BaseRenderer {
       if (px > maxX) maxX = px;
       if (py > maxY) maxY = py;
     }
-    this.shadowCasters.push({ points: flat, minX, minY, maxX, maxY, z: options.z ?? Infinity });
+    const caster: PassCaster = { points: flat, minX, minY, maxX, maxY, z: options.z ?? Infinity };
+    if (options.rise) {
+      const [upX, upY] = screenUp(m);
+      caster.rise = [upX * options.rise, upY * options.rise];
+    }
+    this.shadowCasters.push(caster);
   }
 
   /** Whether this frame routes the world pass through the effects target. */

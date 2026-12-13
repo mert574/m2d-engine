@@ -82,7 +82,7 @@ With `"isometric"` (or `{ "type": "isometric", "ratio": 0.5 }`), `game.projectio
 - Sprites are isometric art and draw unrotated. An entity whose ground body differs from its drawn size sets `spriteFit` and `spriteSize`: a wall block on a 64×64 footprint drawn as a 128×128 image. Under `spriteFit` the sprite is centred on `renderPosition`, so `renderOffset.y` lifts a block so its base meets its tile.
 - `KeyboardControl` with `inputSpace: 'screen'` moves along the screen's axes through the projection, so Up walks toward the top of the view. `PointerMove` walks to a click on the ground.
 
-The [Cinder Keep](../examples/#cinder-keep) example is this: Stone Soup blocks and floors, Flare's hero and creatures, click-to-move and torchlight shadows cast from the blocks' projected diamonds.
+The [Cinder Keep](../examples/#cinder-keep) example is this: Stone Soup blocks and floors, Flare's hero and creatures, click-to-move and torches that light the faces in front of them and the floor at their foot ([standing casters](../reference/renderer.md#lights-and-post-effects)).
 
 ## Beat 'em up: a belt projection
 

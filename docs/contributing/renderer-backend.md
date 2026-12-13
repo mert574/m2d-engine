@@ -81,7 +81,7 @@ Two behaviours are pinned by tests because backends get them wrong. A partial `d
 
 ## Lights and post effects
 
-`setAmbientLight`, `drawLight`, `drawShadowCaster` and `setPostEffects` are part of the contract like every draw call. The WebGL2 backend's `webgl/effectsPass.ts` is the reference: lights accumulate into a light map multiplied over the world at `endFrame`, casters block the lights drawn with `shadows`, and the post pass runs between the world and screen passes.
+`setAmbientLight`, `drawLight`, `drawShadowCaster` and `setPostEffects` are part of the contract like every draw call. The WebGL2 backend's `webgl/effectsPass.ts` is the reference: lights accumulate into a light map multiplied over the world at `endFrame`, casters block the lights drawn with `shadows` (those with a `rise` stand, and their sides and tops are lit on their own terms, in `webgl/standingWalls.ts`), and the post pass runs between the world and screen passes.
 
 ## Cursor
 

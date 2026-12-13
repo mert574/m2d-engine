@@ -7,6 +7,7 @@ import {
   LIGHT_FRAGMENT_SHADER, BRIGHT_FRAGMENT_SHADER, COMPOSITE_FRAGMENT_SHADER,
   PRESENT_FRAGMENT_SHADER
 } from './shaders.ts';
+import { insideOutline, markWalls } from './standingWalls.ts';
 
 /**
  * The world's offscreen surface, plus lighting and full-screen post effects.
@@ -43,6 +44,11 @@ import {
 /** Floats per light vertex, matching the shared vertex layout. */
 const LIGHT_VERTS = 6;
 
+/** What the stencil says of a pixel while one shadowed light is drawn. */
+const GROUND = 0;
+const DARK = 1;
+const WALL = 2;
+
 /** A light as the renderer hands it to this pass: colours already parsed. */
 export interface PassLight {
   x: number;
@@ -58,6 +64,12 @@ export interface PassLight {
   shadows?: boolean;
   /** How high the light hangs; a caster below it does not block it. */
   z?: number;
+  /** The screen's way up in this space, a unit vector. */
+  up: readonly [number, number];
+  /** How far up from its foot at `x, y` the light hangs, in this space. */
+  rise: number;
+  /** How much the ground it lies on is flattened along `up`. */
+  squash: number;
 }
 
 /** A shadow caster: its outline and the box around it. */
@@ -69,6 +81,8 @@ export interface PassCaster {
   maxY: number;
   /** How tall it is; it blocks lights at or below this. */
   z: number;
+  /** From its foot to its top on the screen; absent when it lies flat. */
+  rise?: readonly [number, number];
 }
 
 /** Where the world lands on the backing store, in GL (bottom-left) pixels. */
@@ -275,15 +289,18 @@ export class EffectsPass {
    */
   static #writeLight(data: Float32Array, o: number, lightSource: PassLight): number {
     const corners: Array<[number, number]> = [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]];
-    const { x, y, radius, color, intensity } = lightSource;
+    const { x, y, radius, color, intensity, up, squash } = lightSource;
     const spot = lightSource.cosCone !== undefined;
     const cos = spot ? Math.cos(lightSource.angle ?? 0) : 1;
     const sin = spot ? Math.sin(lightSource.angle ?? 0) : 0;
     const alpha = spot ? lightSource.cosCone! : 2;
     for (let i = 0; i < LIGHT_VERTS; i++) {
       const [cx, cy] = corners[i]!;
-      data[o] = x + (cx * cos - cy * sin) * radius;
-      data[o + 1] = y + (cx * sin + cy * cos) * radius;
+      const dx = (cx * cos - cy * sin) * radius;
+      const dy = (cx * sin + cy * cos) * radius;
+      const flatten = (dx * up[0] + dy * up[1]) * (squash - 1);
+      data[o] = x + dx + up[0] * flatten;
+      data[o + 1] = y + dy + up[1] * flatten;
       data[o + 2] = cx;
       data[o + 3] = cy;
       data[o + 4] = color[0]! * intensity;
@@ -322,7 +339,8 @@ export class EffectsPass {
    * are marked in the stencil (each caster edge extruded away from the
    * light, past its radius), and the light's quad draws only where the
    * stencil stayed clear. The volumes never touch the colour buffer, so
-   * the cost is two draws per shadowed light.
+   * the cost is two draws per shadowed light, and a few more where walls
+   * stand up out of the ground (`standingWalls.ts`).
    *
    * @param ambient - Straight [r, g, b] the map clears to.
    * @returns GPU draw calls issued.
@@ -341,7 +359,7 @@ export class EffectsPass {
     const plain: PassLight[] = [];
     const shadowed: PassLight[] = [];
     for (const light of lights) {
-      const blocked = light.shadows && casters.some((c) => c.z >= (light.z ?? 0));
+      const blocked = light.shadows && casters.some((c) => c.rise || c.z >= (light.z ?? 0));
       (blocked ? shadowed : plain).push(light);
     }
 
@@ -373,24 +391,68 @@ export class EffectsPass {
     return drawCalls;
   }
 
+  /** Mark triangles in the stencil, and nothing else. */
+  #markStencil(triangles: number[], mark: number): void {
+    const gl = this.gl;
+    const floats = (triangles.length / 2) * VERTEX_FLOATS;
+    const buffer = this.#reserveLightData(floats);
+    let o = 0;
+    for (let i = 0; i < triangles.length; i += 2) {
+      buffer[o] = triangles[i]!;
+      buffer[o + 1] = triangles[i + 1]!;
+      // uv at the centre: full falloff, but the colour write is masked
+      // off anyway — only the stencil matters here.
+      buffer[o + 2] = 0;
+      buffer[o + 3] = 0;
+      buffer[o + 4] = 0;
+      buffer[o + 5] = 0;
+      buffer[o + 6] = 0;
+      buffer[o + 7] = 2;
+      o += VERTEX_FLOATS;
+    }
+    gl.stencilFunc(gl.ALWAYS, mark, 0xFF);
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+    gl.colorMask(false, false, false, false);
+    this.#drawLightData(floats);
+    gl.colorMask(true, true, true, true);
+  }
+
+  /** Draw a light where the stencil holds `mark`. */
+  #drawLightWhere(light: PassLight, mark: number): void {
+    const gl = this.gl;
+    gl.stencilFunc(gl.EQUAL, mark, 0xFF);
+    gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+    const floats = LIGHT_VERTS * VERTEX_FLOATS;
+    EffectsPass.#writeLight(this.#reserveLightData(floats), 0, light);
+    this.#drawLightData(floats);
+  }
+
   /**
    * One shadowed light: mark its shadow volumes in the stencil, then draw
-   * the light where the stencil stayed clear. Scissored to the light's
+   * the light where the stencil stayed clear. Walls that stand are marked
+   * over the ground they cover, and lit from the light itself rather than
+   * from its foot. Scissored to the light's
    * bounds, so per-light stencil clears stay cheap and volumes from one
    * light never leak into another's.
    * @returns GPU draw calls issued.
    */
   #drawShadowedLight(light: PassLight, casters: PassCaster[]): number {
     const gl = this.gl;
-    const { x, y, radius } = light;
+    const { x, y, radius, up, rise } = light;
+    // Where the light itself hangs, over its foot on the ground.
+    const hung: PassLight = { ...light, x: x + up[0] * rise, y: y + up[1] * rise, squash: 1 };
+    const left = Math.min(x, hung.x) - radius;
+    const right = Math.max(x, hung.x) + radius;
+    const top = Math.min(y, hung.y) - radius;
+    const bottom = Math.max(y, hung.y) + radius;
 
     // Scissor rect in target pixels. Entirely off the map means no work.
     const sx = this.pixelWidth / this.width;
     const sy = this.pixelHeight / this.height;
-    const minX = Math.max(0, Math.floor((x - radius) * sx));
-    const minY = Math.max(0, Math.floor((y - radius) * sy));
-    const maxX = Math.min(this.pixelWidth, Math.ceil((x + radius) * sx));
-    const maxY = Math.min(this.pixelHeight, Math.ceil((y + radius) * sy));
+    const minX = Math.max(0, Math.floor(left * sx));
+    const minY = Math.max(0, Math.floor(top * sy));
+    const maxX = Math.min(this.pixelWidth, Math.ceil(right * sx));
+    const maxY = Math.min(this.pixelHeight, Math.ceil(bottom * sy));
     if (minX >= maxX || minY >= maxY) return 0;
 
     gl.enable(gl.SCISSOR_TEST);
@@ -402,20 +464,24 @@ export class EffectsPass {
     // extruded away from the light to past the radius; front and back edges
     // together cover the same union a silhouette would.
     const reach = radius * 2.2;
-    let floats = 0;
     const data: number[] = [];
+    const walls: Array<PassCaster & { rise: readonly [number, number] }> = [];
+    const blockers: Array<PassCaster['points']> = [];
     const lightZ = light.z ?? 0;
     for (const caster of casters) {
+      const [riseX, riseY] = caster.rise ?? [0, 0];
+      if (caster.minX + Math.min(0, riseX) > right || caster.maxX + Math.max(0, riseX) < left ||
+          caster.minY + Math.min(0, riseY) > bottom || caster.maxY + Math.max(0, riseY) < top) continue;
+      if (caster.rise) walls.push({ ...caster, rise: caster.rise });
       // Too low to reach a light hanging above it: a barrier under a lamp.
       if (caster.z < lightZ) continue;
-      if (caster.minX > x + radius || caster.maxX < x - radius ||
-          caster.minY > y + radius || caster.maxY < y - radius) continue;
       // Nothing shadows the light standing inside it. Every edge of such a
       // caster extrudes *away* from the light, so its volumes cover
       // everything except the caster itself: a torch carried through a
       // doorway would black out the room and light the doorframe.
-      if (x > caster.minX && x < caster.maxX && y > caster.minY && y < caster.maxY) continue;
       const pts = caster.points;
+      if (insideOutline(pts, x, y)) continue;
+      blockers.push(pts);
       const count = pts.length / 2;
       for (let i = 0; i < count; i++) {
         // An outline is pairs of coordinates; the loop counts them itself.
@@ -435,39 +501,23 @@ export class EffectsPass {
     let drawCalls = 0;
     gl.enable(gl.STENCIL_TEST);
     if (data.length > 0) {
-      const verts = data.length / 2;
-      const buffer = this.#reserveLightData(verts * VERTEX_FLOATS);
-      let o = 0;
-      for (let i = 0; i < data.length; i += 2) {
-        buffer[o] = data[i]!;
-        buffer[o + 1] = data[i + 1]!;
-        // uv at the centre: full falloff, but the colour write is masked
-        // off anyway — only the stencil matters here.
-        buffer[o + 2] = 0;
-        buffer[o + 3] = 0;
-        buffer[o + 4] = 0;
-        buffer[o + 5] = 0;
-        buffer[o + 6] = 0;
-        buffer[o + 7] = 2;
-        o += VERTEX_FLOATS;
-      }
-      gl.stencilFunc(gl.ALWAYS, 1, 0xFF);
-      gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
-      gl.colorMask(false, false, false, false);
-      this.#drawLightData(verts * VERTEX_FLOATS);
-      gl.colorMask(true, true, true, true);
-      floats = verts * VERTEX_FLOATS;
+      this.#markStencil(data, DARK);
+      drawCalls += 1;
+    }
+    for (const { dark, lit } of markWalls(light, walls, blockers, up)) {
+      this.#markStencil(dark, DARK);
+      drawCalls += 1;
+      if (lit.length === 0) continue;
+      this.#markStencil(lit, WALL);
       drawCalls += 1;
     }
 
-    // The light itself, everywhere its shadows are not.
-    gl.stencilFunc(gl.EQUAL, 0, 0xFF);
-    gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
-    const lightFloats = LIGHT_VERTS * VERTEX_FLOATS;
-    const buffer = this.#reserveLightData(Math.max(floats, lightFloats));
-    EffectsPass.#writeLight(buffer, 0, light);
-    this.#drawLightData(lightFloats);
+    this.#drawLightWhere(light, GROUND);
     drawCalls += 1;
+    if (walls.length > 0) {
+      this.#drawLightWhere(hung, WALL);
+      drawCalls += 1;
+    }
 
     return drawCalls;
   }
