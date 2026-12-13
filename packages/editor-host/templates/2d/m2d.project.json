@@ -1,7 +1,7 @@
 {
   "layers": ["world", "enemy"],
   "name": "My 2D Game",
-  "definition": "game.js",
+  "definition": "game.ts",
   "initialScene": "menu",
   "display": { "width": 1280, "height": 720, "performanceStats": false },
   "input": { "actions": { "menu": ["Escape"] } }

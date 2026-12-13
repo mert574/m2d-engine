@@ -1,6 +1,6 @@
 {
   "name": "My 3D Game",
-  "definition": "game.js",
+  "definition": "game.ts",
   "initialScene": "level",
   "display": { "width": 1280, "height": 720, "performanceStats": false }
 }

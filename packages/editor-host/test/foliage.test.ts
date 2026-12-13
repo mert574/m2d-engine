@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { Document } from '@gltf-transform/core';
-import { cardsOf, cardCosts, foliageLevel } from '../src/pipeline/foliage.mjs';
+import { Document, type TypedArray } from '@gltf-transform/core';
+import { cardsOf, cardCosts, foliageLevel } from '../src/pipeline/foliage.ts';
 
 /**
  * A primitive of leaf cards. Each card is a 2x2 grid of quads (eight
@@ -29,7 +29,7 @@ function leaves(cards: { x: number; fold?: number; color?: number[] }[]) {
       }
     }
   }
-  const acc = (array: any, type: 'VEC2' | 'VEC3' | 'VEC4' | 'SCALAR') => doc.createAccessor().setType(type).setArray(array).setBuffer(buffer);
+  const acc = (array: TypedArray, type: 'VEC2' | 'VEC3' | 'VEC4' | 'SCALAR') => doc.createAccessor().setType(type).setArray(array).setBuffer(buffer);
   const material = doc.createMaterial('leaves').setAlphaMode('MASK');
   const prim = doc.createPrimitive().setMaterial(material)
     .setAttribute('POSITION', acc(new Float32Array(p), 'VEC3'))

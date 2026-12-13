@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Document } from '@gltf-transform/core';
 import sharp from 'sharp';
-import { foldAlpha } from '../src/pipeline/compile.mjs';
+import { foldAlpha } from '../src/pipeline/compile.ts';
 
 /** A 16x16 colour image, and beside it an alpha map half clear and half solid. */
 async function images(dir: string) {

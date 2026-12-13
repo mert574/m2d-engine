@@ -11,42 +11,52 @@ const FIRST_PAUSE_MS = 1000;
 const TIMEOUT_MS = 10 * 60 * 1000;
 
 /** The wait before attempt `n` (2 and up): one second, doubling. */
-const backOff = (attempt) => new Promise((done) => setTimeout(done, FIRST_PAUSE_MS * 2 ** (attempt - 2)));
+const backOff = (attempt: number) => new Promise<void>((done) => setTimeout(done, FIRST_PAUSE_MS * 2 ** (attempt - 2)));
+
+/** What `fetch` throws: the socket's own error, when there is one, is its cause. */
+type FetchError = Error & { cause?: { code?: string } };
 
 /** What a transport failure gives: the socket's code, or the message. */
-const reason = (what, error) =>
+const reason = (what: string, error: FetchError) =>
   new Error(`${what}: ${error.cause?.code ?? error.message}`, { cause: error });
 
 /** Whether a failure came from the wire (a reset, a timeout, a body cut short) rather than from what arrived. */
-const fromTheWire = (error) =>
-  error?.cause?.code !== undefined || error?.message === 'terminated' || error?.name === 'TimeoutError';
+const fromTheWire = (error: FetchError) =>
+  error.cause?.code !== undefined || error.message === 'terminated' || error.name === 'TimeoutError';
 
 /** Whether the server's own answer is worth asking for again. */
-const worthRepeating = (status) => status === 408 || status === 429 || status >= 500;
+const worthRepeating = (status: number) => status === 408 || status === 429 || status >= 500;
+
+export interface RequestOptions {
+  /** Names the URL in an error. */
+  what?: string;
+  headers?: Record<string, string>;
+  /** The wait before a retry; a test has no time for the real one. */
+  pause?: (attempt: number) => Promise<void>;
+  /** The limit on one attempt. */
+  timeoutMs?: number;
+}
 
 /**
  * Ask for a URL and read the answer. The body is read inside the attempt:
  * a connection lost partway through a download fails the read, not the request.
- *
- * @param {string} url
- * @param {(response: Response) => Promise<T>} read `(response) => response.json()`, and such
- * @param {{ what?: string, headers?: Record<string, string>, pause?: (attempt: number) => Promise<void>, timeoutMs?: number }} [options]
- *   `what` names the URL in an error; `pause` is the wait before a retry and `timeoutMs` the limit on one attempt, both for a test that has no time to wait
- * @returns {Promise<T>}
- * @template T
  */
-export async function request(url, read, { what = url, headers, pause = backOff, timeoutMs = TIMEOUT_MS } = {}) {
+export async function request<T>(
+  url: string,
+  read: (response: Response) => Promise<T>,
+  { what = url, headers, pause = backOff, timeoutMs = TIMEOUT_MS }: RequestOptions = {}
+): Promise<T> {
   // Not a URL at all is not the network's fault; asking five times would not help.
   new URL(url);
-  let last;
+  let last: Error | undefined;
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
     if (attempt > 1) await pause(attempt);
-    let response;
+    let response: Response;
     const signal = AbortSignal.timeout(timeoutMs);
     try {
       response = await fetch(url, { signal, ...(headers && { headers }) });
     } catch (error) {
-      last = reason(what, error);
+      last = reason(what, error as FetchError);
       continue;
     }
     if (!response.ok) {
@@ -61,12 +71,13 @@ export async function request(url, read, { what = url, headers, pause = backOff,
       return await read(response);
     } catch (error) {
       // A body cut short is the wire; malformed content will not improve.
-      if (!fromTheWire(error)) throw reason(what, error);
-      last = reason(what, error);
+      const failed = error as FetchError;
+      if (!fromTheWire(failed)) throw reason(what, failed);
+      last = reason(what, failed);
     }
   }
-  throw new Error(`${last.message}, after ${ATTEMPTS} attempts`, { cause: last });
+  throw new Error(`${last!.message}, after ${ATTEMPTS} attempts`, { cause: last });
 }
 
 /** The bytes at a URL, as a Buffer-ready ArrayBuffer. */
-export const bytes = (url, options) => request(url, (response) => response.arrayBuffer(), options);
+export const bytes = (url: string, options?: RequestOptions): Promise<ArrayBuffer> => request(url, (response) => response.arrayBuffer(), options);

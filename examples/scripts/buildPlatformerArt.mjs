@@ -29,7 +29,7 @@ import { join, dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { unzipSync } from 'fflate';
 import sharp from 'sharp';
-import { bytes } from 'm2d-editor-host/pipeline/http.mjs';
+import { bytes } from 'm2d-editor-host/pipeline/http.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const assets = join(here, '..', 'src', 'platformer', 'assets');

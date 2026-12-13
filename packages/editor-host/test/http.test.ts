@@ -1,6 +1,6 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import { createServer, type Server } from 'node:http';
-import { request, bytes } from '../src/pipeline/http.mjs';
+import { request, bytes } from '../src/pipeline/http.ts';
 
 /**
  * The pipeline's one way onto the network: a dropped connection, a body cut

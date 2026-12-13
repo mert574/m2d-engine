@@ -17,7 +17,7 @@ The editor prints its address and a random port. `PORT=` pins the port. One edit
 | `2d` (default) | A small platformer: a hero drawn in code, platforms, a goal |
 | `3d` | A sunny blockout: ground, blocks, pillars, a ball and an orbit camera |
 
-A new project runs and builds as it is. `--name` sets its title. The folder must be empty or new.
+A new project runs and builds as it is. `--name` sets its title. The folder must be empty or new. It is a TypeScript game: `game.ts` registers the cast, `main.ts` boots the page, and `npm run typecheck` checks both once `npm install` has run. A project may be JavaScript instead; the project file names the modules either way.
 
 ## The project file
 
@@ -26,7 +26,7 @@ A project is a folder with an `m2d.project.json`.
 ```json
 {
   "name": "My Game",
-  "definition": "game.js",
+  "definition": "game.ts",
   "initialScene": "menu",
   "display": { "width": 1280, "height": 720 },
   "input": { "actions": { "menu": ["Escape"], "interact": ["KeyE"] } }
@@ -52,14 +52,14 @@ A project is a folder with an `m2d.project.json`.
 | `music` | none | Tracks by key, `{ url, volume }`, loaded at boot for screens that are not scenes |
 | `quality` | none | Texture and model levels the game's models are built at, offered as settings. See [Texture and model quality](./display#texture-and-model-quality) |
 
-The definition holds the cast: actors, constraints, intents and the asset manifest. It never draws, so a headless game, a server and the editor's checks can load it. The hooks module holds what shows the game: the camera, lights, HUD and music. The game's page (`main.js`) boots the project with `bootProject`, and the editor's play mode builds the same game. Without a definition the editor draws placeholder actors. Without a hooks module, play runs the bare scene.
+The definition holds the cast: actors, constraints, intents and the asset manifest. It never draws, so a headless game, a server and the editor's checks can load it. The hooks module holds what shows the game: the camera, lights, HUD and music. The game's page (`main.ts`) boots the project with `bootProject`, and the editor's play mode builds the same game. Without a definition the editor draws placeholder actors. Without a hooks module, play runs the bare scene.
 
-```js
+```ts
 import { bootProject } from 'm2d-engine';
 import project from './m2d.project.json';
-import * as definition from './game.js';
+import * as definition from './game.ts';
 
-await bootProject(document.getElementById('screen'), {
+await bootProject(document.getElementById('screen') as HTMLCanvasElement, {
   project,
   definition,
   scenes: import.meta.glob('./scenes/*.json', { import: 'default' })

@@ -21,7 +21,7 @@
  * The sources come from `scripts/fetchPolyHaven.mjs`; the outputs are
  * ignored by git, rebuilt by `buildModels.mjs`, and are what
  * `assets.models` in a scene names. The compiler itself is the editor
- * host's (`m2d-editor-host/pipeline/compile.mjs`).
+ * host's (`m2d-editor-host/pipeline/compile.ts`).
  *
  * Textures are KTX2 (Basis Universal, `KHR_texture_basisu`), which the
  * engine transcodes at load to whatever block-compressed format the GPU
@@ -48,7 +48,7 @@
  */
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { compileVariants } from 'm2d-editor-host/pipeline/compile.mjs';
+import { compileVariants } from 'm2d-editor-host/pipeline/compile.ts';
 import { qualityVariants, variantUrl } from 'm2d-engine/quality';
 import { SOURCE_DIR, ASSETS, PIECES } from './fetchPolyHaven.mjs';
 
@@ -107,7 +107,7 @@ export const sourceOf = (id) => PIECES[id]?.from ?? id;
 
 /**
  * One of the lot's sources into `OUT_DIR`, at the given outputs. The
- * compiler itself is the editor host's (`m2d-editor-host/pipeline/compile.mjs`),
+ * compiler itself is the editor host's (`m2d-editor-host/pipeline/compile.ts`),
  * which the editor's library import runs too; this names the lot's paths
  * and kinds. A key in `PIECES` compiles its kit with only the piece's nodes kept.
  */

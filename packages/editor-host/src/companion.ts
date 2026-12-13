@@ -4,7 +4,7 @@
  * The editor is a browser app, which settles most of what it needs —
  * canvases, WebGPU, DOM panels. What a browser cannot do is reach a
  * project's code by URL, watch a folder, or run the asset pipeline:
- * `compileModel.mjs` is gltf-transform, meshoptimizer, sharp and a Basis
+ * `pipeline/compile.ts` is gltf-transform, meshoptimizer, sharp and a Basis
  * encoder, and porting all of it to WASM is a project of its own. So a
  * small local process stands beside the tab and does that work — and
  * since it is already there, it is also where the MCP server lives, which

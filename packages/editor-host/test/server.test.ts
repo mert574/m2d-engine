@@ -498,7 +498,7 @@ describe('templates', () => {
     const made = await createProject(join(folder, 'sunny-hop'), '3d', 'Sunny Hop');
     expect(made.name).toBe('Sunny Hop');
     const config = JSON.parse(await readFile(join(made.root, 'm2d.project.json'), 'utf8'));
-    expect(config).toMatchObject({ name: 'Sunny Hop', definition: 'game.js', initialScene: 'level' });
+    expect(config).toMatchObject({ name: 'Sunny Hop', definition: 'game.ts', initialScene: 'level' });
     expect(JSON.parse(await readFile(join(made.root, 'package.json'), 'utf8')).name).toBe('sunny-hop');
     expect(await readFile(join(made.root, 'index.html'), 'utf8')).toContain('<title>Sunny Hop</title>');
     const project = new Project(made.root);
@@ -507,7 +507,7 @@ describe('templates', () => {
     const doc = await project.openScene('scenes/level.json');
     expect(doc.validate().ok).toBe(true);
     // Both templates boot through bootProject, with no hooks: the scenes say it all.
-    expect(await readFile(join(made.root, 'main.js'), 'utf8')).toContain('bootProject');
+    expect(await readFile(join(made.root, 'main.ts'), 'utf8')).toContain('bootProject');
     const flat = await createProject(join(folder, 'flat-hop'), '2d');
     const flatProject = new Project(flat.root);
     for (const scene of await flatProject.scenes()) expect((await flatProject.openScene(scene.path)).validate().ok).toBe(true);

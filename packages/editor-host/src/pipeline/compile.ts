@@ -12,8 +12,7 @@
  *
  * It lives in the editor's host because the host runs the asset pipeline
  * for any project (the editor's library import); the examples' build
- * scripts call it with their own paths. Plain JavaScript, so it runs
- * wherever Node does, with the gltf-transform stack it needs.
+ * scripts call it with their own paths.
  *
  * Normal maps are UASTC with the encoder's normal-map tuning,
  * metallic-roughness and occlusion UASTC too (ETC1S's shared codebook
@@ -27,24 +26,66 @@ import { NodeIO, getBounds } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { cloneDocument, mergeDocuments, dedup, weld, simplifyPrimitive, compactPrimitive, prune, textureCompress, unpartition } from '@gltf-transform/functions';
 import { MeshoptSimplifier } from 'meshoptimizer';
-import { ktx2Parallel } from './ktx2Pool.mjs';
-import { cardsOf, cardCosts, foliageLevel, alphaOf } from './foliage.mjs';
+import { ktx2Parallel } from './ktx2Pool.ts';
+import { cardsOf, cardCosts, foliageLevel, alphaOf } from './foliage.ts';
 import sharp from 'sharp';
+import type { Document, Node, Primitive, Transform, vec3 } from '@gltf-transform/core';
+import type { Clearcoat, Specular } from '@gltf-transform/extensions';
+import type { SimplifierFlags } from 'meshoptimizer/simplifier';
+import type { FoliageOptions } from './foliage.ts';
 
 /** Kinds of model, by their triangle budget. */
-export const KIND_NAMES = ['tree', 'ground', 'rock', 'prop'];
+export const KIND_NAMES = ['tree', 'ground', 'rock', 'prop'] as const;
+export type ModelKind = (typeof KIND_NAMES)[number];
+
+/** A model to compile: what it is, and where its source is. */
+export interface ModelSource {
+  /** The glTF to compile. */
+  source: string;
+  kind?: ModelKind;
+  /** What messages and the file call it; the source's path otherwise. */
+  label?: string;
+  name?: string;
+  authors?: string[];
+  /** The root nodes that make one piece of a kit; see `cutPiece`. */
+  keep?: Array<string | RegExp> | null;
+  /** The model's own largest texture side, over its kind's. */
+  textureSize?: number | null;
+}
+
+/** One file to write, and the caps a game's quality level puts on it. */
+export interface ModelOutput {
+  to: string;
+  maxTextureSize?: number | null;
+  maxTriangles?: number | null;
+}
+
+export type CompileModelOptions = ModelSource & ModelOutput;
+
+/** A level of detail, and the share of the screen's height it is drawn below. */
+export interface LodInfo { triangles: number; coverage: number }
+
+export interface CompileResult {
+  id: string;
+  to: string;
+  bytes: number;
+  sourceTriangles: number;
+  lods: LodInfo[];
+  seconds: number;
+}
 
 /**
  * Block-compressed formats need level-0 dimensions in whole 4px blocks;
  * shave anything that is not (none of Poly Haven's are) down to one.
  */
-function roundToBlock() {
+function roundToBlock(): Transform {
   return async (document) => {
     for (const texture of document.getRoot().listTextures()) {
       const size = texture.getSize();
       if (!size || (size[0] % 4 === 0 && size[1] % 4 === 0)) continue;
-      const [width, height] = size.map((d) => Math.max(4, Math.floor(d / 4) * 4));
-      const png = await sharp(texture.getImage()).resize(width, height, { fit: 'fill' }).png().toBuffer();
+      const whole = (side: number): number => Math.max(4, Math.floor(side / 4) * 4);
+      const width = whole(size[0]), height = whole(size[1]);
+      const png = await sharp(texture.getImage()!).resize(width, height, { fit: 'fill' }).png().toBuffer();
       texture.setImage(png).setMimeType('image/png');
       console.warn(`${texture.getName() || texture.getURI()}: ${size[0]}x${size[1]} is not whole 4px blocks; resized to ${width}x${height}`);
     }
@@ -59,7 +100,7 @@ function roundToBlock() {
  * source image — exactly what KTX2 was meant to replace. This turns that
  * into the error it is, naming what was left behind.
  */
-function assertEncoded(document, id) {
+function assertEncoded(document: Document, id: string): void {
   const left = document.getRoot().listTextures()
     .filter((texture) => texture.getMimeType() !== 'image/ktx2')
     .map((texture) => {
@@ -75,7 +116,15 @@ function assertEncoded(document, id) {
 
 /** Triangles level 0 may keep, by what the model is; the levels after are fractions of it. */
 // A tree at 150k: level 0 is only ever seen within a few metres of its scale times twelve, and at 300k a canopy's cost was in leaves smaller than a pixel.
-const BUDGET = { tree: 150_000, ground: 40_000, rock: 60_000, prop: 80_000 };
+const BUDGET: Record<ModelKind, number> = { tree: 150_000, ground: 40_000, rock: 60_000, prop: 80_000 };
+
+interface Level {
+  distance: number;
+  ratio: number;
+  error: number;
+  cards?: number;
+  quads?: boolean;
+}
 
 /**
  * The levels of detail, by kind. `distance` is where a level takes over,
@@ -93,7 +142,7 @@ const BUDGET = { tree: 150_000, ground: 40_000, rock: 60_000, prop: 80_000 };
  * and is only thinned further out; the last level is a few thousand
  * triangles, so a tree two hundred metres off costs what one should.
  */
-const LEVELS = {
+const LEVELS: Record<ModelKind, [Level, ...Level[]]> = {
   tree: [
     { distance: 0, ratio: 1, error: 0.01, cards: 1 },
     { distance: 12, ratio: 0.3, error: 0.02, cards: 1, quads: true },
@@ -139,14 +188,25 @@ const CARD_GROWTH = 3;
 const MIN_CARDS = 120;
 
 /** meshoptimizer, told to collapse across attribute seams and drop specks; see `reduceLevel`. */
-const SEAMLESS = {
+const SEAMLESS: typeof MeshoptSimplifier = {
   ...MeshoptSimplifier,
   ready: MeshoptSimplifier.ready,
-  simplify: (indices, positions, stride, target, error, flags = []) => MeshoptSimplifier.simplify(indices, positions, stride, target, error, [...flags, 'Permissive', 'Prune'])
+  simplify: (indices, positions, stride, target, error, flags: SimplifierFlags[] = []) => MeshoptSimplifier.simplify(indices, positions, stride, target, error, [...flags, 'Permissive', 'Prune'])
 };
 
 /** Leaf, needle and blade cards: whatever a cut-out material draws. */
-const isFoliage = (prim) => prim.getMaterial()?.getAlphaMode() === 'MASK' && !!prim.getIndices();
+const isFoliage = (prim: Primitive): boolean => prim.getMaterial()?.getAlphaMode() === 'MASK' && !!prim.getIndices();
+
+/** The triangles a primitive draws. */
+const trianglesOf = (prim: Primitive): number => (prim.getIndices()?.getCount() ?? prim.getAttribute('POSITION')!.getCount()) / 3;
+
+const primitivesOf = (doc: Document): Primitive[] => doc.getRoot().listMeshes().flatMap((mesh) => mesh.listPrimitives());
+
+/** How a primitive that is not foliage is thinned: by its own share, or the one share for all. */
+type WoodRatio = number | ((prim: Primitive) => number);
+
+/** How foliage is thinned to whole cards. */
+type ThinPlan = Required<Omit<FoliageOptions, 'alpha'>>;
 
 /**
  * Bring one level to its share. Level 0 is the source cut to its budget;
@@ -160,13 +220,13 @@ const isFoliage = (prim) => prim.getMaterial()?.getAlphaMode() === 'MASK' && !!p
  * shape level 0 gave it. `thin` is level 0's own foliage plan, when its
  * budget cannot hold every card (see `level0Split`).
  */
-async function reduceLevel(doc, level, woodRatio, foliageRatio, level0Error, thin = null) {
+async function reduceLevel(doc: Document, level: Level, woodRatio: WoodRatio, foliageRatio: number, level0Error: number, thin: ThinPlan | null = null): Promise<void> {
   await MeshoptSimplifier.ready;
-  const prims = doc.getRoot().listMeshes().flatMap((mesh) => mesh.listPrimitives().map((prim) => [mesh, prim]));
-  const cards = prims.filter(([, prim]) => isFoliage(prim)).reduce((total, [, prim]) => total + cardsOf(prim).length, 0);
+  const prims = doc.getRoot().listMeshes().flatMap((mesh) => mesh.listPrimitives().map((prim) => ({ mesh, prim })));
+  const cards = prims.filter(({ prim }) => isFoliage(prim)).reduce((total, { prim }) => total + cardsOf(prim).length, 0);
   const keep = Math.min(1, Math.max(level.cards ?? 1, MIN_CARDS / Math.max(cards, 1)));
-  const plan = thin ?? { keep, grow: keep < 1 ? Math.min(1 / Math.sqrt(keep), CARD_GROWTH) : 1, quads: !!level.quads };
-  for (const [mesh, prim] of prims) {
+  const plan: ThinPlan = thin ?? { keep, grow: keep < 1 ? Math.min(1 / Math.sqrt(keep), CARD_GROWTH) : 1, quads: !!level.quads };
+  for (const { mesh, prim } of prims) {
     const foliage = isFoliage(prim);
     if (foliage && (plan.keep < 1 || plan.quads)) foliageLevel(doc, mesh, prim, { ...plan, alpha: await alphaOf(prim.getMaterial()) });
     const ratio = foliage ? foliageRatio : (typeof woodRatio === 'function' ? woodRatio(prim) : woodRatio);
@@ -181,7 +241,7 @@ async function reduceLevel(doc, level, woodRatio, foliageRatio, level0Error, thi
     // compacts what it touches, and a thinned level 0 it never touches
     // would otherwise carry every vertex of the scan's foliage.
     else if (foliage && plan.keep < 1 && prim.getIndices()?.getCount()) compactPrimitive(prim);
-    if (!prim.getIndices() || prim.getIndices().getCount() === 0) { mesh.removePrimitive(prim); prim.dispose(); }
+    if (!prim.getIndices()?.getCount()) { mesh.removePrimitive(prim); prim.dispose(); }
   }
   await doc.transform(prune());
 }
@@ -204,7 +264,7 @@ const TEXTURE_CAP = 3072;
  * (a fence gate alone 75 MB), enough to crash a tab; `textureSize`
  * overrides this per model, for a big prop such as a fort's tower.
  */
-export const TEXTURE_SIZE = { tree: 2048, rock: 2048, ground: 1024, prop: 1024 };
+export const TEXTURE_SIZE: Record<ModelKind, number> = { tree: 2048, rock: 2048, ground: 1024, prop: 1024 };
 
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 
@@ -219,15 +279,13 @@ const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
  * The map says which it is. A cut-out is largely *fully* transparent —
  * the card around the leaf — where translucency is graded everywhere
  * and nowhere empty.
- *
- * @returns {'OPAQUE'|'MASK'|'BLEND'}
  */
-function classifyAlpha(data) {
+function classifyAlpha(data: Uint8Array): 'OPAQUE' | 'MASK' | 'BLEND' {
   let transparent = 0;
   let opaque = 0;
-  for (let i = 0; i < data.length; i++) {
-    if (data[i] < 16) transparent++;
-    else if (data[i] > 239) opaque++;
+  for (const value of data) {
+    if (value < 16) transparent++;
+    else if (value > 239) opaque++;
   }
   // Nothing is even partly transparent: the map says nothing at all.
   if (opaque === data.length) return 'OPAQUE';
@@ -246,7 +304,7 @@ function classifyAlpha(data) {
  * beside a material marked `OPAQUE` is read too: Pine Tree 01 ships its
  * twig cards' cut-out but marks the material opaque, and drew as sheets.
  */
-export async function foldAlpha(doc, dir) {
+export async function foldAlpha(doc: Document, dir: string): Promise<void> {
   const materials = doc.getRoot().listMaterials();
   for (const material of materials) {
     const texture = material.getBaseColorTexture();
@@ -269,7 +327,7 @@ export async function foldAlpha(doc, dir) {
     // The map is an RGBA PNG with the mask in its colour. Interleave one
     // grey channel of it behind the colour's RGB by hand: sharp's channel
     // join came back three-channel for these files.
-    const colour = await sharp(texture.getImage()).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const colour = await sharp(texture.getImage()!).removeAlpha().raw().toBuffer({ resolveWithObject: true });
     const { width, height } = colour.info;
     const alpha = await sharp(alphaPath).removeAlpha().resize(width, height).toColourspace('b-w').raw().toBuffer({ resolveWithObject: true });
     if (colour.info.channels !== 3 || alpha.info.channels !== 1) {
@@ -286,7 +344,7 @@ export async function foldAlpha(doc, dir) {
     if (mode === 'OPAQUE') continue;
     const rgba = Buffer.alloc(width * height * 4);
     for (let i = 0, c = 0, a = 0; i < rgba.length; i += 4, c += 3, a++) {
-      rgba[i] = colour.data[c]; rgba[i + 1] = colour.data[c + 1]; rgba[i + 2] = colour.data[c + 2]; rgba[i + 3] = alpha.data[a];
+      rgba[i] = colour.data[c]!; rgba[i + 1] = colour.data[c + 1]!; rgba[i + 2] = colour.data[c + 2]!; rgba[i + 3] = alpha.data[a]!;
     }
     const png = await sharp(rgba, { raw: { width, height, channels: 4 } }).png().toBuffer();
     texture.setImage(png).setMimeType('image/png').setURI(uri.replace(/\.\w+$/, '.png'));
@@ -305,20 +363,19 @@ const READ_MATERIAL_EXTENSIONS = new Set(['KHR_materials_ior', 'KHR_materials_sp
  * PNG — Poly Haven's generator carries a specular map and its compost
  * bags a transmission map.
  */
-function dropUnreadMaterialData(doc) {
-  const dropped = new Set();
+function dropUnreadMaterialData(doc: Document): void {
+  const dropped = new Set<string>();
   for (const material of doc.getRoot().listMaterials()) {
     for (const extension of material.listExtensions()) {
       const name = extension.extensionName;
-      if (name === 'KHR_materials_specular') extension.setSpecularTexture(null).setSpecularColorTexture(null);
-      else if (name === 'KHR_materials_clearcoat') extension.setClearcoatTexture(null).setClearcoatRoughnessTexture(null).setClearcoatNormalTexture(null);
+      if (name === 'KHR_materials_specular') (extension as Specular).setSpecularTexture(null).setSpecularColorTexture(null);
+      else if (name === 'KHR_materials_clearcoat') (extension as Clearcoat).setClearcoatTexture(null).setClearcoatRoughnessTexture(null).setClearcoatNormalTexture(null);
       else if (!READ_MATERIAL_EXTENSIONS.has(name)) { material.setExtension(name, null); dropped.add(name); }
     }
   }
   for (const extension of doc.getRoot().listExtensionsUsed()) if (dropped.has(extension.extensionName)) extension.dispose();
 }
-const triangles = (doc) => doc.getRoot().listMeshes().flatMap((m) => m.listPrimitives())
-  .reduce((n, p) => n + (p.getIndices()?.getCount() ?? p.getAttribute('POSITION').getCount()) / 3, 0);
+const triangles = (doc: Document): number => primitivesOf(doc).reduce((total, prim) => total + trianglesOf(prim), 0);
 
 /** The least share of level 0's budget wood keeps, when it has that much. */
 const WOOD_FLOOR = 0.4;
@@ -328,12 +385,9 @@ const WOOD_FLOOR = 0.4;
  * share of what the ones smaller than their share leave. A pine's trunk
  * is four times its branches, and in proportion the branches kept a few
  * hundred triangles and its needles hung in the air.
- * @param {Map<K, number>} sizes
- * @returns {Map<K, number>} The triangles each keeps
- * @template K
  */
-function fairShares(sizes, budget) {
-  const kept = new Map();
+function fairShares<K>(sizes: Map<K, number>, budget: number): Map<K, number> {
+  const kept = new Map<K, number>();
   let left = [...sizes].filter(([, count]) => count > 0);
   let remaining = budget;
   while (left.length) {
@@ -362,31 +416,31 @@ function fairShares(sizes, budget) {
  * cards it would otherwise become; the share kept is the budget over what
  * the cards cost whole, two triangles for a card that becomes a quad and
  * its own count for one that cannot (see `cardCosts`).
- * @returns {Promise<{woodRatio: (prim: object) => number, foliageRatio: number, thin: {keep: number, grow: number, quads: boolean}|null}>}
  */
-async function level0Split(doc, budget) {
+async function level0Split(doc: Document, budget: number): Promise<{ woodRatio: WoodRatio; foliageRatio: number; thin: ThinPlan | null }> {
   let wood = 0, foliage = 0, cards = 0;
   /** Wood by the material it draws with, which is what a branch and a trunk are to each other. */
-  const woodSizes = new Map();
-  for (const prim of doc.getRoot().listMeshes().flatMap((mesh) => mesh.listPrimitives())) {
-    const count = (prim.getIndices()?.getCount() ?? prim.getAttribute('POSITION').getCount()) / 3;
+  const woodSizes = new Map<string, number>();
+  const materialOf = (prim: Primitive): string => prim.getMaterial()?.getName() ?? '';
+  for (const prim of primitivesOf(doc)) {
+    const count = trianglesOf(prim);
     if (isFoliage(prim)) { foliage += count; cards += cardsOf(prim).length; continue; }
     wood += count;
-    const material = prim.getMaterial()?.getName() ?? '';
+    const material = materialOf(prim);
     woodSizes.set(material, (woodSizes.get(material) ?? 0) + count);
   }
-  const materialOf = (prim) => prim.getMaterial()?.getName() ?? '';
   if (wood + foliage <= budget) return { woodRatio: () => 1, foliageRatio: 1, thin: null };
   const woodTarget = Math.min(wood, Math.max(budget * wood / (wood + foliage), budget * WOOD_FLOOR));
   const foliageTarget = budget - woodTarget;
   const shares = fairShares(woodSizes, woodTarget);
-  const woodRatio = (prim) => {
+  const woodRatio = (prim: Primitive): number => {
     const material = materialOf(prim);
-    return woodSizes.get(material) ? Math.min(1, shares.get(material) / woodSizes.get(material)) : 1;
+    const size = woodSizes.get(material);
+    return size ? Math.min(1, shares.get(material)! / size) : 1;
   };
   if (!foliage || foliageTarget >= 2 * cards) return { woodRatio, foliageRatio: foliage ? foliageTarget / foliage : 1, thin: null };
   let whole = 0;
-  for (const prim of doc.getRoot().listMeshes().flatMap((mesh) => mesh.listPrimitives()).filter(isFoliage)) {
+  for (const prim of primitivesOf(doc).filter(isFoliage)) {
     whole += cardCosts(prim, { quads: true, alpha: await alphaOf(prim.getMaterial()) });
   }
   const keep = Math.min(1, Math.max(MIN_CARDS / cards, foliageTarget / whole));
@@ -404,22 +458,22 @@ async function level0Split(doc, budget) {
  * left is moved so the piece stands on its origin — the ground at y 0,
  * centred in x and z — which is where a scene expects a prop to stand.
  */
-function cutPiece(doc, keep, id) {
-  const scene = doc.getRoot().listScenes()[0];
-  const matches = (name) => keep.some((k) => (k instanceof RegExp ? k.test(name) : k === name));
-  const kept = [];
+function cutPiece(doc: Document, keep: Array<string | RegExp>, id: string): void {
+  const scene = doc.getRoot().listScenes()[0]!;
+  const matches = (name: string): boolean => keep.some((k) => (k instanceof RegExp ? k.test(name) : k === name));
+  const kept: Node[] = [];
   for (const node of scene.listChildren()) {
     if (matches(node.getName())) kept.push(node);
     else { scene.removeChild(node); node.dispose(); }
   }
   if (!kept.length) throw new Error(`${id}: no root node matches ${keep.map(String).join(', ')}`);
-  const min = [Infinity, Infinity, Infinity];
-  const max = [-Infinity, -Infinity, -Infinity];
+  const min: vec3 = [Infinity, Infinity, Infinity];
+  const max: vec3 = [-Infinity, -Infinity, -Infinity];
   for (const node of kept) {
     const b = getBounds(node);
-    for (let i = 0; i < 3; i++) { min[i] = Math.min(min[i], b.min[i]); max[i] = Math.max(max[i], b.max[i]); }
+    for (const i of [0, 1, 2] as const) { min[i] = Math.min(min[i], b.min[i]); max[i] = Math.max(max[i], b.max[i]); }
   }
-  const shift = [-(min[0] + max[0]) / 2, -min[1], -(min[2] + max[2]) / 2];
+  const shift: vec3 = [-(min[0] + max[0]) / 2, -min[1], -(min[2] + max[2]) / 2];
   for (const node of kept) {
     const t = node.getTranslation();
     node.setTranslation([t[0] + shift[0], t[1] + shift[1], t[2] + shift[2]]);
@@ -432,31 +486,29 @@ function cutPiece(doc, keep, id) {
  * kind's; `maxTextureSize` and `maxTriangles` cap the kind's and the
  * model's own sizes, as a game's quality levels do.
  */
-export async function compileModel({ to, maxTextureSize = null, maxTriangles = null, ...model }) {
+export async function compileModel({ to, maxTextureSize = null, maxTriangles = null, ...model }: CompileModelOptions): Promise<CompileResult> {
   const [result] = await compileVariants({ ...model, outputs: [{ to, maxTextureSize, maxTriangles }] });
-  return result;
+  return result!;
 }
 
 /**
  * One source to several `.glb` files at once, each under its own caps:
  * the texture side and level-0 triangles a game's quality levels name
- * (see core/quality.js in the engine). The source is read once, each
+ * (see core/quality.ts in the engine). The source is read once, each
  * distinct triangle budget's levels of detail are built once, and each
  * distinct texture is encoded once however many files share it, so the
  * nine files of three texture levels by three model levels cost about
- * three builds, not nine.
- * @param {Object} model
- * @param {string} model.source - The glTF to compile
- * @param {Array<{to: string, maxTextureSize?: number|null, maxTriangles?: number|null}>} model.outputs
- * @returns {Promise<Array<{id: string, to: string, bytes: number, sourceTriangles: number, lods: object[], seconds: number}>>} In the outputs' order
+ * three builds, not nine. The results are in the outputs' order.
  */
-export async function compileVariants({ source, outputs, kind = 'prop', label, name, authors = [], keep = null, textureSize = null }) {
+export async function compileVariants(
+  { source, outputs, kind = 'prop', label, name, authors = [], keep = null, textureSize = null }: ModelSource & { outputs: ModelOutput[] }
+): Promise<CompileResult[]> {
   const id = label ?? source;
   if (!existsSync(source)) throw new Error(`${id}: no source at ${source}`);
   const started = performance.now();
   const base = await readSource(source, { keep, id });
-  const encoded = new Map();
-  const results = new Array(outputs.length);
+  const encoded: EncodedTextures = new Map();
+  const results = new Array<CompileResult>(outputs.length);
   const byBudget = Map.groupBy(outputs.map((output, i) => ({ output, i })),
     ({ output }) => Math.min(BUDGET[kind] ?? BUDGET.prop, output.maxTriangles ?? Infinity));
   for (const [budget, group] of byBudget) {
@@ -470,8 +522,11 @@ export async function compileVariants({ source, outputs, kind = 'prop', label, n
   return results;
 }
 
+/** The textures encoded so far, by image and settings. */
+type EncodedTextures = Map<string, Uint8Array<ArrayBuffer>>;
+
 /** The source as every output starts from it: cut to its piece, its unread data dropped, its cut-outs folded, welded. */
-async function readSource(source, { keep, id }) {
+async function readSource(source: string, { keep, id }: { keep: Array<string | RegExp> | null; id: string }): Promise<Document> {
   const base = await io.read(source);
   if (keep) cutPiece(base, keep, id);
   dropUnreadMaterialData(base);
@@ -490,43 +545,39 @@ async function readSource(source, { keep, id }) {
  * Level 0 is the welded source cut to its budget; every level after is
  * made from level 0 (see `reduceLevel`).
  */
-async function buildLevels(base, { kind, budget }) {
+async function buildLevels(base: Document, { kind, budget }: { kind: ModelKind; budget: number }): Promise<{ doc: Document; lodInfo: LodInfo[]; sourceTriangles: number }> {
   const sourceTriangles = triangles(base);
-  const hasFoliage = base.getRoot().listMeshes().flatMap((mesh) => mesh.listPrimitives()).some(isFoliage);
-  const lodInfo = [];
+  const hasFoliage = primitivesOf(base).some(isFoliage);
+  const lodInfo: LodInfo[] = [];
   const level0 = Math.min(sourceTriangles, budget);
-  let out = null;
-  let scene = null;
-  const wrap = (children, name) => {
+  // The model's bounding sphere, which the renderer switches levels on.
+  const bounds = getBounds(base.getRoot().listScenes()[0]!);
+  const radius = Math.hypot(...bounds.max.map((v, k) => v - bounds.min[k]!)) / 2;
+  const levels = LEVELS[kind] ?? LEVELS.prop;
+  const split = await level0Split(base, level0);
+  const [first, ...further] = levels;
+  const out = cloneDocument(base);
+  await reduceLevel(out, first, split.woodRatio, split.foliageRatio, first.error, split.thin);
+  const level0Doc = cloneDocument(out);
+  const scene = out.getRoot().listScenes()[0]!;
+  const wrap = (children: Node[], name: string): void => {
     const node = out.createNode(name);
     for (const child of children) node.addChild(child);
     scene.addChild(node);
   };
-  // The model's bounding sphere, which the renderer switches levels on.
-  const bounds = getBounds(base.getRoot().listScenes()[0]);
-  const radius = Math.hypot(...bounds.max.map((v, k) => v - bounds.min[k])) / 2;
-  const levels = LEVELS[kind] ?? LEVELS.prop;
-  const split = await level0Split(base, level0);
-  let level0Doc = null;
-  for (const [i, level] of levels.entries()) {
-    const doc = cloneDocument(i === 0 ? base : level0Doc);
-    if (i === 0) await reduceLevel(doc, level, split.woodRatio, split.foliageRatio, level.error, split.thin);
+  lodInfo.push({ triangles: Math.round(triangles(out)), coverage: 0 });
+  wrap(scene.listChildren(), 'LOD0');
+  for (const level of further) {
     // Wood never thins faster than the foliage it carries: at the first
     // switch a tree kept every leaf card and a third of its branches, and
     // the leaves hung in the air where the branches had been.
-    else await reduceLevel(doc, level, Math.max(level.ratio, hasFoliage ? level.cards ?? 1 : 0), 1, levels[0].error);
-    if (i === 0) level0Doc = cloneDocument(doc);
+    const doc = cloneDocument(level0Doc);
+    await reduceLevel(doc, level, Math.max(level.ratio, hasFoliage ? level.cards ?? 1 : 0), 1, first.error);
     const count = Math.round(triangles(doc));
     // A level that saved little over the one before is not a level: skip it,
     // and the next, further out, may still save something.
-    if (i > 0 && count >= lodInfo[lodInfo.length - 1].triangles * 0.8) continue;
-    lodInfo.push({ triangles: count, coverage: i === 0 ? 0 : radius / (level.distance * REFERENCE_TAN) });
-    if (i === 0) {
-      out = doc;
-      scene = out.getRoot().listScenes()[0];
-      wrap(scene.listChildren(), 'LOD0');
-      continue;
-    }
+    if (count >= lodInfo.at(-1)!.triangles * 0.8) continue;
+    lodInfo.push({ triangles: count, coverage: radius / (level.distance * REFERENCE_TAN) });
     mergeDocuments(out, doc);
     const merged = out.getRoot().listScenes().slice(1);
     const children = merged.flatMap((s) => s.listChildren());
@@ -537,14 +588,17 @@ async function buildLevels(base, { kind, budget }) {
 }
 
 /** One chain of levels with its textures at `side` and encoded, written to `to`. Returns its size in bytes. */
-async function writeModel(out, { to, side, kind, id, encoded, extras }) {
+async function writeModel(
+  out: Document,
+  { to, side, kind, id, encoded, extras }: { to: string; side: number; kind: ModelKind; id: string; encoded: EncodedTextures; extras: Record<string, unknown> }
+): Promise<number> {
   // The textures and materials the copies share, folded back together.
   // The resize runs as lossless PNG; the KTX2 encode is the lossy step.
   await out.transform(
     dedup(),
     textureCompress({ encoder: sharp, targetFormat: 'png', resize: [side, side] }),
     roundToBlock(),
-    // On a pool of threads: see ktx2Pool.mjs for the settings by slot.
+    // On a pool of threads: see ktx2Pool.ts for the settings by slot.
     ktx2Parallel({ cache: encoded }),
     prune(),
     // The merged levels each brought a buffer; a .glb holds one.
@@ -555,10 +609,11 @@ async function writeModel(out, { to, side, kind, id, encoded, extras }) {
   // keeps from thinning with distance; a kit's chain-link is not.
   if (kind === 'tree' || kind === 'ground') {
     for (const material of out.getRoot().listMaterials()) {
-      if (material.getAlphaMode() === 'MASK') material.setExtras({ ...material.getExtras(), m2d: { ...material.getExtras()?.m2d, foliage: true } });
+      if (material.getAlphaMode() === 'MASK') material.setExtras({ ...material.getExtras(), m2d: { ...material.getExtras().m2d as object | undefined, foliage: true } });
     }
   }
-  out.getRoot().getAsset().extras = { ...out.getRoot().getAsset().extras, m2d: extras };
+  const asset = out.getRoot().getAsset();
+  asset.extras = { ...asset.extras as object | undefined, m2d: extras };
   const glb = await io.writeBinary(out);
   mkdirSync(dirname(to), { recursive: true });
   writeFileSync(to, glb);

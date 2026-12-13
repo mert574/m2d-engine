@@ -1,0 +1,7 @@
+{
+  // Checks every template under its own settings, against this workspace's
+  // engine and kit. It is not part of a template.
+  "extends": "./2d/tsconfig.json",
+  "include": ["*/*.ts"],
+  "references": [{ "path": "../../engine/tsconfig.build.json" }, { "path": "../../kit/tsconfig.build.json" }]
+}

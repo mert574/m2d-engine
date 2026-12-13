@@ -60,14 +60,14 @@ One option in the demo exists because it runs inside a documentation page. `perf
 
 ## A game as a project
 
-A game you ship is a project: a folder with an `m2d.project.json`, a `game.js` that registers its actors and constraints, and its scenes, which the [editor](./editor) opens. `npm run editor new my-game --template 2d` makes one. Its page boots it in one call, and the scene it opens on, the display and the input actions come from the project file.
+A game you ship is a project: a folder with an `m2d.project.json`, a `game.ts` (or `game.js`) that registers its actors and constraints, and its scenes, which the [editor](./editor) opens. `npm run editor new my-game --template 2d` makes one. Its page boots it in one call, and the scene it opens on, the display and the input actions come from the project file.
 
-```js
+```ts
 import { bootProject } from 'm2d-engine';
 import project from './m2d.project.json';
-import * as definition from './game.js';
+import * as definition from './game.ts';
 
-await bootProject(document.getElementById('screen'), {
+await bootProject(document.getElementById('screen') as HTMLCanvasElement, {
   project,
   definition,
   scenes: import.meta.glob('./scenes/*.json', { import: 'default' })

@@ -22,7 +22,10 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join, relative, sep, extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as polyhaven from './pipeline/polyhaven.mjs';
+import * as polyhaven from './pipeline/polyhaven.ts';
+import type { CompileModelOptions, CompileResult, ModelKind } from './pipeline/compile.ts';
+import type { CompileReply } from './pipeline/compileJob.ts';
+import type { AssetType } from './pipeline/polyhaven.ts';
 import type { Project } from './project.ts';
 
 export type AssetKind = 'model' | 'image' | 'environment' | 'audio' | 'navmesh';
@@ -48,7 +51,7 @@ export interface AssetFile {
 
 export interface LibraryRecord {
   source: string;
-  type: 'models' | 'textures' | 'hdris';
+  type: AssetType;
   id: string;
   resolution: string;
   name: string;
@@ -80,7 +83,7 @@ const KINDS: Record<string, AssetKind> = {
 /** Folders that are never a project's assets: dependencies, builds, fetched sources. */
 const SKIP = new Set(['node_modules', 'dist', 'site', 'sources', 'assets-src', '.m2d', 'thumbs']);
 
-const COMPILE_JOB = fileURLToPath(new URL('./pipeline/compileJob.mjs', import.meta.url));
+const COMPILE_JOB = fileURLToPath(new URL('./pipeline/compileJob.ts', import.meta.url));
 
 /** Where rendered thumbnails live, project-relative; `.gitignore` takes every png. */
 const THUMBS = 'library/thumbs';
@@ -209,16 +212,16 @@ export class Assets {
    */
   import(source: string, type: string, id: string, resolution = '2k'): Job {
     if (source !== polyhaven.SOURCE) throw new Error(`no library source '${source}'`);
-    if (!['models', 'textures', 'hdris'].includes(type)) throw new Error(`cannot import a ${type}`);
+    if (!polyhaven.isAssetType(type)) throw new Error(`cannot import a ${type}`);
     if (!/^[\w-]+$/.test(id)) throw new Error(`'${id}' is not an asset id`);
     const job: Job = { id: this.#nextJob++, label: `${id} (${type})`, stage: 'queued', progress: null };
     this.#jobs.set(job.id, job);
-    void this.#run(job, type as LibraryRecord['type'], id, resolution);
+    void this.#run(job, type, id, resolution);
     this.#emit(job);
     return job;
   }
 
-  async #run(job: Job, type: LibraryRecord['type'], id: string, resolution: string): Promise<void> {
+  async #run(job: Job, type: AssetType, id: string, resolution: string): Promise<void> {
     const root = this.project.root;
     const update = (patch: Partial<Job>) => { Object.assign(job, patch); this.#emit(job); };
     try {
@@ -234,7 +237,7 @@ export class Assets {
         const fetched = await polyhaven.fetchModel(id, resolution, sourceDir, (done, total) => {
           update({ progress: total ? done / total : null });
         });
-        fetchedResolution = fetched.resolution ?? resolution;
+        fetchedResolution = fetched.resolution;
         output = join(library, 'models', `${id}.glb`);
         update({ stage: 'compiling', progress: null, message: 'decimating and encoding textures' });
         const card = await polyhaven.credit(id, type);
@@ -278,7 +281,7 @@ export class Assets {
 }
 
 /** The compiler's budget, from what the source says the asset is. */
-function kindFor(categories: string[]): string {
+function kindFor(categories: string[]): ModelKind {
   const said = categories.map((c) => c.toLowerCase());
   if (said.some((c) => /tree|plant|vegetation/.test(c))) return 'tree';
   if (said.some((c) => /rock|stone/.test(c))) return 'rock';
@@ -286,14 +289,14 @@ function kindFor(categories: string[]): string {
   return 'prop';
 }
 
-function compileInChild(args: Record<string, unknown>): Promise<unknown> {
+function compileInChild(args: CompileModelOptions): Promise<CompileResult> {
   return new Promise((done, fail) => {
     execFile(process.execPath, ['--max-old-space-size=4096', COMPILE_JOB, JSON.stringify(args)],
       { maxBuffer: 64 * 1024 * 1024, cwd: resolve(COMPILE_JOB, '..') },
       (error, stdout, stderr) => {
         const line = stdout.trim().split('\n').pop() ?? '';
         try {
-          const parsed = JSON.parse(line) as { ok: boolean; result?: unknown; error?: string };
+          const parsed = JSON.parse(line) as CompileReply;
           if (parsed.ok) done(parsed.result);
           else fail(new Error(parsed.error));
         } catch {

@@ -7,14 +7,6 @@
     "any": 0,
     "js": 141
   },
-  "packages/editor": {
-    "any": 0,
-    "js": 2
-  },
-  "packages/editor-host": {
-    "any": 1,
-    "js": 11
-  },
   "packages/engine": {
     "any": 0,
     "js": 111

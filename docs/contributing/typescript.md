@@ -136,6 +136,14 @@ Vitest's `setupFiles` takes a path, not a package entry, so a package that
 wants the engine's physics setup points it at a one-line local file that
 imports `m2d-engine/testing/setup` (`packages/kit/test/setup.ts`).
 
+## The project templates
+
+Each template in `packages/editor-host/templates/` has the `tsconfig.json`
+a new project gets, which resolves the engine and the kit from
+`node_modules`. `templates/tsconfig.json` is the repo's own: it checks both
+templates against the workspace's engine and kit, as part of the editor
+host's `typecheck`.
+
 ## Importing the engine from a TypeScript package
 
 A consumer checks against the engine's **declarations**, never its source:

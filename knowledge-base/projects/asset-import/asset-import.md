@@ -15,7 +15,7 @@ Goal: people bring their own 3D models and 2D art into a project easily. Roadmap
 
 ## Record
 
-- Investigation, 17 Nov 2026. The compiler (`packages/editor-host/src/pipeline/compile.mjs`, gltf-transform, meshoptimizer, sharp, the Basis encoder) takes glTF and GLB only, so every 3D importer only has to reach glTF. Picks per format:
+- Investigation, 17 Nov 2026. The compiler (`packages/editor-host/src/pipeline/compile.ts`, gltf-transform, meshoptimizer, sharp, the Basis encoder) takes glTF and GLB only, so every 3D importer only has to reach glTF. Picks per format:
   - **glTF/GLB:** gltf-transform as now.
   - **OBJ and MTL:** `obj2gltf` (Cesium, Apache-2.0), in the host: the most faithful MTL to PBR.
   - **FBX, DAE, STL, PLY, 3DS:** assimp through WebAssembly (`@taucad/assimpjs`, MIT over BSD-3 assimp; the original `assimpjs` is stale since 2023). Its FBX materials and animation are to be tested on our own models before relying on it. Longer term for FBX: `ufbx` (MIT, the reader in Blender and Godot) compiled to WebAssembly with our own glTF writer.

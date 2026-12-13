@@ -16,7 +16,7 @@
  */
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import * as polyhaven from 'm2d-editor-host/pipeline/polyhaven.mjs';
+import * as polyhaven from 'm2d-editor-host/pipeline/polyhaven.ts';
 
 export const SOURCE_DIR = resolve(import.meta.dirname, '..', 'assets-src', 'polyhaven');
 

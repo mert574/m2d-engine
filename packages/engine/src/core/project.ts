@@ -32,6 +32,7 @@ import { M2D } from './m2d.ts';
 import { showUnsupported } from './unsupported.ts';
 import { DISPLAY_KEYS, checkProject, sceneNameOf } from './projectSchema.ts';
 import { initPhysics } from './physics/index.ts';
+import { initWebGPU, webgpuSupported } from './renderers/index.ts';
 import { SettingsMenu } from './ui/settingsMenu.ts';
 import type { M2DOptions } from './m2d.ts';
 import type { ProjectDeclaration } from './projectSchema.ts';
@@ -134,7 +135,6 @@ export async function bootProject(
   const game = definition.GAME ?? {};
   const dimensions = (options.dimensions ?? game.dimensions) === 3 ? 3 : 2;
   if (dimensions === 3) {
-    const { initWebGPU, webgpuSupported } = await import('./renderers/index.ts');
     const device = (webgpuSupported()
       ? initWebGPU()
       : Promise.reject(new Error(`M2D project '${project.name}' is 3D and needs WebGPU: Chrome or Edge with a GPU`))

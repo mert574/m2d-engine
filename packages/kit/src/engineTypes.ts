@@ -5,13 +5,8 @@ import type { Entity } from 'm2d-engine';
  *
  * Every actor is built by the scene loader as `new Actor(body, sprite,
  * game, options)`, so the kit's classes have to take what the engine hands
- * over. The engine is still plain JavaScript with JSDoc, and its own
- * description of a body and a sprite sheet stops at the constructor (see
- * the Types item in docs/contributing/roadmap.md), so rather than writing
- * a second description of the engine here — a stand-in that would drift
- * from it silently — these aliases are *taken from* the engine's own
- * constructor. The day the engine says more about them, every kit class
- * tightens with it and nothing here changes.
+ * over. These aliases are taken from the engine's own constructor, so they
+ * cannot drift from it.
  */
 export type ActorBody = ConstructorParameters<typeof Entity>[0];
 

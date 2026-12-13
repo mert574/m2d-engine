@@ -1,9 +1,9 @@
 {
-  // The repository's own scripts: Node only, run with type stripping.
+  // The repository's own scripts and the packages' Vite and Vitest configs: Node only, run with type stripping.
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
     "allowImportingTsExtensions": true,
     "types": ["node"]
   },
-  "include": ["*.ts"]
+  "include": ["*.ts", "../packages/*/*.config.ts"]
 }

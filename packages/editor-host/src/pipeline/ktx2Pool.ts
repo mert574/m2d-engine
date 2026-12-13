@@ -17,6 +17,8 @@ import { createHash } from 'node:crypto';
 import { availableParallelism } from 'node:os';
 import { Document } from '@gltf-transform/core';
 import { KHRTextureBasisu } from '@gltf-transform/extensions';
+import type { Texture, Transform } from '@gltf-transform/core';
+import type { EncodeOptions, EncodeReply, EncodeRequest } from './ktx2Worker.ts';
 
 /**
  * How a texture in each slot is encoded. UASTC's quality level is its
@@ -27,7 +29,7 @@ import { KHRTextureBasisu } from '@gltf-transform/extensions';
  * colour is ETC1S, whose quality 192 is where its artefacts stop showing
  * on photographed surfaces.
  */
-const SLOT_OPTIONS = [
+const SLOT_OPTIONS: Array<[slot: RegExp, options: EncodeOptions]> = [
   [/normalTexture/, { generateMipmap: true, isUASTC: true, uastcLDRQualityLevel: 1, needSupercompression: true, isNormalMap: true, isPerceptual: false, isSetKTX2SRGBTransferFunc: false }],
   [/metallicRoughnessTexture|occlusionTexture/, { generateMipmap: true, isUASTC: true, uastcLDRQualityLevel: 0, needSupercompression: true, isPerceptual: false, isSetKTX2SRGBTransferFunc: false }],
   [/baseColorTexture|emissiveTexture/, { generateMipmap: true, isUASTC: false, qualityLevel: 192, isPerceptual: true, isSetKTX2SRGBTransferFunc: true }]
@@ -38,58 +40,80 @@ const SLOT_OPTIONS = [
  * which runs several compiles at once, divides the cores between them
  * through `M2D_ENCODE_THREADS` so the machine is not oversubscribed.
  */
-export function encodeThreads() {
+export function encodeThreads(): number {
   const set = Number(process.env.M2D_ENCODE_THREADS);
   return Math.max(1, Number.isFinite(set) && set > 0 ? set : availableParallelism());
 }
 
-const slotsOf = (texture) => {
-  const root = Document.fromGraph(texture.getGraph()).getRoot();
+const slotsOf = (texture: Texture): string[] => {
+  const root = Document.fromGraph(texture.getGraph())!.getRoot();
   return texture.getGraph().listParentEdges(texture).filter((edge) => edge.getParent() !== root).map((edge) => edge.getName());
 };
 
-/**
- * A glTF-Transform transform: every PNG, JPEG or WebP texture in a known slot becomes KTX2.
- * @param {Object} [options]
- * @param {number} [options.threads]
- * @param {Map<string, Uint8Array>} [options.cache] - Encodes by input and settings, shared
- *   between documents: the files one source is built into at several sizes share a texture
- *   wherever two sizes cap it the same, and it is encoded once
- */
-export function ktx2Parallel({ threads = encodeThreads(), cache = null } = {}) {
-  const transform = async (document) => {
-    const jobs = [];
-    for (const texture of document.getRoot().listTextures()) {
-      if (!/^image\/(png|jpeg|webp)$/.test(texture.getMimeType())) continue;
-      const slots = slotsOf(texture);
-      const options = SLOT_OPTIONS.find(([slot]) => slots.some((name) => slot.test(name)))?.[1];
-      if (options && texture.getImage()) jobs.push({ texture, options });
-    }
+/** One image through one worker. */
+function encode(worker: Worker, request: EncodeRequest): Promise<Uint8Array<ArrayBuffer>> {
+  return new Promise((resolve, reject) => {
+    const done = (reply: EncodeReply) => {
+      worker.off('error', fail);
+      if ('error' in reply) reject(new Error(reply.error));
+      else resolve(reply.out);
+    };
+    const fail = (error: Error) => { worker.off('message', done); reject(error); };
+    worker.once('message', done);
+    worker.once('error', fail);
+    worker.postMessage(request);
+  });
+}
+
+interface EncodeJob extends EncodeRequest {
+  texture: Texture;
+  /** What the cache knows the encode by: the image and the settings. */
+  key: string;
+}
+
+/** Every PNG, JPEG or WebP texture in a slot the encoder has settings for. */
+function jobsOf(document: Document): EncodeJob[] {
+  const jobs: EncodeJob[] = [];
+  for (const texture of document.getRoot().listTextures()) {
+    const image = texture.getImage();
+    if (!image || !/^image\/(png|jpeg|webp)$/.test(texture.getMimeType())) continue;
+    const slots = slotsOf(texture);
+    const options = SLOT_OPTIONS.find(([slot]) => slots.some((name) => slot.test(name)))?.[1];
+    if (!options) continue;
+    const key = `${createHash('sha1').update(image).digest('hex')}:${JSON.stringify(options)}`;
+    jobs.push({ texture, image, options, key });
+  }
+  return jobs;
+}
+
+export interface Ktx2ParallelOptions {
+  threads?: number;
+  /**
+   * Encodes by input and settings, shared between documents: the files one
+   * source is built into at several sizes share a texture wherever two
+   * sizes cap it the same, and it is encoded once.
+   */
+  cache?: Map<string, Uint8Array<ArrayBuffer>> | null;
+}
+
+/** A glTF-Transform transform: every PNG, JPEG or WebP texture in a known slot becomes KTX2. */
+export function ktx2Parallel({ threads = encodeThreads(), cache = null }: Ktx2ParallelOptions = {}): Transform {
+  const transform = async (document: Document): Promise<void> => {
+    const jobs = jobsOf(document);
     if (!jobs.length) return;
-    const keyOf = (job) => `${createHash('sha1').update(job.texture.getImage()).digest('hex')}:${JSON.stringify(job.options)}`;
-    for (const job of jobs) job.key = cache ? keyOf(job) : null;
-    for (const job of jobs.filter((job) => cache?.has(job.key))) job.texture.setImage(cache.get(job.key)).setMimeType('image/ktx2');
-    jobs.splice(0, jobs.length, ...jobs.filter((job) => job.texture.getMimeType() !== 'image/ktx2'));
-    if (!jobs.length) {
-      document.createExtension(KHRTextureBasisu).setRequired(true);
-      return;
+    const waiting: EncodeJob[] = [];
+    for (const job of jobs) {
+      const known = cache?.get(job.key);
+      if (known) job.texture.setImage(known).setMimeType('image/ktx2');
+      else waiting.push(job);
     }
     // Largest first, so the long encodes start at once and the small ones fill in.
-    jobs.sort((a, b) => b.texture.getImage().byteLength - a.texture.getImage().byteLength);
-    const workers = Array.from({ length: Math.min(threads, jobs.length) }, () => new Worker(new URL('./ktx2Worker.mjs', import.meta.url)));
+    waiting.sort((a, b) => b.image.byteLength - a.image.byteLength);
+    const workers = Array.from({ length: Math.min(threads, waiting.length) }, () => new Worker(new URL('./ktx2Worker.ts', import.meta.url)));
     try {
-      let next = 0;
       await Promise.all(workers.map(async (worker) => {
-        while (next < jobs.length) {
-          const job = jobs[next++];
-          const image = job.texture.getImage();
-          const out = await new Promise((resolve, reject) => {
-            const done = ({ out, error }) => { worker.off('error', fail); error ? reject(new Error(error)) : resolve(out); };
-            const fail = (error) => { worker.off('message', done); reject(error); };
-            worker.once('message', done);
-            worker.once('error', fail);
-            worker.postMessage({ id: next, image, options: job.options });
-          });
+        for (let job = waiting.shift(); job; job = waiting.shift()) {
+          const out = await encode(worker, { image: job.image, options: job.options });
           job.texture.setImage(out).setMimeType('image/ktx2');
           cache?.set(job.key, out);
         }
