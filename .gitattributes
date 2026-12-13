@@ -1,5 +1,6 @@
-# Auto detect text files and perform LF normalization
-* text=auto
+# Text files are LF in the repository and in every checkout, Windows included:
+# the canonical scene writer's output is compared byte for byte.
+* text=auto eol=lf
 
 # Binary assets: never line-ending normalized, never diffed as text.
 *.woff2 binary

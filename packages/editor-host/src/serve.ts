@@ -90,6 +90,7 @@ async function launchEditor(projectRoot: string): Promise<string> {
   const log = join(tmpdir(), `m2d-editor-${port}.log`);
   const child = spawn(process.execPath, [fileURLToPath(import.meta.url), projectRoot], {
     detached: true,
+    windowsHide: true,
     stdio: ['ignore', openSync(log, 'a'), openSync(log, 'a')],
     env: { ...process.env, PORT: String(port), INIT_CWD: projectRoot }
   });
@@ -323,7 +324,7 @@ function hostPlugin(companion: Companion, config: ProjectConfig, appRoot: string
         const url = new URL(req.url ?? '/', 'http://host');
         const respond = async (): Promise<void> => {
           if (url.pathname === '/__project') {
-            json(res, { ...await companion.project.config(), root: companion.project.root, scenes: await companion.project.scenes() });
+            json(res, { ...await companion.project.config(), root, scenes: await companion.project.scenes() });
             return;
           }
           if (url.pathname === '/__project/file') {

@@ -21,7 +21,7 @@ export interface SceneEntry {
 /** The project, as `/__project` describes it: one game. */
 export interface HostProject {
   name: string;
-  /** Absolute path of the project on disk; `/@fs${root}/...` reaches into it. */
+  /** Absolute path of the project on disk, with forward slashes on every platform; `fileUrl` reaches into it. */
   root: string;
   /** The definition module, project-relative, or null: no code, placeholders only. */
   definition: string | null;
@@ -112,15 +112,20 @@ export async function fetchDocument(path: string): Promise<Snapshot> {
   return getJSON<Snapshot>(`/__doc?path=${encodeURIComponent(path)}`, `Could not open ${path}`);
 }
 
+/** A project file's URL on the dev server. A Windows root (`C:/...`) has no leading slash of its own. */
+export function fileUrl(project: HostProject, path: string): string {
+  return `/@fs/${project.root.replace(/^\//, '')}/${path}`;
+}
+
 /** A project file as an importable URL. `bust` forces a fresh module after a code change. */
 export function moduleUrl(project: HostProject, path: string, bust = 0): string {
-  return `/@fs${project.root}/${path}${bust ? `?t=${bust}` : ''}`;
+  return `${fileUrl(project, path)}${bust ? `?t=${bust}` : ''}`;
 }
 
 /** Where the game's asset URLs resolve, as the engine's `basePath`. */
 export function assetBase(project: HostProject): string {
   const base = project.basePath === '.' ? '' : `${project.basePath.replace(/^\.\//, '').replace(/\/$/, '')}/`;
-  return `/@fs${project.root}/${base}`;
+  return fileUrl(project, base);
 }
 
 /**

@@ -225,7 +225,7 @@ The running editor serves MCP at `/mcp` on its port. An agent there edits the sa
 | `screenshot_scene` | A picture of the scene as the editor holds it, unsaved edits included: the viewport alone or the whole window, optionally framed on one object or after some seconds of play. Takes `from` and `prefab` as `run_scene` does, and `phase` for the edit view at a phase of the cycle |
 | `build_project` | Build the game into `dist/` |
 
-The host has no GPU, so `screenshot_scene` opens the editor in a Chrome that has one, started on the first call and closed after five idle minutes or with the editor. It uses the Chrome named by `M2D_CHROME`; under WSL, the Windows Chrome, which needs mirrored networking so both sides share `localhost`; otherwise Playwright's Chromium, which may draw without a GPU. Each launch gets a debugging port from the OS and a profile folder of its own, so several editors can share one machine and one Chrome install.
+The host has no GPU, so `screenshot_scene` opens the editor in a Chrome that has one, started on the first call and closed after five idle minutes or with the editor. It uses the Chrome named by `M2D_CHROME`; on Windows, the installed Chrome; under WSL, the Windows Chrome, which needs mirrored networking so both sides share `localhost`; otherwise Playwright's Chromium, which may draw without a GPU. Each launch gets a debugging port from the OS and a profile folder of its own, so several editors can share one machine and one Chrome install.
 
 ## Keyboard
 

@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:lan": "M2D_HOST=0.0.0.0 M2D_HTTPS=1 vite",
+    "dev:lan": "vite --mode lan",
     "dev:cert": "node scripts/devCert.mjs",
     "build": "vite build",
     "preview": "vite preview",
@@ -29,6 +29,7 @@
     "@gltf-transform/functions": "^4.5.1",
     "@napi-rs/canvas": "^1.1.0",
     "acorn": "^8.19.0",
+    "fflate": "^0.8.3",
     "ktx2-encoder": "^0.6.0",
     "m2d-editor-core": "^0.1.0",
     "m2d-editor-host": "*",

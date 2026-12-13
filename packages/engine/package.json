@@ -76,7 +76,7 @@
     "./dist/testing/setup.js"
   ],
   "scripts": {
-    "build": "rm -rf dist && tsc -b tsconfig.build.json && node scripts/copyAssets.ts",
+    "build": "node scripts/clean.ts && tsc -b tsconfig.build.json && node scripts/copyAssets.ts",
     "prepare": "npm run build",
     "prepack": "npm run build",
     "test": "vitest run --project node --project gpu",

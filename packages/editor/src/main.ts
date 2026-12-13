@@ -36,7 +36,7 @@ import { M2D, combineSceneHooks } from 'm2d-engine';
 import { initPhysics } from 'm2d-engine/physics';
 import { ANCHOR_ORIGINS } from 'm2d-engine/ui';
 import {
-  loadProject, assetBase, loadDefinition, loadHooks, onHost, post, get, fetchDocument, projectGameOptions,
+  loadProject, assetBase, fileUrl, loadDefinition, loadHooks, onHost, post, get, fetchDocument, projectGameOptions,
   type HostProject, type SceneEntry, type GameDefinition, type HooksModule
 } from './host.ts';
 import { RemoteDocument, type ReplicaChange } from './remote.ts';
@@ -448,7 +448,7 @@ const assets = createAssetsPanel($<HTMLElement>('#assets'), {
       ? Object.entries(prefabs).map(([name, prefab]) => ({ name, actor: isPlainObject(prefab) && typeof prefab.actor === 'string' ? prefab.actor : undefined }))
       : [];
   },
-  fileUrl: (path) => `/@fs${project?.root}/${path}`,
+  fileUrl: (path) => (project ? fileUrl(project, path) : ''),
   search: (type, query) => get<LibraryCard[]>(`/__library/search?source=polyhaven&type=${encodeURIComponent(type)}&q=${encodeURIComponent(query)}`),
   import: async (type, id) => { await post('/__library/import', { source: 'polyhaven', type, id, resolution: '2k' }); },
   place: (item, point) => { void place(item, point); },

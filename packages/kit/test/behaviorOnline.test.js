@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { execFileSync } from 'node:child_process';
+import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { M2D } from 'm2d-engine';
 import { NetClient } from 'm2d-engine/net';
@@ -20,7 +20,7 @@ let server, url, client;
 beforeAll(async () => {
   // The match worker imports `m2d-kit/ai` as a shipped game would: the
   // built dist, so the build runs first and cannot be stale.
-  execFileSync('npm', ['run', '--silent', 'build'], {
+  execSync('npm run --silent build', {
     cwd: fileURLToPath(new URL('..', import.meta.url)), stdio: ['ignore', 'pipe', 'pipe']
   });
   server = createServer({ match: new URL('./fixtures/watchMatch.mjs', import.meta.url), secret: SECRET, host: '127.0.0.1' });

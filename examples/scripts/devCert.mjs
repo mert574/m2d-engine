@@ -37,6 +37,18 @@ function subjectAltNames() {
   return [...names].join(',');
 }
 
+/** `openssl` from the PATH, or on Windows the one Git for Windows ships and leaves off it. */
+function opensslBinary() {
+  if (process.platform !== 'win32') return 'openssl';
+  try {
+    const gitCore = execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim();
+    const bundled = resolve(gitCore, '..', '..', 'bin', 'openssl.exe');
+    return existsSync(bundled) ? bundled : 'openssl';
+  } catch {
+    return 'openssl';
+  }
+}
+
 /** Ensures a certificate exists for this machine's current addresses; returns its paths. */
 export function ensureDevCert({ force = false, log = console.log } = {}) {
   const sans = subjectAltNames();
@@ -55,7 +67,7 @@ export function ensureDevCert({ force = false, log = console.log } = {}) {
     '-keyout', keyPath, '-out', certPath
   ];
   try {
-    execFileSync('openssl', args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    execFileSync(opensslBinary(), args, { stdio: ['ignore', 'ignore', 'pipe'] });
   } catch (error) {
     throw new Error(`openssl failed to write a dev certificate (is openssl installed?)\n${error.stderr ?? error.message}`);
   }

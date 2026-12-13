@@ -49,6 +49,8 @@ One commit per phase. Every phase ends with `npm test` green (typecheck, lint, t
 
 **The order is the engine's runtime import graph, leaves first** (re-derived from the code after phase 0, 20 Nov 2026). That graph has no cycles, and with the phases below no module imports one that converts after it, so a converted file never waits on a later phase for anything it runs. What does point forward is type references — every layer names `M2D` or `Scene` in its JSDoc — and those are harmless: a `.ts` file imports the type from the JavaScript module's declarations and gets sharper when phase 10 lands. So no phase's *done when* may depend on `M2D`'s or `Scene`'s types; those criteria belong to phase 10.
 
+**Where it stands** (13 Dec 2026): phases 0 to 6 and 8 are done. Phase 7 is next, then 9, which needs it.
+
 The scene and the game sit at the top of the graph, not the middle: `m2d.js` imports input, UI, nav, networking and the renderer registry, and `scene.js` the renderers' geometry. They convert last.
 
 A module converting changes its importers' `.js` specifier to `.ts` (its entry's included), nothing else.
@@ -63,17 +65,19 @@ A module converting changes its importers' `.js` specifier to `.ts` (its entry's
 7. **UI and the console** (31 modules, 7.2k lines). `core/ui/*` (with `layout` and `settingsMenu`) and `core/console/*`, which draws through UI elements.
 8. **Networking** (6 modules, 2.5k lines). Done; see the record. `src/net/*`, typed so that `static replicated` lists are checked; `player.notify`'s payloads are checked in phase 9, where `players.js` converts, against the `PlayerEventMap` phase 8 declared.
 9. **Scenes** (10 modules, 5.8k lines). `players` types `notify(name, data)` and `on(name, ...)` by `PlayerEventMap` (net/replication.ts). `sceneSchema` (it reads `uiElement`'s anchors, so it waits for phase 7), `sceneLoader`, `sceneProps`, `scene`, `sceneManager`, `hud`, `players`, `snapshot`, `builtins`, `cameraControls`.
-10. **The game** (2 modules, 2.1k lines). `m2d` and `project`. *Done when* `packages/engine/src` has no `.js` but the vendored transcoder, the kit has no `as any`, and the editor packages read no `any` from the engine's declarations.
-11. **The engine's tests.** `src/testing/` first (other packages' tests import it; until it is typed, a TypeScript test cannot pass its stand-in game where an `M2D` is expected), then `test/helpers`, then the 108 test files and the conformance harness.
-12. **Server, then the kit's tests.** The server becomes TypeScript and publishes `dist/` like the engine (it runs in plain Node outside the repo); the kit's 17 test files and fixtures follow, on the typed `m2d-engine/testing`.
-13. **Editor host remainder.** `pipeline/*.mjs` and the project templates; the templates are TypeScript (owner, 20 Nov 2026), so a new project starts as a TypeScript game.
-14. **Examples.** Fully TypeScript (owner, 20 Nov 2026): a strict tsconfig and typecheck for `examples`, then the games one by one (definition, hooks, actors, constraints, `main`), the tests, `examples/scripts` and the Vite config (as `vite.config.ts`). After phase 12: the online tests drive the server.
-15. **Docs and root scripts.** The demos, the VitePress theme and config (`config.mts`), `scripts/driveEditor.mjs`. Code samples in the guide and reference pages switch to TypeScript where they show a game's code.
+10. **The game** (2 modules, 2.1k lines). `m2d` and `project`. *Done when* `packages/engine/src` has no `.js` but the vendored transcoder and `src/testing/` (phase 15), the kit's source has no `as any`, and the editor packages read no `any` from the engine's declarations.
+11. **The server.** Its source becomes TypeScript and publishes `dist/` like the engine (it runs in plain Node outside the repo).
+12. **Editor host and editor remainder.** `pipeline/*.mjs`, the project templates and the editor app's `vite.config`; the templates are TypeScript (owner, 20 Nov 2026), so a new project starts as a TypeScript game.
+13. **Examples.** Fully TypeScript (owner, 20 Nov 2026): a strict tsconfig and typecheck for `examples`, then the games one by one (definition, hooks, actors, constraints, `main`), `examples/scripts` and the Vite config (as `vite.config.ts`). After phase 11: the keep's online game runs on the server.
+14. **Docs and root scripts.** The demos, the VitePress theme and config (`config.mts`), `scripts/driveEditor.mjs`. Code samples in the guide and reference pages switch to TypeScript where they show a game's code.
+15. **Tests, last** (owner, 13 Dec 2026). `src/testing/` first (the `m2d-engine/testing` entry; until it is typed, a TypeScript test cannot pass its stand-in game where an `M2D` is expected), then the engine's `test/helpers`, its test files and the conformance harness, then the server's, the kit's and the examples' tests and fixtures, and every package's `vitest.config` (the engine's, kit's, server's, editor's and examples').
 16. **Close-out.** The baseline is empty and deleted with the ratchet; `no-explicit-any` becomes an error; `allowJs` and `checkJs` leave `tsconfig.base.json` (every config is TypeScript by then, so nothing needs them); `docs/contributing/typescript.md`, the guide pages that assume JavaScript, `AGENTS.md`'s workspace table and the roadmap line are updated; a migration note for 2.0 lists the entries and what left the public API; the record below is written.
+
+**Why the tests can wait**: a JavaScript test imports a converted module as it did the old one (only its specifier's extension changes), so the suites stay JavaScript and keep guarding behaviour through phases 7 to 14. What waits with them is type coverage of the tests themselves, and `m2d-engine/testing`'s declarations, which come from JSDoc until phase 15.
 
 **Verified in phase 4**: `webgpuRenderer` implements the contract phase 3 typed (`override` checked by tsc, behaviour by the GPU conformance suites); no mismatch surfaced.
 
-**What can run in parallel** (separate worktrees; each rebases and re-runs `--update`, since the baseline and the entry files are shared): phases 2 and 3 in fact landed before phase 1 — safe because their only reaches into phase 1 are `import type` (harmless, per above) and the geometry leaves that moved into phase 3. With 0, 2 and 3 in: phase 1 first, then 4, 5 and 6 in parallel (4 needs 1's Basis wrapper and 3's contract, 5 needs 1's inference types, 6 needs 1's leaves); once 6 is in, 7 and 8. Phase 9 needs 1 to 8. After phase 11, phases 12, 13 and 15 are independent; 14 follows 12.
+**What can run in parallel** (separate worktrees; each rebases and re-runs `--update`, since the baseline and the entry files are shared): phases 2 and 3 in fact landed before phase 1 — safe because their only reaches into phase 1 are `import type` (harmless, per above) and the geometry leaves that moved into phase 3. With 0, 2 and 3 in: phase 1 first, then 4, 5 and 6 in parallel (4 needs 1's Basis wrapper and 3's contract, 5 needs 1's inference types, 6 needs 1's leaves); once 6 is in, 7 and 8. Phase 9 needs 1 to 8. After phase 10, phases 11, 12 and 14 are independent; 13 follows 11; 15 follows them all.
 
 ## Record
 

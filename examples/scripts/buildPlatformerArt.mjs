@@ -25,9 +25,9 @@
 
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile, readFile, rename } from 'node:fs/promises';
-import { join, dirname } from 'node:path';
+import { join, dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execFileSync } from 'node:child_process';
+import { unzipSync } from 'fflate';
 import sharp from 'sharp';
 import { bytes } from 'm2d-editor-host/pipeline/http.mjs';
 
@@ -83,6 +83,17 @@ const wantTiles = await wanted('tiles.png');
 const wantCoin = await wanted('coin.png');
 if (!wantTiles && !wantCoin) process.exit(0);
 
+/** Writes a zip's files under `dir`, refusing an entry that names a path outside it. */
+async function extract(zip, dir) {
+  const files = Object.entries(unzipSync(zip)).filter(([name]) => !name.endsWith('/'));
+  for (const [name, data] of files) {
+    const to = resolve(dir, name);
+    if (!to.startsWith(resolve(dir) + sep)) throw new Error(`buildPlatformerArt: '${name}' leaves the archive`);
+    await mkdir(dirname(to), { recursive: true });
+    await writeFile(to, data);
+  }
+}
+
 async function fetched(name, url) {
   const file = join(cache, `${name}.zip`);
   if (!existsSync(file)) {
@@ -92,8 +103,7 @@ async function fetched(name, url) {
   }
   const dir = join(cache, name);
   if (!existsSync(dir)) {
-    await mkdir(dir, { recursive: true });
-    execFileSync('unzip', ['-o', '-q', file, '-d', dir]);
+    await extract(await readFile(file), dir);
   }
   return dir;
 }

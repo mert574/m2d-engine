@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite';
-import { resolve } from 'path';
+import { resolve, sep } from 'node:path';
 import { execSync } from 'child_process';
 import { cpSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { ensureDevCert } from './scripts/devCert.mjs';
@@ -54,7 +54,10 @@ const assetsPlugin = {
       const variants = variantFolders(example);
       // A library's raw downloads (`library/sources`) are the editor's, not
       // the game's; the models' other quality levels are the dev server's.
-      const shipped = (path) => !path.includes('/library/sources') && !path.split('/').some((part) => variants.has(part));
+      const shipped = (path) => {
+        const parts = path.split(sep);
+        return !parts.join('/').includes('/library/sources') && !parts.some((part) => variants.has(part));
+      };
       for (const folder of ['assets', 'textures', 'models', 'sounds', 'music', 'library']) {
         const source = resolve(import.meta.dirname, `src/${example}/${folder}`);
         if (existsSync(source)) cpSync(source, resolve(out, `${example}/${folder}`), { recursive: true, filter: shipped });
@@ -65,21 +68,23 @@ const assetsPlugin = {
 
 // The dev server on another machine. WebGPU (`navigator.gpu`) exists only in
 // a secure context, so testing a 3D demo from a second computer on the LAN
-// needs HTTPS as well as a reachable host. `npm run dev:lan` sets both.
+// needs HTTPS as well as a reachable host. `npm run dev:lan` (Vite's `lan`
+// mode) turns on both; the variables set them one at a time.
 //
-//   M2D_HOST=0.0.0.0   listen on every interface (default: localhost only)
+//   M2D_HOST=<address> listen there (default: localhost, every interface in `lan`)
 //   M2D_HTTPS=1        serve HTTPS with the self-signed cert from scripts/devCert.mjs
 //   PORT=3100          the port; with PORT set, a busy port is an error, not a
 //                      silent hop to the next one, since several agents share
 //                      this machine and each must know which server is theirs
-function devServer() {
-  const host = process.env.M2D_HOST;
-  const https = process.env.M2D_HTTPS === '1';
+function devServer(mode) {
+  const lan = mode === 'lan';
+  const host = process.env.M2D_HOST || (lan ? '0.0.0.0' : undefined);
+  const https = lan || process.env.M2D_HTTPS === '1';
   const port = process.env.PORT ? Number(process.env.PORT) : 3000;
   const server = {
     port,
     strictPort: Boolean(process.env.PORT),
-    host: host || undefined,
+    host,
     // A LAN server is for a browser elsewhere; do not open one here.
     open: !host && !https
   };
@@ -90,7 +95,7 @@ function devServer() {
   return server;
 }
 
-export default defineConfig(({ command }) => ({
+export default defineConfig(({ command, mode }) => ({
   root: 'src',
   // Deployed under the docs site: the demo hub lives at /m2d-engine/examples/.
   base: command === 'serve' ? '/' : '/m2d-engine/examples/',
@@ -125,7 +130,7 @@ export default defineConfig(({ command }) => ({
   // `dist` can be served. The editor host resolves the same way
   // (packages/editor-host/src/build.ts).
   ...workspaceResolve,
-  server: devServer(),
+  server: devServer(mode),
   // The engine's model-loader worker imports shared modules, which only an
   // ES-format worker bundle can hold.
   worker: { format: 'es' },

@@ -80,7 +80,7 @@ that covers it in the same change, following
 | --- | --- |
 | `README.md` | The map of every note and project; rules for writing (brief and complete, no redundancy, no orphans); keeping it current and choosing the scope (session, project, repository); templates. |
 | `notes/idiomatic-m2d.md` | How games are written on m2d: behaviour in actors, constraints and intents; everything else in scene data. Covers tunables (actor properties vs constraint params), what is not idiomatic (generated levels, custom ticks, hooks that set look or UI), and the showcase and docs demo exceptions. |
-| `notes/code-style.md` | Readable code with few comments; lifecycle overrides call super; a name is checked where it is read; state says what clears it; a forgotten write is awaited at close; a network fetch is tried again; an engine log is a refusal; an entity leaves through `game.removeEntity` and lets go in `destroy()`; fixes come with a repro. |
+| `notes/code-style.md` | Readable code with few comments; lifecycle overrides call super; a name is checked where it is read; state says what clears it; a forgotten write is awaited at close; tooling that runs on Windows, macOS and Linux alike; a network fetch is tried again; an engine log is a refusal; an entity leaves through `game.removeEntity` and lets go in `destroy()`; fixes come with a repro. |
 | `notes/demo-standards.md` | The quality and art bar for examples: native AAA, every demo a showcase, bright new demos, distinct menus per game, free open assets and how to word them. |
 | `notes/working-style.md` | Parallel agents (a new port and temp dir after every owner message; never touch another agent's work), native Chrome when under WSL, before-and-after screenshots through the editor against a noise floor, waiting for background work before a turn ends, no symlinks in a worktree, a share of the machine, never all of it, one model build at a time (a `vite.config.js` edit restarts every dev server), the session summary at completion, reporting only what was wrong before the work began, MCP parity for editor features, one commit per phase, plain names over plan codes, and where roadmap, projects, docs and notes each live; reviewing with probes, invariants written before a concept ships, a test judged by what it would catch, a recorder that records the whole contract, stand-ins checked against what they stand for, and review briefs that steer. |
 | `projects/editor/editor.md` | The editor project: its decisions, the backlog, and links to the shipped phase plans beside it. |
@@ -89,6 +89,13 @@ that covers it in the same change, following
 | `projects/engine-surface/engine-surface.md` | The test for what is first-class in the engine; the `m2d-kit` package for everything reusable but opinionated; the demotions to kit actors, constraints and prefabs; phases laid as dependency layers. |
 | `projects/3d/3d.md` | 3D places and the asset library: backlog and record, with the renderer's plan `3d-and-editor` beside it. |
 | `projects/canvas-removal/canvas-removal.md` | Shipped Nov 2026: the Canvas 2D backend and the renderer capability flags removed, every contract feature mandatory, a page without WebGL2 told so, and the GPU tests run in Node on Dawn and ANGLE with the browser tier on demand; the decisions and what each phase learned. |
+| `projects/types/types.md` | In progress: the whole monorepo in strict TypeScript with no `any`. The conversion's decisions, the phase order (tests last), and what each finished phase learned. |
+| `projects/pathfinding/pathfinding.md` | One navigation API over a baked navmesh in 2D and 3D: the choice of recast-navigation-js, the phases and their record. |
+| `projects/npc-ai/npc-ai.md` | The behaviour ladder (patrol, alert, telegraph, attack, recover), sight and hearing, and the games that adopted it. |
+| `projects/scripting/scripting.md` | Planned: attaching a script to an object or event from the editor. |
+| `projects/upscaling/upscaling.md` | Planned: rendering below the output size and upscaling temporally. |
+| `projects/asset-caching/asset-caching.md` | Planned: content-hashed asset URLs and a service worker that serves them from cache. |
+| `projects/asset-import/asset-import.md` | Planned: bringing 3D models and 2D art into a project; which importer for each format. |
 
 ## Commands
 
@@ -196,6 +203,8 @@ npx playwright install chromium   # once, for test:browser
   which draws through them in Node.
 - Anything attached to `window` or `document` keeps a stable handler
   reference so `destroy()` can remove it.
+- Tooling runs on Windows, macOS and Linux: npm scripts call Node scripts,
+  never shell commands (`knowledge-base/notes/code-style.md`).
 - Keys are physical codes (`'KeyW'`, `'Space'`), never characters.
 - Other agents work on this repository concurrently. Ports, temp dirs and
   what you may touch are in `knowledge-base/notes/working-style.md`.

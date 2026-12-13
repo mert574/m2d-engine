@@ -5,6 +5,7 @@
  *
  * Which Chrome, first that applies:
  * - `M2D_CHROME` — a path to a Chrome or Chromium binary;
+ * - on Windows, the installed Chrome;
  * - under WSL, the Windows Chrome (`C:\Program Files\Google\Chrome`),
  *   which has the real adapter — WSL's own Chromium renders WebGPU in
  *   software or not at all. Needs mirrored networking (`.wslconfig`) so
@@ -26,7 +27,15 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { chromium, type Browser } from 'playwright-core';
 
-const WINDOWS_CHROME = '/mnt/c/Program Files/Google/Chrome/Application/chrome.exe';
+const WSL_CHROME = '/mnt/c/Program Files/Google/Chrome/Application/chrome.exe';
+
+/** The Chrome installed on this Windows machine, for everyone or for this user. */
+function installedWindowsChrome(): string | undefined {
+  return [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA]
+    .filter((folder) => folder !== undefined)
+    .map((folder) => join(folder, 'Google', 'Chrome', 'Application', 'chrome.exe'))
+    .find((path) => existsSync(path));
+}
 
 /** Whether this is Linux under WSL. */
 function isWsl(): boolean {
@@ -103,8 +112,10 @@ function killWindowsChromeBy(tag: string): void {
  */
 export async function launchGpuChrome(options: LaunchOptions = {}): Promise<GpuChrome> {
   const configured = process.env.M2D_CHROME;
-  const windows = !configured && isWsl() && existsSync(WINDOWS_CHROME);
-  const binary = configured ?? (windows ? WINDOWS_CHROME : chromium.executablePath());
+  const fromWsl = !configured && isWsl() && existsSync(WSL_CHROME);
+  const windows = fromWsl || process.platform === 'win32';
+  const installed = process.platform === 'win32' ? installedWindowsChrome() : undefined;
+  const binary = configured ?? (fromWsl ? WSL_CHROME : installed ?? chromium.executablePath());
   const switches = [
     ...(options.headed ? [] : ['--headless=new']),
     '--enable-gpu',
@@ -118,12 +129,12 @@ export async function launchGpuChrome(options: LaunchOptions = {}): Promise<GpuC
     ...(options.args ?? [])
   ];
 
-  // A profile of our own, removed on close. The Windows Chrome needs a
-  // Windows path; Linux reaches it under /mnt.
+  // A profile of our own, removed on close. From WSL the Windows Chrome
+  // needs a Windows path; Linux reaches it under /mnt.
   const tag = `m2d-chrome-${process.pid}-${randomBytes(4).toString('hex')}`;
   let profile: string;
   let profileHere: string;
-  if (windows) {
+  if (fromWsl) {
     const temp = execFileSync('cmd.exe', ['/c', 'echo %TEMP%'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     profile = `${temp}\\${tag}`;
     profileHere = execFileSync('wslpath', ['-u', profile], { encoding: 'utf8' }).trim();

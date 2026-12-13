@@ -15,7 +15,7 @@ The repository is an npm workspaces monorepo.
 
 ## Setup
 
-Node.js 24 or later.
+Node.js 24 or later, on Windows, macOS or Linux. On Windows, any shell works, and Git for Windows is enough: no WSL.
 
 ```bash
 npm ci
@@ -44,7 +44,7 @@ The GPU test suite draws in Node on the machine's GPU, or on Mesa's CPU drivers 
 - Renderer changes must keep `npm test` passing. A new backend feature is mandatory for every backend and gets its conformance tests in the same change. See [Renderer](../reference/renderer).
 - Adding a scene JSON field means adding a descriptor to `packages/engine/src/core/sceneSchema.js` and a row to the [scene format reference](../reference/scene-format).
 - Run `npm test` and `npm run build`, then check the affected demos with `npm run preview`. Check rendering, controls, scene transitions and audio after a user gesture.
-- New packages are TypeScript and extend the shared config. The engine stays JavaScript for now. See [TypeScript](./typescript).
+- New packages are TypeScript and extend the shared config. The engine is being converted file by file. See [TypeScript](./typescript).
 - Update the documentation page that covers the change. Documentation lives only in `docs/`. See [Writing documentation](./writing-docs).
 - Describe the verification steps and any known limitations in the change.
 

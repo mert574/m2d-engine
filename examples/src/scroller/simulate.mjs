@@ -8,6 +8,7 @@
 // is a scripted autopilot. Prints the run's outcome as one JSON line.
 
 import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { initPhysics } from 'm2d-engine/physics';
 import { M2D, InputSnapshot } from 'm2d-engine';
 import { InputGate } from 'm2d-engine/net';
@@ -69,7 +70,7 @@ export async function simulate({ ticks = Infinity, seed = 1 } = {}) {
   return outcome;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const ticks = process.argv[2] ? Number(process.argv[2]) : Infinity;
   const outcome = await simulate({ ticks });
   process.stdout.write('\nRESULT ' + JSON.stringify(outcome) + '\n');
