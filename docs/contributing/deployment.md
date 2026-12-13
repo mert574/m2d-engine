@@ -28,7 +28,13 @@ Actions, Deploy demo to GitHub Pages, Run workflow, select `master`. The build j
 
 In the npm package settings, add a GitHub Actions trusted publisher with user `mert574`, repository `m2d-engine` and workflow filename `publish.yml`. Leave the environment empty and allow `npm publish`. No npm token secret is needed. A new connection must complete its first publish within two days.
 
-The same run publishes `m2d-kit` (`packages/kit`) when its version is not on the registry yet, compiling it first (its `prepack`); an engine-only release leaves an unchanged kit alone. Trusted publishing needs the package to exist with its publisher configured, so a brand-new package's first version is published by hand once, with the trusted publisher added after it.
+The same run publishes `m2d-kit` (`packages/kit`) and `m2d-server` (`packages/server`) when their versions are not on the registry yet, compiling each first (its `prepack`); an engine-only release leaves an unchanged one alone. Trusted publishing needs the package to exist with its publisher configured, so a brand-new package's first version is published by hand once, with the trusted publisher added after it:
+
+```bash
+npm publish --workspace=packages/server --access public
+```
+
+Until that is done for both, the run publishes the engine and then fails at the first of the two that is missing.
 
 For a release, update the engine package version and lockfile, commit the changes and publish a GitHub release with a matching tag such as `v1.1.0`. The tagged commit must contain the publishing workflow and package repository metadata.
 

@@ -63,11 +63,13 @@ jobs:
       - name: Publish package using trusted publishing
         run: npm publish --workspace=packages/engine --access public
 
-      - name: Publish the kit when its version is new
+      - name: Publish the kit and the server when their versions are new
         run: |
-          wanted="$(node -p "JSON.parse(require('node:fs').readFileSync('packages/kit/package.json')).version")"
-          if npm view "m2d-kit@$wanted" version >/dev/null 2>&1; then
-            echo "m2d-kit@$wanted is already published"
-          else
-            npm publish --workspace=packages/kit --access public
-          fi
+          for workspace in packages/kit packages/server; do
+            wanted="$(node -p "const p = JSON.parse(require('node:fs').readFileSync('$workspace/package.json')); p.name + '@' + p.version")"
+            if npm view "$wanted" version >/dev/null 2>&1; then
+              echo "$wanted is already published"
+            else
+              npm publish --workspace="$workspace" --access public
+            fi
+          done
