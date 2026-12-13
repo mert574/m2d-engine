@@ -23,6 +23,7 @@
 
 import { s } from './schema.ts';
 import { ANCHOR_ORIGINS } from './ui/uiElement.ts';
+import type { Entity } from './entity.ts';
 import type { AnchorName } from './ui/uiElement.ts';
 import { PROJECTION_TYPES } from './projection.ts';
 import { choiceValue } from './projectSchema.ts';
@@ -553,6 +554,21 @@ export function actorPropertyFields(ActorClass: unknown): Record<string, SchemaD
     if (own) chain.unshift(own);
   }
   return chain.length ? Object.assign({}, ...chain) : null;
+}
+
+/** What the engine writes on an entity once its constructor has run. */
+const ENGINE_FIELDS: ReadonlySet<string> = new Set(['sceneId', 'prefab', 'playerId', 'mesh', 'light', 'spawnInfo'] satisfies (keyof Entity)[]);
+
+/**
+ * Refuse an actor whose property is named after a field the engine writes:
+ * the entity would lose what the scene set, silently.
+ */
+export function checkActorProperties(type: string, ActorClass: unknown): void {
+  for (const name of Object.keys(actorPropertyFields(ActorClass) ?? {})) {
+    if (ENGINE_FIELDS.has(name)) {
+      throw new Error(`Actor '${type}' declares a property '${name}', which the engine sets on every entity. Give it another name.`);
+    }
+  }
 }
 
 /**

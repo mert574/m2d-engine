@@ -91,6 +91,20 @@ describe('static properties on an actor', () => {
     game.destroy();
   });
 
+  it('refuses an actor whose property the engine would overwrite, its base\'s included', () => {
+    const game = makeGame();
+    class Dropper extends Entity {
+      static override properties = { prefab: s.ref('prefab') };
+    }
+    class Spout extends Dropper {
+      static override properties = { ...Dropper.properties, every: s.number() };
+    }
+    expect(() => game.registerActor('Dropper', Dropper)).toThrow(/'Dropper' declares a property 'prefab'/);
+    expect(() => game.registerActor('Spout', Spout)).toThrow(/'Spout' declares a property 'prefab'/);
+    expect(game.actors.has('Dropper')).toBe(false);
+    game.destroy();
+  });
+
   it('leaves an actor that declares nothing unchecked', () => {
     const game = makeGame();
     expect(() => new SceneLoader(game).load(level({ whatever: { deep: [1, 2] } }, 'Drifter')))

@@ -39,6 +39,7 @@ The rules, all of which match constraints:
 - **Declared properties are checked on load**, when the actor is registered: a misspelled one fails naming its path (`layers[0].objects[3].properties.spead`) instead of silently doing nothing. A loader with no game skips the check, as it does for constraint params.
 - **A subclass adds to its bases.** The `static properties` of every class in the chain are merged, base first, so a subclass restates nothing. (`static replicated` works the same way.)
 - **Callbacks stay out.** They are code, not scene data.
+- **Some names are the engine's.** `sceneId`, `prefab`, `playerId`, `mesh`, `light` and `spawnInfo` are written on every entity after its constructor has run, so `registerActor` throws for an actor that declares a property of that name.
 - **Declaring nothing keeps the old contract**: `properties` is then a free-form bag the engine never looks inside. Adding a schema is per actor.
 - **An actor for one dimension says so.** `static dimensions = 2` (or `3`) refuses a level of the other dimension naming it, at `prefabs.<name>.actor`, and the editor's Components tab and `list_components` show it only where it fits. Null, the default, is both.
 - **A combination that cannot work is refused too.** `static refineProperties(properties, { dimensions, fail })` runs at load for each placed object, with the object's properties over its prefab's; `fail(key, message)` names the property (`layers[0].objects[3].properties.kind`). The kit's `ParticleField` refuses smoke in a 2D level this way.

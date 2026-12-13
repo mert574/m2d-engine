@@ -42,6 +42,7 @@ import type { NavAgent } from './nav/stamp.ts';
 import type { Projection } from './projection.ts';
 import type { QualityAxis, QualityDeclaration } from './quality.ts';
 import type { EntitySpec, Scene, UIComponentFactory } from './scene.ts';
+import { checkActorProperties } from './sceneSchema.ts';
 import type { PrefabConfig } from './sceneSchema.ts';
 import type { GameSnapshot, TrackedState } from './snapshot.ts';
 import type { ClipSpec } from './soundManager.ts';
@@ -1383,6 +1384,7 @@ export class M2D {
    *   library of reusable pieces passes 'kit'.
    */
   registerActor(type: string, ActorClass: ActorClass, { origin = 'game' }: Registration = {}): void {
+    checkActorProperties(type, ActorClass);
     this.actors.set(type, ActorClass, origin);
   }
 
