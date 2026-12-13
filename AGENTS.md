@@ -149,10 +149,10 @@ npx playwright install chromium   # once, for test:browser
   through `player.notify`.
 - Draw with `renderPosition` and `renderAngle`. Use `position` for logic.
 - Annotations about an entity go through `game.worldOverlay`.
-- The scene format is data: `sceneSchema.js` describes it with the
-  descriptors in `schema.ts`, and `sceneLoader.js` only resolves
+- The scene format is data: `sceneSchema.ts` describes it with the
+  descriptors in `schema.ts`, and `sceneLoader.ts` only resolves
   cross-references and raises errors. A new scene JSON field goes into
-  `sceneSchema.js` and into `docs/reference/scene-format.md` — never into
+  `sceneSchema.ts` and into `docs/reference/scene-format.md` — never into
   validation code written by hand, which tooling cannot read.
 - A scene format change that existing files would fail bumps
   `SCENE_VERSION` and rewrites the repo's scenes at it (a test asserts
@@ -168,7 +168,7 @@ npx playwright install chromium   # once, for test:browser
   restates nothing; an actor that declares none takes any bag, unchecked.
   A new actor that reads `options` declares them.
 - An asset shared between scenes belongs in an asset manifest, keyed by a
-  uid that a rename cannot break (`core/assets.js`). A scene's `uses`
+  uid that a rename cannot break (`core/assets.ts`). A scene's `uses`
   block binds uids to local names and the loader expands it into the
   inline shape, so nothing downstream knows which way an asset arrived.
 - Every scene object and UI element has a unique `id`. Code that builds a
@@ -186,7 +186,7 @@ npx playwright install chromium   # once, for test:browser
 - An editor project is one game's folder with an `m2d.project.json`
   (`name`, `definition`, optionally `hooks`, `scenes`, `basePath`,
   `initialScene`, `display`, `input.actions`, `choices`, `settings` and `music`;
-  `core/projectSchema.js` is its schema). Its
+  `core/projectSchema.ts` is its schema). Its
   definition module exports `register(game)` (actors, constraints,
   intents, asset manifest) and optionally `GAME`; it never draws, so a
   headless game can import it. The optional hooks module exports

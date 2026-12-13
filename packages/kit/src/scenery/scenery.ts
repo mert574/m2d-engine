@@ -30,11 +30,11 @@ export class Scenery extends Entity {
    * block its collider as a grey box, assigned after construction; scenery
    * keeps none, whatever is assigned.
    */
-  get mesh(): unknown {
+  override get mesh(): Entity['mesh'] {
     return null;
   }
 
-  set mesh(value: unknown) {}
+  override set mesh(value: Entity['mesh']) {}
 
   /**
    * Never bounded by its body: it paints the view itself (and a strip

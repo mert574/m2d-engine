@@ -3,7 +3,7 @@
  * which the editor's component library and `list_components` offer.
  *
  * These describe the scene *format*, which the engine validates at load
- * (`core/sceneSchema.js`) — the schema is the authority, and this is the
+ * (`core/sceneSchema.ts`) — the schema is the authority, and this is the
  * part of it the kit writes, kept loose where the format is open.
  */
 

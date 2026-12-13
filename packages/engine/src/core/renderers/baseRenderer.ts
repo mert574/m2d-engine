@@ -224,7 +224,7 @@ export interface ShadowCasterOptions {
 
 /**
  * The full-screen post pass; `null` disables it. The scene format's
- * `world.post` block is this (`sceneSchema.js`), and a colour may arrive as
+ * `world.post` block is this (`sceneSchema.ts`), and a colour may arrive as
  * a CSS string or as an already-parsed `[r, g, b]`.
  */
 export interface PostEffects {

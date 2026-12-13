@@ -1,38 +1,145 @@
 import { SpriteSheet } from './spriteSheet.ts';
-import { validate } from './schema.ts';
-import { constraintParamsSchema, actorPropertyFields, DEFAULT_OBJECT_SIZE } from './sceneSchema.js';
+import { validate, type SchemaDescriptor } from './schema.ts';
+import {
+  constraintParamsSchema, actorPropertyFields, DEFAULT_OBJECT_SIZE,
+  type BackgroundConfig, type ButtonProperties, type ConstraintConfig, type CycleConfig, type LevelDocument, type LightConfig,
+  type LightingConfig, type MeshConfig, type ObjectConfig, type PhysicsConfig, type PostConfig, type PostBindingConfig,
+  type TileLayerConfig, type UIDocument, type UIElementConfig
+} from './sceneSchema.ts';
 import { Projection } from './projection.ts';
 import { geometryFor } from './renderers/geometry/primitives.ts';
 import { placeLight, instanceEmissive, toLinear } from './presentation3d.ts';
 import { parseColor } from './renderers/geometry/color.ts';
 import { SceneRules } from './rules.ts';
-import { SceneHud, sceneButton } from './hud.js';
+import { SceneHud, sceneButton, type Placement } from './hud.ts';
 import { SceneCounters } from './counters.ts';
-import { CameraControls, CONTROL_KEYS } from './cameraControls.js';
+import { CameraControls, CONTROL_KEYS } from './cameraControls.ts';
 import { bindingRatio } from './binding.ts';
-import { SceneProps } from './sceneProps.js';
+import { SceneProps } from './sceneProps.ts';
 import { Path } from './path.ts';
-import { withParticleDefaults } from './particles.ts';
+import { withParticleDefaults, type ParticleField } from './particles.ts';
 import { cycleLook, advanceCycle } from './look.ts';
-import { lodFor } from './gltf.ts';
-import { loadHDR } from './hdr.ts';
+import { lodFor, type Model } from './gltf.ts';
+import { loadHDR, type HDRImage } from './hdr.ts';
 import { Animator3D } from './animator3d.ts';
-import { Quat } from './math.ts';
+import { Quat, type Quaternion, type Vector3 } from './math.ts';
 import * as mat4 from './renderers/geometry/mat4.ts';
 import { presentationGuard } from './headless.ts';
 import { Container } from './ui/container.ts';
-import { FocusManager } from './ui/focus.ts';
-import { UIText } from './ui/text.ts';
-import { UIImage } from './ui/Image.ts';
-import { UIRectangle } from './ui/Rectangle.ts';
-import { UIMenuItem } from './ui/menuItem.ts';
-import { UIBackdrop } from './ui/backdrop.ts';
+import { FocusManager, type FocusDirection } from './ui/focus.ts';
+import { UIText, type UITextOptions } from './ui/text.ts';
+import { UIImage, type UIImageOptions } from './ui/Image.ts';
+import { UIRectangle, type UIRectangleOptions } from './ui/Rectangle.ts';
+import { UIMenuItem, type UIMenuItemOptions } from './ui/menuItem.ts';
+import { UIBackdrop, type BackdropLayer } from './ui/backdrop.ts';
 import { SpawnPoint } from '../actors/spawnPoint.ts';
 import { drawToolVolumes2D, addToolVolumes3D } from './toolVolumes.ts';
 import { drawNavMesh2D, addNavMesh3D } from './nav/navOverlay.ts';
 import { entityInView, lightInView } from './viewCull.ts';
-import { SceneValidationError } from './sceneLoader.js';
+import { SceneValidationError } from './sceneLoader.ts';
 import { SceneEffects } from './ui/sceneEffects.ts';
+import type { ConstraintClass } from './builtins.ts';
+import type { Camera } from './camera.ts';
+import type { Camera3D } from './camera3d.ts';
+import type { Entity } from './entity.ts';
+import type { M2D } from './m2d.js';
+import type { RapierBody, RapierPhysicsWorld } from './physics/rapierBackend.ts';
+import type { RapierBody3D } from './physics/rapier3dBackend.ts';
+import type { Player } from './players.ts';
+import type { ConvertedLight, Mesh3D } from './presentation3d.ts';
+import type { BaseRenderer, PostEffects, TextureSource } from './renderers/baseRenderer.ts';
+import type { Frame3D, Material3D, ParticleField as FrameParticles, StaticBatch } from './renderers/frame3d.ts';
+import type { WebGPURenderer } from './renderers/webgpuRenderer.ts';
+import type { UIElement } from './ui/uiElement.ts';
+
+/** What a scene's code gives the engine to call; every hook is optional. */
+export interface SceneHooks {
+  /** The scene's simulation setup, headless too. */
+  onEnter?(): void;
+  /** Its presentation: camera, lights, post effects, HUD. */
+  onShow?(): void;
+  onHide?(): void;
+  onExit?(): void;
+  /** One simulation tick, before the physics step. */
+  onFixedUpdate?(dt: number): void;
+  /** One frame of presentation. */
+  onUpdate?(deltaTime: number): void;
+  /** World-space drawing over the entities, in 2D. */
+  onDraw?(deltaTime: number): void;
+  /** World-space drawing under everything, in 2D. */
+  onDrawBackground?(deltaTime: number): void;
+  /** Adds to a 3D frame, or changes it, before it is drawn. */
+  onRender?(frame: Frame3D, deltaTime: number): void;
+  /** A button's `action` the engine does not answer itself. */
+  onAction?(action: string): void;
+  /** A model has arrived: how many of how many, and which. */
+  onLoadProgress?(progress: { loaded: number; total: number; name: string | null }): void;
+}
+
+/**
+ * A scene as it runs: its document, and the hooks its code gave. Read as
+ * one shape whichever `type` it is; a level has no `elements` and a UI
+ * scene no `layers`.
+ */
+export type SceneConfig = SceneHooks
+  & Partial<Omit<LevelDocument, 'type'>>
+  & Partial<Pick<UIDocument, 'elements' | 'transition' | 'stagger' | 'music'>>
+  & { type: string };
+
+/** Makes a UI widget the game registered, for a `component` element of a UI scene or a HUD. */
+export type UIComponentFactory = (scene: Scene, element: Placement & { properties: Record<string, unknown> }) => UIElement;
+
+/** Where `spawnPrefab` puts a new object, and what it makes of it. */
+export type PrefabPlacement = Partial<Omit<ObjectConfig, 'prefab' | 'x' | 'y'>> & Pick<ObjectConfig, 'x' | 'y'>;
+
+/** A level's lighting cycle, as it turns. */
+interface CycleTurn {
+  phase: number;
+  target: number;
+  period: number;
+  ease: number;
+  count: number;
+}
+
+/** The level's lighting and post as they stand. */
+interface Look {
+  lighting?: LightingConfig;
+  post?: PostConfig;
+}
+
+/** An entity to make, as `game.createEntity` takes it. */
+export interface EntitySpec {
+  /** A registered actor name. */
+  type: string;
+  /** Centre, world units. */
+  x: number;
+  y: number;
+  z?: number;
+  /** Drawn size, and the collider's unless a `physics.footprint` makes the body the feet. */
+  width: number;
+  height: number;
+  depth?: number;
+  /** The sheet itself, not its name; `spawn` takes the name. */
+  spritesheet?: SpriteSheet | null;
+  mesh?: MeshConfig;
+  light?: LightConfig;
+  physics?: PhysicsConfig & { angle?: number; rotation?: Quaternion };
+  /** Passed to the actor; plain data. */
+  options?: Record<string, unknown>;
+}
+
+/** The same from a prefab: the sheet by its name in the scene, and the animation to start in. */
+type PrefabInstance = Omit<EntitySpec, 'spritesheet'> & { sprite?: string; animation?: string };
+
+/** Refuses a constraint entry, naming where it is. */
+type Problem = (message: string) => never;
+
+type TextureConfig = NonNullable<MeshConfig['texture']>;
+/** What of a mesh block its material is made from. */
+type Surface = Omit<MeshConfig, 'color' | 'offset' | 'castShadow'>;
+/** What a menu item's document may leave to the theme: values or tokens. */
+type MenuItemLook = Pick<UIMenuItemOptions, 'text' | 'width' | 'height' | 'fontSize' | 'fontFamily' | 'fontWeight' | 'letterSpacing' | 'color' | 'selectedColor'> & { accentColor?: string };
+type MenuItemProperties = NonNullable<Extract<UIElementConfig, { type: 'menuItem' }>['properties']>;
 
 const ZERO = { x: 0, y: 0, z: 0 };
 
@@ -41,45 +148,73 @@ const STREAM_EVERY = 10;
 const UP = { x: 0, y: 1, z: 0 };
 const UNIT = { x: 1, y: 1, z: 1 };
 const IDENTITY_Q = { x: 0, y: 0, z: 0, w: 1 };
-const WHITE = [1, 1, 1];
+const WHITE = [1, 1, 1] as const;
 
 /** A shape material's identity: its maps and its tile size, and the surface properties a shape sets beyond colour, metal and roughness. */
-const meshTextureKey = (texture) => `${texture.url}|${texture.size ?? 1}|${texture.normal ?? ''}|${texture.arm ?? ''}`;
-const meshSurfaceKey = (mesh) => `${mesh.opacity ?? 1}|${mesh.emissiveColor ?? ''}|${mesh.emissive ?? ''}|${mesh.clearcoat ?? 0}|${mesh.clearcoatRoughness ?? 0}|${mesh.specular ?? 1}`;
+const meshTextureKey = (texture: TextureConfig): string => `${texture.url}|${texture.size ?? 1}|${texture.normal ?? ''}|${texture.arm ?? ''}`;
+const meshSurfaceKey = (mesh: Surface): string => `${mesh.opacity ?? 1}|${mesh.emissiveColor ?? ''}|${mesh.emissive ?? ''}|${mesh.clearcoat ?? 0}|${mesh.clearcoatRoughness ?? 0}|${mesh.specular ?? 1}`;
 /** Whether a mesh block asks for anything a bare instance record cannot carry. */
-const hasSurface = (mesh) => mesh && ((mesh.opacity !== undefined && mesh.opacity < 1) || mesh.emissiveColor || mesh.clearcoat || mesh.specular !== undefined);
+const hasSurface = (mesh: Surface): boolean => Boolean((mesh.opacity !== undefined && mesh.opacity < 1) || mesh.emissiveColor || mesh.clearcoat || mesh.specular !== undefined);
 
 export class Scene {
-  constructor(game, config) {
+  game: M2D;
+  config: SceneConfig;
+  /** Every image the scene draws by name: its sprite sheets' and `assets.images`. */
+  sprites: Map<string, TextureSource>;
+  spriteSheets: Map<string, SpriteSheet>;
+  /** Models from `assets.models`, by key, once loaded. */
+  models: Map<string, Model>;
+  /** HDR panoramas from `assets.environments`, by key; hand one to `frame.environment`. */
+  environments: Map<string, { image: HDRImage; intensity: number }>;
+  /** One stable material per `mesh.texture` block, by url|size, so the renderer groups instances that share one. */
+  meshMaterials: Map<string, Material3D>;
+  /** The level's props, their batches, colliders, lights and streaming; see sceneProps.ts. */
+  props: SceneProps;
+  /** Whole images from `assets.images`, by key; also in `sprites`, which HUD icons and images read. */
+  images: Map<string, HTMLImageElement>;
+  /** The level's `paths`, by name. */
+  paths: Map<string, Path>;
+  /**
+   * Entities placed by the scene file, by their object `id`. Lets one
+   * placed object refer to another — the gate a lever opens, the point a
+   * patrol walks to — without searching by name or position, and is what
+   * an editor's selection resolves against. Entities spawned during play
+   * are not in it: they come from `game.spawn` and have no scene object.
+   */
+  entitiesById: Map<string, Entity>;
+  /** How many of each prefab `spawnPrefab` has named, for the next id. */
+  spawned: Map<string, number>;
+  /** The scene's UI. A headless game has none; a scene hook that reaches for it fails by name. */
+  ui: Container;
+  /** The built element per document id of a UI scene: how an editor's pick and gizmo find what a JSON element became. */
+  uiById?: Map<string, UIElement>;
+  /** `world.counters`: what rules count and the HUD shows. */
+  counters: SceneCounters | null = null;
+  rules: SceneRules | null = null;
+  hud: SceneHud | null = null;
+  cameraControls: CameraControls | null = null;
+  /** A UI scene's motion, from its document. */
+  effects: SceneEffects | null = null;
+  /** Keyboard and gamepad navigation over a UI scene. */
+  focus: FocusManager | null = null;
+  cycle: CycleTurn | null = null;
+  /** Draw order among entities: `depth` or `insertion`. */
+  sortMode?: string;
+
+  constructor(game: M2D, config: SceneConfig) {
     this.game = game;
     this.config = config;
     this.sprites = new Map();
     this.spriteSheets = new Map();
-    /** Models from `assets.models`, by key, once loaded. @type {Map<string, import('./gltf.ts').Model>} */
     this.models = new Map();
-    /** HDR panoramas from `assets.environments`, by key; hand one to `frame.environment`. @type {Map<string, {image: object, intensity: number}>} */
     this.environments = new Map();
-    /** One stable material per `mesh.texture` block, by url|size, so the renderer groups instances that share one. @type {Map<string, object>} */
     this.meshMaterials = new Map();
-    /** The level's props, their batches, colliders, lights and streaming; see sceneProps.js. */
     this.props = new SceneProps(this);
-    /** Whole images from `assets.images`, by key; also in `sprites`, which HUD icons and images read. @type {Map<string, HTMLImageElement>} */
     this.images = new Map();
-    /** The level's `paths`, by name. @type {Map<string, Path>} */
     this.paths = pathsOf(config);
-    /**
-     * Entities placed by the scene file, by their object `id`. Lets one
-     * placed object refer to another — the gate a lever opens, the point a
-     * patrol walks to — without searching by name or position, and is what
-     * an editor's selection resolves against. Entities spawned during play
-     * are not in it: they come from `game.spawn` and have no scene object.
-     * @type {Map<string, import('./entity.ts').Entity>}
-     */
     this.entitiesById = new Map();
-    /** How many of each prefab `spawnPrefab` has named, for the next id. @type {Map<string, number>} */
     this.spawned = new Map();
-    // A headless game has no UI; a scene hook that reaches for it fails by name.
-    this.ui = game.headless ? presentationGuard('scene.ui') : new Container(game);
+    this.ui = game.headless ? presentationGuard('scene.ui') as Container : new Container(game);
   }
 
   /**
@@ -90,7 +225,7 @@ export class Scene {
    * headless game loads no assets, builds no tile layers and runs no
    * presentation hook; a UI scene cannot load headless at all.
    */
-  async load() {
+  async load(): Promise<void> {
     this.#release();
     const headless = this.game.headless;
     if (headless && this.config.type !== 'level') {
@@ -115,7 +250,7 @@ export class Scene {
       if (!headless && !this.game.editMode) {
         this.#attachMenuFocus();
         this.#restUI();
-        this.effects = new SceneEffects(this.game, this.config, this.uiById, this.ui);
+        this.effects = new SceneEffects(this.game, this.config, this.uiById!, this.ui);
         this.effects.enter();
         if (this.config.music?.track) {
           this.game.soundManager?.playMusic(this.config.music.track);
@@ -136,7 +271,7 @@ export class Scene {
     if (!headless && !this.game.editMode) this.config.onShow?.();
   }
 
-  async loadAssets() {
+  async loadAssets(): Promise<void> {
     // Before anything is fetched: what may stream, and where it stands.
     this.indexProps();
     await Promise.all([this.#loadSpriteSheets(), this.#loadImages(), this.props.loadModels(), this.#loadEnvironments(), this.#loadMeshTextures()]);
@@ -156,53 +291,53 @@ export class Scene {
    * it checks nothing. The browser and the editor are where a bad cell is
    * caught, and both load every scene a game ships.
    */
-  validateTileCells() {
+  validateTileCells(): void {
     if (this.game.headless) return;
-    const name = this.config.name;
-    const fail = (path, detail) => { throw new SceneValidationError(name, path, detail); };
+    const name = this.config.name!;
+    const fail = (path: string, detail: string): never => { throw new SceneValidationError(name, path, detail); };
     for (const [index, layer] of (this.config.tileLayers ?? []).entries()) {
       const sheet = this.spriteSheets.get(layer.spritesheet);
-      const image = sheet?.image;
-      if (!image?.width || !image?.height) continue;
+      const image = sheet?.image as { width: number; height: number } | undefined;
+      if (!sheet || !image?.width || !image?.height) continue;
       const columns = Math.floor(image.width / sheet.tileW);
       const rows = Math.floor(image.height / sheet.tileH);
       const where = `tileLayers[${index}]`;
       const grid = `'${layer.spritesheet}' is ${columns} by ${rows} frames of ${sheet.tileW} by ${sheet.tileH}`;
-      const check = (tileX, tileY, path) => {
+      const check = (tileX: number, tileY: number, path: string): void => {
         if (tileX >= 0 && tileX < columns && tileY >= 0 && tileY < rows) return;
         fail(path, `frame [${tileX}, ${tileY}] is off the sheet: ${grid}`);
       };
       check(layer.tileX ?? 0, layer.tileY ?? 0, `${where}.tileX`);
       for (const [cell, [, , tileX, tileY]] of (layer.cells ?? []).entries()) {
         if (tileX === undefined) continue; // A two-entry cell draws the layer's own frame, checked above.
-        check(tileX, tileY, `${where}.cells[${cell}]`);
+        check(tileX, tileY!, `${where}.cells[${cell}]`);
       }
     }
   }
 
   // --- Props and model streaming: the scene's public face of `SceneProps` ---
 
-  /** The level's prop batches, for the frame. @type {import('./renderers/frame3d.ts').StaticBatch[]} */
-  get batches() { return this.props.batches; }
+  /** The level's prop batches, for the frame. */
+  get batches(): StaticBatch[] { return this.props.batches; }
   /** The props' static bodies, removed with the scene. */
-  get propBodies() { return this.props.bodies; }
+  get propBodies(): RapierBody3D[] { return this.props.bodies; }
   /** Lights the level's props carry, fixed at load. */
-  get propLights() { return this.props.lights; }
-  get streaming() { return this.props.streaming; }
-  get streamIn() { return this.props.streamIn; }
-  set streamIn(metres) { this.props.streamIn = metres; }
-  get streamOut() { return this.props.streamOut; }
-  set streamOut(metres) { this.props.streamOut = metres; }
-  get streamBudget() { return this.props.streamBudget; }
-  set streamBudget(count) { this.props.streamBudget = count; }
-  indexProps() { this.props.index(); }
-  setupProps() { this.props.setup(); }
-  streamModels(eye) { this.props.streamModels(eye); }
+  get propLights(): SceneProps['lights'] { return this.props.lights; }
+  get streaming(): SceneProps['streaming'] { return this.props.streaming; }
+  get streamIn(): number { return this.props.streamIn; }
+  set streamIn(metres: number) { this.props.streamIn = metres; }
+  get streamOut(): number { return this.props.streamOut; }
+  set streamOut(metres: number) { this.props.streamOut = metres; }
+  get streamBudget(): number { return this.props.streamBudget; }
+  set streamBudget(count: number) { this.props.streamBudget = count; }
+  indexProps(): void { this.props.index(); }
+  setupProps(): void { this.props.setup(); }
+  streamModels(eye: Vector3): void { this.props.streamModels(eye); }
   /** The editor's in-place rebuild of every prop from the config; see `SceneProps.rebuild`. */
-  rebuildProps() { this.props.rebuild(); }
+  rebuildProps(): void { this.props.rebuild(); }
 
   /** The scene's own sound effects and music tracks, into the sound manager by key. */
-  #loadSounds() {
+  #loadSounds(): void {
     const base = this.game.options.basePath ?? '';
     const manager = this.game.soundManager;
     if (!manager) return;
@@ -220,7 +355,7 @@ export class Scene {
    * where nothing moves — but the cycle's resting phase still applies, so
    * the editor shows the level at the state the document names.
    */
-  #applyLevelLogic() {
+  #applyLevelLogic(): void {
     const world = this.config.world ?? {};
     if (world.cycle) this.cycle = cycleState(world.cycle);
     if (world.player) {
@@ -232,13 +367,13 @@ export class Scene {
       // play from a point says `startAtSpawnPoint: false`.
       if (player && !this.game.editMode && !this.#serverRuns && this.game.options.startAtSpawnPoint !== false) this.placeAtSpawnPoint(player);
     }
-    /** `world.counters`: what rules count and the HUD shows. */
-    this.counters = new SceneCounters(this, world.counters ?? {});
+    const counters = new SceneCounters(this, world.counters ?? {});
+    this.counters = counters;
     // Plain counters are simulation state: a snapshot carries them and a restore puts them back.
-    if (this.counters.values.size) {
+    if (counters.values.size) {
       this.game.trackState('counters', {
-        save: () => [...this.counters.values],
-        load: (values) => { this.counters.values = new Map(values); }
+        save: () => [...counters.values],
+        load: (values: Array<[string, number]>) => { counters.values = new Map(values); }
       });
     }
     // On a client the server runs the rules; only the notify rules, which
@@ -247,7 +382,7 @@ export class Scene {
   }
 
   /** The level's lighting as it stands (the cycle's blend, when it has one). */
-  get currentLighting() {
+  get currentLighting(): LightingConfig | undefined {
     return this.#currentLook().lighting;
   }
 
@@ -262,15 +397,15 @@ export class Scene {
    * renderer. Applied in edit mode too, so the editor shows the level as
    * it is lit. 3D lighting goes on the frame instead, every draw.
    */
-  #applyLook() {
+  #applyLook(): void {
     if (this.game.physics.dimensions === 3) return;
     this.#apply2DLook(this.#currentLook());
   }
 
   /** The level's lighting and post as they stand: the resting look, or the cycle's blend at its phase. */
-  #currentLook() {
+  #currentLook(): Look {
     const world = this.config.world ?? {};
-    const look = !world.cycle || !this.cycle ? { lighting: world.lighting, post: world.post } : cycleLook(world.cycle, this.cycle.phase, world);
+    const look: Look = !world.cycle || !this.cycle ? { lighting: world.lighting, post: world.post } : cycleLook(world.cycle, this.cycle.phase, world) as Look;
     return world.postBind?.length && !this.game.editMode ? { ...look, post: this.#boundPost(look.post, world.postBind) } : look;
   }
 
@@ -280,8 +415,8 @@ export class Scene {
    * that reads nothing (the object gone) leaves the field as the post
    * block says.
    */
-  #boundPost(post = {}, bindings) {
-    const out = { ...post };
+  #boundPost(post: PostConfig = {}, bindings: PostBindingConfig[]): PostConfig {
+    const out: Record<string, unknown> = { ...post };
     for (const binding of bindings) {
       const k = bindingRatio(this, binding.bind);
       if (k === null) continue;
@@ -293,18 +428,18 @@ export class Scene {
     return out;
   }
 
-  #lastLook = null;
-  #apply2DLook({ lighting, post }) {
-    const renderer = this.game.renderer;
+  #lastLook: string | null = null;
+  #apply2DLook({ lighting, post }: Look): void {
+    const renderer = this.game.renderer as BaseRenderer;
     const key = JSON.stringify([lighting?.ambient ?? null, post ?? null]);
     if (key === this.#lastLook) return;
     this.#lastLook = key;
     if (lighting?.ambient) { renderer.setAmbientLight(lighting.ambient); this.#lookApplied = true; }
-    if (post && Object.keys(post).length) { renderer.setPostEffects({ ...post }); this.#lookApplied = true; }
+    if (post && Object.keys(post).length) { renderer.setPostEffects({ ...post } as PostEffects); this.#lookApplied = true; }
   }
 
   /** One frame of the lighting cycle: move the phase, and in 2D re-apply the look it lands on. */
-  #updateCycle(deltaTime) {
+  #updateCycle(deltaTime: number): void {
     if (!this.cycle || this.game.editMode) return;
     const before = this.cycle.phase;
     this.cycle.phase = advanceCycle(this.cycle, deltaTime);
@@ -316,7 +451,7 @@ export class Scene {
    * `world.music`, once the objects stand. Not in edit mode: the editor's
    * camera is its own, and an edited scene is silent.
    */
-  #applyPresentation() {
+  #applyPresentation(): void {
     const world = this.config.world ?? {};
     const player = world.player ? this.entitiesById.get(world.player) : null;
     if (player && !this.game.player) this.game.player = player;
@@ -324,15 +459,16 @@ export class Scene {
     if (this.game.editMode) return;
     this.hud?.listen();
     this.rules?.listen();
-    const camera = this.game.camera;
+    const camera = this.game.camera as Camera;
     const config = world.camera;
     if (config) {
       const { follow, bounds, ...rest } = config;
+      const settings = camera as unknown as Record<string, unknown>;
       for (const [key, value] of Object.entries(rest)) {
-        if (value === undefined || CONTROL_KEYS.includes(key)) continue;
+        if (value === undefined || (CONTROL_KEYS as readonly string[]).includes(key)) continue;
         // Nested blocks (followAxes, targetOffset) merge over the camera's own, so a scene may set one axis.
-        if (value && typeof value === 'object' && camera[key] && typeof camera[key] === 'object') Object.assign(camera[key], value);
-        else camera[key] = value;
+        if (value && typeof value === 'object' && settings[key] && typeof settings[key] === 'object') Object.assign(settings[key], value);
+        else settings[key] = value;
       }
       if (bounds === 'world') {
         const width = world.width ?? this.game.options.worldWidth;
@@ -364,7 +500,7 @@ export class Scene {
   }
 
   /** One particle field as the 3D frame takes it, at `at` or where the field says. */
-  #frameField(given, at) {
+  #frameField(given: ParticleField, at?: Vector3): FrameParticles {
     const f = withParticleDefaults(given);
     const [r, g, b] = parseColor(f.color);
     const centre = at ?? f.at;
@@ -382,12 +518,12 @@ export class Scene {
   }
 
   /** The 3D frame's lighting, post and particles, before the scene's own `onRender`. */
-  #applyFrameLook(frame) {
+  #applyFrameLook(frame: Frame3D): void {
     // What entities declared this frame (#addEntityParticles); the renderer keeps the first MAX_PARTICLE_FIELDS.
     if (this.#frameParticles) frame.particles = this.#frameParticles;
     const { lighting, post } = this.#currentLook();
     if (lighting) {
-      const linear = (css) => { const [r, g, b] = parseColor(css); return [toLinear(r), toLinear(g), toLinear(b)]; };
+      const linear = (css: string): number[] => { const [r, g, b] = parseColor(css); return [toLinear(r), toLinear(g), toLinear(b)]; };
       if (lighting.sun) {
         frame.sun = {
           direction: lighting.sun.direction ? [lighting.sun.direction.x ?? 0, lighting.sun.direction.y ?? -1, lighting.sun.direction.z ?? 0] : frame.sun.direction,
@@ -415,17 +551,19 @@ export class Scene {
     }
     if (post) {
       const { bloom, ...rest } = post;
+      const grading = frame.post as Record<string, unknown>;
       if (bloom && typeof bloom === 'object') frame.bloom = { ...frame.bloom, ...bloom };
       for (const [key, value] of Object.entries(rest)) {
         if (value === undefined) continue;
         if (key === 'dof' && value && typeof value === 'object') {
           // The focus follows the camera's target: the eye-to-target distance.
-          const camera = this.game.camera;
+          const camera = this.game.camera as Camera3D;
           const eye = camera.position;
-          const at = this.game.player?.body?.renderPosition ?? camera.lookAt;
-          frame.post.dof = { focus: Math.hypot(at.x - eye.x, at.y - eye.y, at.z - eye.z), ...value };
+          const at: Vector3 = this.game.player?.body?.renderPosition ?? camera.lookAt;
+          grading.dof = { focus: Math.hypot(at.x - eye.x, at.y - eye.y, at.z - eye.z), ...value };
         } else {
-          frame.post[key] = value && typeof value === 'object' && frame.post[key] && typeof frame.post[key] === 'object' ? { ...frame.post[key], ...value } : value;
+          const current = grading[key];
+          grading[key] = value && typeof value === 'object' && current && typeof current === 'object' ? { ...current, ...value } : value;
         }
       }
     }
@@ -437,10 +575,10 @@ export class Scene {
    * scene's life — the renderer caches bind groups by its identity and
    * `Frame3D` groups instances by it.
    */
-  async #loadMeshTextures() {
+  async #loadMeshTextures(): Promise<void> {
     if (this.game.headless || typeof createImageBitmap !== 'function') return;
-    const wanted = new Map();
-    const want = (texture) => {
+    const wanted = new Map<string, TextureConfig>();
+    const want = (texture: TextureConfig | undefined): void => {
       if (!texture) return;
       const key = meshTextureKey(texture);
       if (!wanted.has(key)) wanted.set(key, texture);
@@ -452,16 +590,17 @@ export class Scene {
     }
     // One decode per image, however many materials share it: two tile
     // sizes of the same brick read one file.
-    const images = new Map();
-    const image = (url) => {
-      if (!images.has(url)) {
-        images.set(url, (async () => {
+    const images = new Map<string, Promise<ImageBitmap>>();
+    const image = (url: string): Promise<ImageBitmap> => {
+      let loading = images.get(url);
+      if (!loading) {
+        images.set(url, loading = (async () => {
           const response = await fetch(this.game.options.basePath + url);
           if (!response.ok) throw new Error(`M2D: could not fetch texture ${url} (${response.status})`);
           return createImageBitmap(await response.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
         })());
       }
-      return images.get(url);
+      return loading;
     };
     await Promise.all([...wanted.entries()].map(async ([key, texture]) => {
       const [base, normal, arm] = await Promise.all([image(texture.url), texture.normal && image(texture.normal), texture.arm && image(texture.arm)]);
@@ -497,14 +636,14 @@ export class Scene {
    * in the body's own frame instead, or the box would slide under a
    * texture standing still.
    */
-  meshMaterial(mesh, { moving = false } = {}) {
+  meshMaterial(mesh: Surface | null | undefined, { moving = false }: { moving?: boolean } = {}): Material3D | null {
     const texture = mesh?.texture;
-    if (!texture && !hasSurface(mesh)) return null;
+    if (!mesh || (!texture && !hasSurface(mesh))) return null;
     const ownFrame = Boolean(texture) && moving;
     const key = `${texture ? meshTextureKey(texture) : ''}#${meshSurfaceKey(mesh)}${ownFrame ? '#own' : ''}`;
     let material = this.meshMaterials.get(key);
     if (material) return material;
-    const maps = texture ? this.meshMaterials.get(meshTextureKey(texture)) : null;
+    const maps = texture && this.meshMaterials.get(meshTextureKey(texture));
     if (texture && !maps) return null;
     const opacity = mesh.opacity ?? 1;
     const glow = mesh.emissiveColor ? parseColor(mesh.emissiveColor).map((c) => toLinear(c) * (mesh.emissive ?? 1)) : [0, 0, 0];
@@ -527,7 +666,7 @@ export class Scene {
     return material;
   }
 
-  async #loadEnvironments() {
+  async #loadEnvironments(): Promise<void> {
     const environments = this.config.assets?.environments;
     if (!environments) return;
     await Promise.all(Object.entries(environments).map(async ([key, environment]) => {
@@ -540,11 +679,11 @@ export class Scene {
 
 
   /** `assets.images`, each decoded once, into `images` and `sprites` by key. */
-  async #loadImages() {
+  async #loadImages(): Promise<void> {
     const images = this.config.assets?.images;
     if (!images) return;
     await Promise.all(Object.entries(images).map(async ([key, { url }]) => {
-      let image;
+      let image: HTMLImageElement;
       try {
         image = await this.game.imageCache.load(this.game.options.basePath + url);
       } catch (error) {
@@ -556,14 +695,14 @@ export class Scene {
     }));
   }
 
-  async #loadSpriteSheets() {
+  async #loadSpriteSheets(): Promise<void> {
     if (!this.config.assets?.spritesheets) return;
 
     // The image comes from the game's cache — a level entered twice decodes
     // its art once — while the sheet over it, with this scene's animations,
     // is built fresh each time.
     const loadPromises = Object.entries(this.config.assets.spritesheets).map(async ([key, spritesheet]) => {
-      let img;
+      let img: HTMLImageElement;
       try {
         img = await this.game.imageCache.load(this.game.options.basePath + spritesheet.url);
       } catch (error) {
@@ -591,7 +730,7 @@ export class Scene {
     }
   }
 
-  setupScene() {
+  setupScene(): void {
     // The engine builds its physics world once, at the dimension the game
     // was constructed with, so a level cannot quietly ask for the other
     // one. Saying so here beats a level half-building into the wrong
@@ -660,27 +799,24 @@ export class Scene {
    * Tile one spritesheet frame across the world as the background layer, at
    * zIndex -1 so it sits under the entities.
    *
-   * @param {Object} background - `{ spritesheet, tileX, tileY }`; the loader
-   *   has already checked the spritesheet exists.
+   * @param background - The loader has already checked the spritesheet exists.
    */
-  setupBackground({ spritesheet, tileX = 0, tileY = 0 }) {
+  setupBackground({ spritesheet, tileX = 0, tileY = 0 }: BackgroundConfig): void {
     this.setupTileLayer({ name: 'background', spritesheet, tileX, tileY, zIndex: -1 });
   }
 
   /**
    * One tiled layer from the scene's `tileLayers`: a frame repeated across
    * the world at its own depth and parallax. See LayerManager.
-   *
-   * @param {Object} layer - `{ name, spritesheet, tileX, tileY, zIndex,
-   *   parallax, repeat, tileSize, scale, cells }`, validated by the loader.
    */
-  setupTileLayer({ name, spritesheet, tileX = 0, tileY = 0, zIndex = -1, parallax = 1, repeat, tileSize, scale = 1, cells, stretch = false }) {
-    const spriteSheet = this.spriteSheets.get(spritesheet);
+  setupTileLayer({ name, spritesheet, tileX = 0, tileY = 0, zIndex = -1, parallax = 1, repeat, tileSize, scale = 1, cells, stretch = false }: TileLayerConfig): void {
+    const spriteSheet = this.spriteSheets.get(spritesheet)!;
+    const { frameWidth } = this.config.assets!.spritesheets![spritesheet]!;
     // The ground size of one tile. Flat views tile at the frame's size;
     // an isometric diamond covers a ground square half its drawn width.
     tileSize ??= this.game.projection && !stretch
-      ? (this.config.assets.spritesheets[spritesheet].frameWidth * scale) / 2
-      : this.config.assets.spritesheets[spritesheet].frameWidth;
+      ? (frameWidth * scale) / 2
+      : frameWidth;
 
     // Each layer gets a frame of its own on the shared sheet, so two layers
     // drawn from one sheet can show different tiles.
@@ -698,18 +834,18 @@ export class Scene {
       // dungeon's floor stops at its walls rather than filling the rock.
       // A four-entry cell picks its own frame on the sheet (a painted
       // layer, E8); a two-entry one draws the layer's `tileX, tileY`.
-      const frames = new Map();
-      const frameAnim = (tx, ty) => {
+      const frames = new Set<string>();
+      const frameAnim = (tx?: number, ty?: number): string => {
         if (tx === undefined) return anim;
         const key = `${anim}:${tx},${ty}`;
         if (!frames.has(key)) {
-          spriteSheet.define(key, tx, ty);
-          frames.set(key, key);
+          spriteSheet.define(key, tx, ty!);
+          frames.add(key);
         }
         return key;
       };
-      const keep = new Map(cells.map(([i, j, tx, ty]) => [i * tileCountY + j, frameAnim(tx, ty)]));
-      built.tiles = built.tiles.map((tile, index) => (keep.has(index) ? { ...tile, anim: keep.get(index) } : null));
+      const keep = new Map(cells.map(([i, j, tx, ty]): [number, string] => [i * tileCountY + j, frameAnim(tx, ty)]));
+      built.tiles = built.tiles.map((tile, index) => (keep.has(index) ? { ...tile!, anim: keep.get(index)! } : null));
     }
     this.game.layers.addLayer(name, built, { zIndex, parallax, repeat, scale, stretch });
   }
@@ -721,7 +857,7 @@ export class Scene {
    * scene's layers may include what game code added, which only it could
    * put back.
    */
-  rebuildTileLayers() {
+  rebuildTileLayers(): void {
     if (!this.game.editMode) throw new Error('Scene.rebuildTileLayers is an edit-mode operation');
     if (this.game.headless) return;
     this.game.layers.clear();
@@ -734,9 +870,8 @@ export class Scene {
    * A path by the name an entity's scene object used for it. A composed
    * object (`room-1/cart`) names the paths of the scene it came from,
    * which composition put under the same prefix.
-   * @returns {Path|null}
    */
-  pathFor(entity, name) {
+  pathFor(entity: Entity | null | undefined, name: string): Path | null {
     const id = entity?.sceneId ?? '';
     const prefix = id.includes('/') ? id.slice(0, id.lastIndexOf('/') + 1) : '';
     return this.paths.get(prefix + name) ?? null;
@@ -747,14 +882,15 @@ export class Scene {
    * `cycle` — from the config, in place: a slider dragged over the light
    * must not rebuild the level. Edit mode only.
    */
-  rebuildLook() {
+  rebuildLook(): void {
     if (!this.game.editMode) throw new Error('Scene.rebuildLook is an edit-mode operation');
     this.#lastLook = null;
     const cycle = this.config.world?.cycle;
     this.cycle = cycle ? cycleState(cycle) : null;
     if (this.#lookApplied) {
-      this.game.renderer.setAmbientLight(null);
-      this.game.renderer.setPostEffects(null);
+      const renderer = this.game.renderer as BaseRenderer;
+      renderer.setAmbientLight(null);
+      renderer.setPostEffects(null);
       this.#lookApplied = false;
     }
     if (!this.game.headless) this.#applyLook();
@@ -762,7 +898,7 @@ export class Scene {
   }
 
   /** Show the cycle at `phase` without writing it: the editor's scrubber. Edit mode only. */
-  previewCycle(phase) {
+  previewCycle(phase: number): void {
     if (!this.game.editMode) throw new Error('Scene.previewCycle is an edit-mode operation');
     if (!this.cycle) return;
     this.cycle.phase = phase;
@@ -771,12 +907,12 @@ export class Scene {
   }
 
   /** The editor's path for an edited `paths` block: the map again, from the config. Edit mode only. */
-  rebuildPaths() {
+  rebuildPaths(): void {
     if (!this.game.editMode) throw new Error('Scene.rebuildPaths is an edit-mode operation');
     this.paths = pathsOf(this.config);
   }
 
-  async setupLevelScene() {
+  async setupLevelScene(): Promise<void> {
     if (!this.config.layers) {
       return
     }
@@ -798,8 +934,8 @@ export class Scene {
    * (null when its prefab is unknown). The object is a *loaded* one:
    * defaults applied and `uses` expanded, as `SceneLoader` returns it.
    */
-  materializeObject(object) {
-    const base = this.config.prefabs[object.prefab];
+  materializeObject(object: ObjectConfig): Entity | null {
+    const base = this.config.prefabs?.[object.prefab];
     if (!base) {
       console.error(`Prefab not found: ${object.prefab}`);
       return null;
@@ -812,7 +948,7 @@ export class Scene {
         ...base,
         ...object.overrides,
         physics: { ...base.physics, ...object.overrides.physics },
-        mesh: { ...base.mesh, ...object.overrides.mesh },
+        mesh: { ...base.mesh, ...object.overrides.mesh } as MeshConfig,
         ...((base.light || object.overrides.light) && { light: { ...base.light, ...object.overrides.light } })
       }
       : base;
@@ -859,7 +995,8 @@ export class Scene {
     this.entitiesById.set(object.id, entity);
     if (object.zIndex !== undefined) entity.zIndex = object.zIndex;
     this.game.entities.add(entity);
-    this.game.physics.add(entity.body);
+    // Either world takes the body it made.
+    (this.game.physics as RapierPhysicsWorld).add(entity.body as RapierBody);
     return entity;
   }
 
@@ -879,13 +1016,12 @@ export class Scene {
    * the HUD can find it and a tally counts it, and nothing is written
    * back to the scene file: it is a spawn, not an edit.
    *
-   * @param {string} prefab - A key of the scene's `prefabs`
-   * @param {object} where - `{ x, y, z, width, height, depth, angle, properties, id }`.
-   *   A height left out matches the width; both left out are a placed
-   *   object's default size, as in a scene file
-   * @returns {import('./entity.ts').Entity|null} The entity, or null for an unknown prefab
+   * @param prefab - A key of the scene's `prefabs`
+   * @param where - A height left out matches the width; both left out are a
+   *   placed object's default size, as in a scene file
+   * @returns The entity, or null for an unknown prefab
    */
-  spawnPrefab(prefab, where = {}) {
+  spawnPrefab(prefab: string, where: PrefabPlacement): Entity | null {
     if (!this.config.prefabs?.[prefab]) {
       console.error(`Prefab not found: ${prefab}`);
       return null;
@@ -903,15 +1039,14 @@ export class Scene {
    * The spawn point a player should come in at: the first, in scene order,
    * with no avatar inside its reach; when every one is taken, the one with
    * the fewest. Null when the level places none.
-   * @param {import('./entity.ts').Entity|null} [ignore] - An avatar that does not count: the one being placed
-   * @returns {SpawnPoint|null}
+   * @param ignore - An avatar that does not count: the one being placed
    */
-  freeSpawnPoint(ignore = null) {
-    const points = [...this.game.entities].filter((entity) => entity instanceof SpawnPoint && !entity.dead);
+  freeSpawnPoint(ignore: Entity | null = null): SpawnPoint | null {
+    const points = [...this.game.entities].filter((entity): entity is SpawnPoint => entity instanceof SpawnPoint && !entity.dead);
     if (!points.length) return null;
     const avatars = this.game.players.avatars.filter((avatar) => avatar !== ignore);
-    const inside = (point) => avatars.filter((avatar) => point.holds(avatar)).length;
-    let best = points[0];
+    const inside = (point: SpawnPoint): number => avatars.filter((avatar) => point.holds(avatar)).length;
+    let best = points[0]!;
     let fewest = Infinity;
     for (const point of points) {
       const count = inside(point);
@@ -925,10 +1060,8 @@ export class Scene {
    * Put an avatar at the first free spawn point, at rest: where a level's
    * player starts, and where a game sends a fallen one back. Returns the
    * point, or null when the level places none (and leaves it where it is).
-   * @param {import('./entity.ts').Entity} avatar
-   * @returns {SpawnPoint|null}
    */
-  placeAtSpawnPoint(avatar) {
+  placeAtSpawnPoint(avatar: Entity): SpawnPoint | null {
     const point = this.freeSpawnPoint(avatar);
     if (!point) return null;
     avatar.body.setPosition({ ...point.body.position });
@@ -942,13 +1075,12 @@ export class Scene {
    * or where that object stands when the level places none, and owned by
    * the player. What the server does when a player joins. Null when the
    * level names no player.
-   * @param {import('./players.js').Player} player
    */
-  spawnAvatar(player) {
+  spawnAvatar(player: Player): Entity | null {
     const template = this.#playerObject();
     if (!template) return null;
     const { id, ...placement } = template;
-    const at = this.freeSpawnPoint()?.body.position ?? template;
+    const at: Pick<ObjectConfig, 'x' | 'y' | 'z'> = this.freeSpawnPoint()?.body.position ?? template;
     const avatar = this.spawnPrefab(template.prefab, { ...placement, x: at.x, y: at.y, ...(at.z !== undefined && { z: at.z }) });
     if (!avatar) return null;
     avatar.playerId = player.id;
@@ -957,7 +1089,7 @@ export class Scene {
   }
 
   /** The placed object `world.player` names, as the scene file has it, or null. */
-  #playerObject() {
+  #playerObject(): ObjectConfig | null {
     const id = this.config.world?.player;
     if (!id) return null;
     for (const layer of this.config.layers ?? []) {
@@ -968,7 +1100,7 @@ export class Scene {
   }
 
   /** The next id for a spawned object of this prefab, past any the scene file placed. */
-  #spawnId(prefab) {
+  #spawnId(prefab: string): string {
     let n = (this.spawned.get(prefab) ?? 0) + 1;
     while (this.entitiesById.has(`${prefab}-${n}`)) n++;
     this.spawned.set(prefab, n);
@@ -989,14 +1121,14 @@ export class Scene {
    * takes the set the scene gives it, so which art each plane is made of
    * is the scene's to change.
    */
-  #resolveAssetProperties(actor, properties) {
+  #resolveAssetProperties(actor: string, properties: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
     const fields = actorPropertyFields(this.game.actors?.get(actor));
     if (!fields || !properties) return properties;
-    const loaded = { spritesheet: this.spriteSheets, image: this.sprites };
-    const assetsFor = (desc) => (desc?.kind === 'ref' ? loaded[desc.scope] : null);
-    const lookup = (assets, name) => (typeof name === 'string' ? assets.get(name) ?? null : null);
+    const loaded: Record<string, ReadonlyMap<string, unknown>> = { spritesheet: this.spriteSheets, image: this.sprites };
+    const assetsFor = (desc: SchemaDescriptor | undefined) => (desc?.kind === 'ref' ? loaded[desc.scope!] : null);
+    const lookup = (assets: ReadonlyMap<string, unknown>, name: unknown): unknown => (typeof name === 'string' ? assets.get(name) ?? null : null);
     let resolved = properties;
-    const put = (key, value) => {
+    const put = (key: string, value: unknown): void => {
       if (resolved === properties) resolved = { ...properties };
       resolved[key] = value;
     };
@@ -1027,12 +1159,10 @@ export class Scene {
    *
    * Edit mode only: a played scene's entities carry simulation state a
    * rebuild would discard, and play has `spawn` for what appears.
-   * @param {string|null} id - The scene id the object had, or null for a new one
-   * @param {object|null} object - The loaded object to build, or null
-   * @param {{after?: string|null}} [options]
-   * @returns {import('./entity.ts').Entity|null}
+   * @param id - The scene id the object had, or null for a new one
+   * @param object - The loaded object to build, or null
    */
-  replaceObject(id, object, { after = null } = {}) {
+  replaceObject(id: string | null, object: ObjectConfig | null, { after = null }: { after?: string | null } = {}): Entity | null {
     if (!this.game.editMode) throw new Error('Scene.replaceObject is an edit-mode operation');
     const entities = this.game.entities;
     const order = [...entities];
@@ -1041,8 +1171,8 @@ export class Scene {
     if (old) {
       old.destroy();
       entities.delete(old);
-      this.game.physics.remove(old.body);
-      this.entitiesById.delete(id);
+      (this.game.physics as RapierPhysicsWorld).remove(old.body as RapierBody);
+      this.entitiesById.delete(id!);
       if (this.game.player === old) this.game.player = null;
     }
     const entity = object ? this.materializeObject(object) : null;
@@ -1080,12 +1210,12 @@ export class Scene {
    * retunes names no type, and until the entity exists nothing says which
    * class fills that slot.
    *
-   * @param {import('./entity.ts').Entity} entity
-   * @param {Object} [fromPrefab]
-   * @param {Object} [fromObject]
-   * @param {string} where - For error messages.
+   * @param where - For error messages.
    */
-  #applyConstraints(entity, fromPrefab, fromObject, where) {
+  #applyConstraints(
+    entity: Entity, fromPrefab: Record<string, ConstraintConfig> | undefined,
+    fromObject: Record<string, ConstraintConfig> | undefined, where: string
+  ): void {
     if (!fromPrefab && !fromObject) return;
 
     const slots = new Set([...Object.keys(fromPrefab ?? {}), ...Object.keys(fromObject ?? {})]);
@@ -1094,7 +1224,7 @@ export class Scene {
       const override = fromObject?.[slot];
       const type = override?.type ?? declared?.type;
       const existing = entity.getConstraint(slot);
-      const problem = (message) => {
+      const problem: Problem = (message) => {
         throw new Error(`M2D scene '${this.config.name}': ${where}, constraint '${slot}': ${message}`);
       };
 
@@ -1102,8 +1232,8 @@ export class Scene {
         problem('nothing attached one and no type was given');
       }
 
-      const ConstraintClass = type ? this.game.constraintTypes.get(type) : existing.constructor;
-      if (type && !ConstraintClass) problem(`constraint type '${type}' is not registered`);
+      const ConstraintClass = type ? this.game.constraintTypes.get(type) : existing!.constructor as ConstraintClass;
+      if (!ConstraintClass) problem(`constraint type '${type}' is not registered`);
       // Naming a different type for a slot something else already fills
       // would either discard that constraint and the callbacks its actor
       // wired up, or quietly configure the wrong object. Neither is a
@@ -1122,24 +1252,20 @@ export class Scene {
   }
 
   /** Validated params for one constraint entry. */
-  #constraintParams(ConstraintClass, params, problem) {
+  #constraintParams(ConstraintClass: ConstraintClass, params: Record<string, unknown>, problem: Problem): Record<string, unknown> {
     return validate(constraintParamsSchema(ConstraintClass), params, {
       fail: (path, message) => problem(`${path ? `${path}: ` : ''}${message}`)
-    });
+    }) as Record<string, unknown>;
   }
 
   /**
    * One entity from a prefab: `game.createEntity` with the scene's sprite
    * sheet resolved from its name and the prefab's animation started.
-   *
-   * @param {object} spec - As `game.createEntity`, but `sprite` names one
-   *   of this scene's sheets and `animation` is the one to start in.
-   * @returns {import('./entity.ts').Entity|null}
    */
-  createPrefabInstance({ sprite, animation, ...spec }) {
+  createPrefabInstance({ sprite, animation, ...spec }: PrefabInstance): Entity | null {
     const entity = this.game.createEntity({
       ...spec,
-      spritesheet: this.spriteSheets.get(sprite)
+      spritesheet: this.spriteSheets.get(sprite!)
     });
     if (!entity) return null;
 
@@ -1157,8 +1283,8 @@ export class Scene {
    * scene config's `onAction(action)` hook. `"onClick"` switches scenes; a
    * missing scene logs an error rather than rejecting inside a click handler.
    */
-  runButtonAction({ action, onClick, set }) {
-    if (set) this.game.choices.set(set.choice, set.value);
+  runButtonAction({ action, onClick, set }: Pick<ButtonProperties, 'action' | 'onClick' | 'set'>): void {
+    if (set) this.game.choices.set(set.choice, set.value!);
     if (action) {
       if (action === 'settings' && this.game.settings) {
         this.game.settings.open();
@@ -1176,7 +1302,7 @@ export class Scene {
     }
   }
 
-  async setupUIScene() {
+  async setupUIScene(): Promise<void> {
     this.#buildUIElements();
   }
 
@@ -1185,32 +1311,31 @@ export class Scene {
    * place (E9): the elements clear and reconstruct, each findable by id.
    * Edit mode only, like `replaceObject`.
    */
-  rebuildUIScene() {
+  rebuildUIScene(): void {
     if (!this.game.editMode) throw new Error('Scene.rebuildUIScene is an edit-mode operation');
     this.ui.clear();
     this.#buildUIElements();
     this.game.invalidate();
   }
 
-  #buildUIElements() {
-    /**
-     * The built element per document id — how an editor's pick and gizmo
-     * find what a JSON element became. @type {Map<string, import('./ui/uiElement.ts').UIElement>}
-     */
-    this.uiById = new Map();
+  #buildUIElements(): void {
+    const built = new Map<string, UIElement>();
+    this.uiById = built;
     if (!this.config.elements) return;
 
     this.config.elements.forEach(element => {
-      const common = { x: element.x, y: element.y, anchor: element.anchor };
-      const properties = element.properties ?? {};
-      let made = null;
+      // A backdrop covers the screen and has no place of its own.
+      const { x, y, anchor } = element as Placement;
+      const common = { x, y, anchor };
+      let made: UIElement | null = null;
 
       switch (element.type) {
         case 'button':
-          made = sceneButton(this, common, properties);
+          made = sceneButton(this, common, element.properties ?? {});
           break;
 
-        case 'text':
+        case 'text': {
+          const properties = (element.properties ?? {}) as UITextOptions;
           made = new UIText({
             ...common,
             text: properties.text,
@@ -1223,9 +1348,11 @@ export class Scene {
             ...defined({ letterSpacing: properties.letterSpacing })
           });
           break;
+        }
 
         case 'image':
           if (element.sprite) {
+            const properties = (element.properties ?? {}) as Pick<UIImageOptions, 'width' | 'height'> & { scale?: number };
             made = new UIImage({
               ...common,
               image: this.sprites.get(element.sprite),
@@ -1236,18 +1363,21 @@ export class Scene {
           }
           break;
 
-        case 'rect':
+        case 'rect': {
+          const { width, height, color } = element as Pick<UIRectangleOptions, 'width' | 'height' | 'color'>;
           made = new UIRectangle({
             ...common,
-            width: element.width,
-            height: element.height,
-            color: element.color,
+            width,
+            height,
+            color,
             fill: element.fill ?? false,
-            interactive: properties.interactive ?? false
+            interactive: element.properties?.interactive ?? false
           });
           break;
+        }
 
-        case 'menuItem':
+        case 'menuItem': {
+          const properties = (element.properties ?? {}) as Omit<MenuItemProperties, keyof MenuItemLook> & MenuItemLook;
           made = new UIMenuItem({
             ...common,
             pivot: properties.align === 'center' ? 'center' : properties.align === 'right' ? 'right' : 'left',
@@ -1269,12 +1399,14 @@ export class Scene {
             })
           });
           break;
+        }
 
-        case 'backdrop':
+        case 'backdrop': {
+          const properties = element.properties ?? {};
           made = new UIBackdrop({
             ...defined({
               gradient: properties.from || properties.to
-                ? { from: properties.from ?? properties.to, to: properties.to ?? properties.from, angle: properties.angle ?? 90 }
+                ? { from: (properties.from ?? properties.to)!, to: (properties.to ?? properties.from)!, angle: properties.angle ?? 90 }
                 : undefined,
               image: element.sprite ? this.sprites.get(element.sprite) : undefined,
               imageOpacity: properties.imageOpacity,
@@ -1289,24 +1421,25 @@ export class Scene {
             })
           });
           break;
+        }
 
         case 'component': {
-          const make = this.game.uiComponents?.get(element.component);
+          const make = this.game.uiComponents.get(element.component);
           if (!make) throw new Error(`M2D: UI component '${element.component}' is not registered (game.registerUIComponent)`);
-          made = make(this, { ...common, properties });
+          made = make(this, { ...common, properties: (element.properties ?? {}) as Record<string, unknown> });
           break;
         }
       }
       if (!made) return;
       this.ui.add(made);
-      if (element.id) this.uiById.set(element.id, made);
+      if (element.id) built.set(element.id, made);
     });
   }
 
   /** Fresh layers for a backdrop, each made by the painter its name is registered under. */
-  #backdropLayers(names) {
+  #backdropLayers(names: string[]): BackdropLayer[] {
     return names.map((name) => {
-      const make = this.game.backdropLayers?.get(name);
+      const make = this.game.backdropLayers.get(name);
       if (!make) throw new Error(`M2D: backdrop layer '${name}' is not registered (game.registerBackdropLayer)`);
       return make();
     });
@@ -1317,13 +1450,13 @@ export class Scene {
    * faded out; an entrance animates from its values to the current ones,
    * so it would fade from nothing to nothing.
    */
-  #restUI() {
+  #restUI(): void {
     this.game.motion?.cancel(this.ui);
     Object.assign(this.ui, { opacity: 1, offsetX: 0, offsetY: 0, scaleX: 1, scaleY: 1 });
   }
 
   /** The listeners `#attachMenuFocus` registered, dropped on unload. */
-  #focusOff = [];
+  #focusOff: Array<() => void> = [];
 
   /**
    * Keyboard and gamepad navigation over a JSON UI scene (E9): a menu
@@ -1335,39 +1468,40 @@ export class Scene {
    * pressed. Events are heard through the input manager's own bus, after
    * the router, so a screen on the stack still takes them first.
    */
-  #attachMenuFocus() {
+  #attachMenuFocus(): void {
     const input = this.game.input;
     if (!input?.on) return;
-    this.focus = new FocusManager(this.ui);
+    const focus = new FocusManager(this.ui);
+    this.focus = focus;
     this.#focusOff.push(input.on('keydown', (event) => {
       if (event.consumed) return;
       switch (event.code) {
         case 'Tab':
-          this.focus.advance(event.modifiers?.shift ? -1 : 1);
+          focus.advance(event.modifiers?.shift ? -1 : 1);
           event.consume();
           break;
         case 'ArrowUp': case 'ArrowDown': case 'ArrowLeft': case 'ArrowRight':
-          this.focus.move(event.code.replace('Arrow', '').toLowerCase());
+          focus.move(event.code.replace('Arrow', '').toLowerCase() as FocusDirection);
           event.consume();
           break;
         case 'Enter': case 'Space':
-          if (this.focus.activate((type, extra) => input.makeSyntheticEvent(type, extra))) event.consume();
+          if (focus.activate((type, extra) => input.makeSyntheticEvent(type, extra))) event.consume();
           break;
         default:
       }
     }));
     this.#focusOff.push(input.on('pointerdown', (event) => {
-      const target = event.target;
+      const target = event.target as UIElement | null | undefined;
       if (target?.focusable && this.ui.children.includes(target)) {
-        this.focus.keyboardMode = false;
-        this.focus.focus(target);
+        focus.keyboardMode = false;
+        focus.focus(target);
       }
     }));
     // A menu of choices opens on the one in force: the line whose `set`
     // names the value its choice holds now. Any other menu opens on its first.
-    const chosen = this.#chosenLine();
-    if (chosen) this.focus.focus(chosen);
-    else this.focus.focusFirst();
+    const chosen = this.#chosenLine(focus);
+    if (chosen) focus.focus(chosen);
+    else focus.focusFirst();
   }
 
   /**
@@ -1375,20 +1509,20 @@ export class Scene {
    * go there. Read from the player's state, as the simulation reads it:
    * online that is what the server granted, not what was asked for.
    */
-  #chosenLine() {
+  #chosenLine(focus: FocusManager): UIElement | null {
     const granted = this.game.players.local.state;
-    const canFocus = new Set(this.focus.candidates());
+    const canFocus = new Set(focus.candidates());
     for (const element of this.config.elements ?? []) {
-      const set = element.properties?.set;
+      const set = (element.properties as ButtonProperties | undefined)?.set;
       if (!set || granted[set.choice] !== set.value) continue;
       const built = this.uiById?.get(element.id);
-      if (canFocus.has(built)) return built;
+      if (built && canFocus.has(built)) return built;
     }
     return null;
   }
 
   /** Whether this is a level a server simulates for this replica. */
-  get #serverRuns() {
+  get #serverRuns(): boolean {
     return this.game.replica && this.config.type === 'level';
   }
 
@@ -1396,9 +1530,8 @@ export class Scene {
    * Play the scene's way out — a UI scene's exit effects and leaving
    * transition — before a switch unloads it. The scene manager waits on
    * the promise; null when there is nothing to play.
-   * @returns {Promise<void>|null}
    */
-  leave() {
+  leave(): Promise<void> | null {
     if (this.game.editMode || this.game.headless) return null;
     return this.effects?.exit() ?? null;
   }
@@ -1409,7 +1542,7 @@ export class Scene {
    * and before a load, since a game-over restart loads the scene again
    * without unloading it, and a second set would run beside the first.
    */
-  #release() {
+  #release(): void {
     this.rules?.unlisten();
     this.hud?.unlisten();
     this.rules = null;
@@ -1420,7 +1553,7 @@ export class Scene {
   }
 
   /** `onHide` (with a display), then `onExit`, then tear down. */
-  unload() {
+  unload(): void {
     const headless = this.game.headless;
     if (!headless && !this.game.editMode) this.config.onHide?.();
     if (!this.#serverRuns && !this.game.editMode) this.config.onExit?.();
@@ -1437,7 +1570,7 @@ export class Scene {
     // is what used to leak a level's worth on each scene change.
     this.props.unload();
     this.game.nav.unload();
-    for (const model of this.models.values()) this.game.renderer?.unloadModel?.(model);
+    for (const model of this.models.values()) (this.game.renderer as WebGPURenderer | null)?.unloadModel?.(model);
     this.models.clear();
     // The level's rules, HUD and cycle are this scene's; headless too.
     this.#release();
@@ -1458,8 +1591,9 @@ export class Scene {
     this.game.camera.resetConfig();
     // So does the look the document set, and the music it started.
     if (this.#lookApplied) {
-      this.game.renderer.setAmbientLight(null);
-      this.game.renderer.setPostEffects(null);
+      const renderer = this.game.renderer as BaseRenderer;
+      renderer.setAmbientLight(null);
+      renderer.setPostEffects(null);
       this.#lookApplied = false;
     }
     if (this.#musicStarted) {
@@ -1491,14 +1625,14 @@ export class Scene {
    * One simulation tick, before the physics step. Entities and the scene's
    * `onFixedUpdate` hook run here with the constant dt; it is the only
    * place scene-level code should change the game's state.
-   * @param {number} dt - Seconds; always `game.time.fixedTimestep`.
+   * @param dt - Seconds; always `game.time.fixedTimestep`.
    */
-  fixedUpdate(dt) {
+  fixedUpdate(dt: number): void {
     if (this.config.type === 'level') {
       // A copy: a tick may remove entities (a death, a projectile hit) or
       // add them (a spawner), and the set must not change under the loop.
       for (const entity of [...this.game.entities]) entity.fixedUpdate(dt);
-      this.rules?.fixedUpdate(dt);
+      this.rules?.fixedUpdate();
     }
 
     // Scene-level simulation that is not an entity: a director spawning
@@ -1512,9 +1646,9 @@ export class Scene {
    * One frame of presentation, after the ticks and before drawing: entity
    * animation and the scene's `onUpdate` hook, with the frame's game-time
    * delta. Skipped while paused.
-   * @param {number} deltaTime - Seconds of game time this frame.
+   * @param deltaTime - Seconds of game time this frame.
    */
-  update(deltaTime) {
+  update(deltaTime: number): void {
     if (this.config.type === 'level') {
       this.game.entities.forEach(entity => entity.update(deltaTime));
       this.#updateCycle(deltaTime);
@@ -1540,15 +1674,15 @@ export class Scene {
    * freezing it along with the physics is the one thing that would make the
    * pause obvious for the wrong reason.
    *
-   * @param {number} deltaTime - Seconds since the last frame
+   * @param deltaTime - Seconds since the last frame
    */
-  updateUI(deltaTime) {
+  updateUI(deltaTime: number): void {
     this.ui.updateTree(deltaTime);
     this.focus?.prune();
     this.effects?.update(deltaTime);
   }
 
-  draw(deltaTime) {
+  draw(deltaTime: number): void {
     // In edit mode the scene's own draw hooks are game code and stay out of
     // the pass; what the document declares (layers, entities, props) still
     // draws, which is the entities' own `draw` below.
@@ -1583,22 +1717,22 @@ export class Scene {
    * `zIndex`, before the entities at that index. The sort is stable, so
    * entities that tie keep scene order, as they always did.
    */
-  drawWorld(deltaTime) {
+  drawWorld(deltaTime: number): void {
     const entities = this.#orderedEntities();
     const layers = this.game.layers.layers;
     let next = 0;
     for (const entity of entities) {
-      while (next < layers.length && layers[next][1].zIndex <= entity.zIndex) {
-        this.game.layers.drawOne(layers[next][1]);
+      while (next < layers.length && layers[next]![1].zIndex! <= entity.zIndex) {
+        this.game.layers.drawOne(layers[next]![1]);
         next++;
       }
       // Off the view: no draw calls, and nothing the simulation can see.
       if (entityInView(this.game, entity)) entity.draw(deltaTime);
       else this.game.renderer.stats.culled++;
-      if (entity.light && !entity.dead && entity.visible !== false && lightInView(this.game, entity)) this.#drawLight2D(entity);
+      if (entity.light && !entity.dead && entity.visible !== false && lightInView(this.game, entity)) this.#drawLight2D(entity, entity.light as LightConfig);
     }
     while (next < layers.length) {
-      this.game.layers.drawOne(layers[next][1]);
+      this.game.layers.drawOne(layers[next]![1]);
       next++;
     }
   }
@@ -1609,16 +1743,15 @@ export class Scene {
    * block's offset (in level units) and its shadow flag. The renderer
    * ignores it without an ambient set (`world.lighting.ambient`).
    */
-  #drawLight2D(entity) {
-    const light = entity.light;
+  #drawLight2D(entity: Entity, light: LightConfig): void {
     const { x, y } = entity.renderPosition;
     const offset = light.offset ?? {};
-    const spot = light.type === 'spot' && light.direction;
-    this.game.renderer.drawLight({
+    const direction = light.type === 'spot' ? light.direction : undefined;
+    (this.game.renderer as BaseRenderer).drawLight({
       x: x + (offset.x ?? 0), y: y + (offset.y ?? 0),
       radius: light.range ?? Math.max(entity.size.x, entity.size.y) * 2,
       color: light.color, intensity: light.intensity ?? 1,
-      ...(spot && { angle: Math.atan2(light.direction.y, light.direction.x), cone: (light.outerCone ?? 0.5) * 2 }),
+      ...(direction && { angle: Math.atan2(direction.y ?? 0, direction.x ?? 0), cone: (light.outerCone ?? 0.5) * 2 }),
       shadows: light.shadow === true,
       z: offset.z ?? 0
     });
@@ -1628,7 +1761,7 @@ export class Scene {
    * The entities in draw order. The array is rebuilt every frame: the set
    * changes under spawning and death, and depth moves with every body.
    */
-  #orderedEntities() {
+  #orderedEntities(): Entity[] {
     const list = [...this.game.entities];
     if (this.sortMode === 'insertion') {
       return list.sort((a, b) => a.zIndex - b.zIndex);
@@ -1636,7 +1769,7 @@ export class Scene {
     return list.sort((a, b) => (a.zIndex - b.zIndex) || (a.depth - b.depth));
   }
 
-  drawUI(deltaTime) {
+  drawUI(deltaTime: number): void {
     this.ui.drawTree(deltaTime);
   }
 
@@ -1646,18 +1779,18 @@ export class Scene {
    * `onRender(frame, deltaTime)` hook adds or changes — the sun, the fog,
    * extra geometry. The 2D `draw` path and its entity draw calls are not
    * used in 3D. See `Frame3D`.
-   * @param {number} deltaTime
    */
-  frame3D(deltaTime) {
+  frame3D(deltaTime: number): Frame3D {
     this.#frameParticles = null;
     const game = this.game;
+    const camera = game.camera as Camera3D;
     // Models in and out with the camera, before the frame is filled, so
     // what arrived this frame is drawn this frame. Every few frames is
     // often enough: the radii have tens of metres of slack in them and
     // the test walks every prop position.
-    if ((game.time?.frame ?? 0) % STREAM_EVERY === 0) this.streamModels(game.camera.position ?? game.camera);
-    const frame = game.renderer.createFrame();
-    frame.setCamera(game.camera);
+    if ((game.time?.frame ?? 0) % STREAM_EVERY === 0) this.streamModels(camera.position);
+    const frame = (game.renderer as WebGPURenderer).createFrame();
+    frame.setCamera(camera);
 
     if (this.config.type === 'level') {
       if (!this.props.hidden) {
@@ -1665,20 +1798,20 @@ export class Scene {
         for (const light of this.propLights) frame.addLight(light);
       }
       for (const entity of game.entities) {
-        if (entity.particles && !entity.dead && entity.visible) this.#addEntityParticles(frame, entity);
+        if (entity.particles && !entity.dead && entity.visible) this.#addEntityParticles(entity.particles, entity);
         // Constraints that can annotate a 3D view (a route, a click ring)
         // say so with `static draws3D`; the 2D world pass calls every
         // constraint's draw, but only through `entity.draw`, which a 3D
         // frame never runs.
         if (!entity.dead && entity.visible !== false) {
           for (const constraint of entity.constraints.values()) {
-            if (constraint.constructor.draws3D) constraint.draw(deltaTime);
+            if ((constraint.constructor as ConstraintClass).draws3D) constraint.draw(deltaTime);
           }
         }
         const mesh = entity.mesh;
         if (!mesh || mesh.visible === false || !entity.visible || entity.dead) continue;
-        const body = entity.body;
-        if (entity.light) frame.addLight(placeLight(entity.light, body.renderPosition));
+        const body = entity.body as RapierBody3D;
+        if (entity.light) frame.addLight(placeLight(entity.light as ConvertedLight, body.renderPosition));
         if (mesh.model) {
           this.#addModel(frame, mesh, body, deltaTime);
           continue;
@@ -1710,7 +1843,7 @@ export class Scene {
     // The level's own environment, when it names one: the sky and the
     // light it bakes, drawn in edit mode too, so the editor shows it.
     const environment = this.config.world?.environment;
-    if (environment && this.environments.has(environment)) frame.environment = this.environments.get(environment);
+    if (environment && this.environments.has(environment)) frame.environment = this.environments.get(environment)!;
     // The level's own light and post look, from the document, in edit mode too.
     this.#applyFrameLook(frame);
     // The game's chance to light and grade the frame — its sun, sky and
@@ -1722,18 +1855,18 @@ export class Scene {
 
 
   /** Entity-declared 3D particle fields gathered this frame; see #addEntityParticles. */
-  #frameParticles = null;
+  #frameParticles: FrameParticles[] | null = null;
 
   /**
    * An entity's `entity.particles` record — one field of motes or smoke,
    * `{ kind, count, at, extent, radius, color, opacity, emissive, speed,
-   * follow }` over its kind's defaults (particles.js) — collected into the
+   * follow }` over its kind's defaults (particles.ts) — collected into the
    * frame as `entity.light` is, placed at the body unless it gives `at`.
    */
-  #addEntityParticles(frame, entity) {
-    const at = entity.particles.at ?? entity.body.renderPosition;
+  #addEntityParticles(particles: ParticleField, entity: Entity): void {
+    const at = particles.at ?? (entity.body as RapierBody3D).renderPosition;
     this.#frameParticles ??= [];
-    this.#frameParticles.push(this.#frameField(entity.particles, at));
+    this.#frameParticles.push(this.#frameField(particles, at));
   }
 
   /**
@@ -1741,8 +1874,8 @@ export class Scene {
    * scaled and offset as the mesh block says. The model's own materials
    * draw it; the mesh block's `emissive` adds to them.
    */
-  #addModel(frame, mesh, body, deltaTime) {
-    const model = this.models.get(mesh.model);
+  #addModel(frame: Frame3D, mesh: Mesh3D, body: RapierBody3D, deltaTime: number): void {
+    const model = this.models.get(mesh.model!);
     if (!model) return;
     const entity = body.entity;
     const s = mesh.scale ?? 1;
@@ -1777,15 +1910,15 @@ export class Scene {
       const distance = Math.hypot(p.x - camera.position.x, p.y - camera.position.y, p.z - camera.position.z);
       const b = model.bounds;
       const radius = Math.hypot(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z) * 0.5 * s;
-      parts = model.lods[lodFor(model, radius / (Math.max(distance, 1e-3) * Math.tan(camera.fov / 2)))].parts;
+      parts = model.lods[lodFor(model, radius / (Math.max(distance, 1e-3) * Math.tan(camera.fov / 2)))]!.parts;
     }
     const previous = entity?.lastModels ?? [];
-    const current = [];
+    const current: Float32Array[] = [];
     parts.forEach((part, i) => {
       // A skinned part is placed by its joints, in model space; a rigid part
       // rides its node, animated or at its bind pose.
-      const skinned = part.skin !== null && animator;
-      const partMatrix = skinned ? null : (animator ? animator.nodeMatrix(part.node) : part.matrix);
+      const posed = part.skin !== null && animator ? { animator, skin: part.skin } : null;
+      const partMatrix = posed ? null : (animator ? animator.nodeMatrix(part.node) : part.matrix);
       current[i] = frame.add(part.geometry, {
         model: partMatrix ? mat4.multiply(base, partMatrix) : Float32Array.from(base),
         material: part.material,
@@ -1793,11 +1926,11 @@ export class Scene {
         emissive: mesh.emissive ?? 0,
         previousModel: previous[i],
         castShadow: mesh.castShadow,
-        skin: skinned ? animator.jointMatrices(part.skin) : undefined,
-        previousSkin: skinned ? animator.previousJointMatrices(part.skin) : undefined,
+        skin: posed?.animator.jointMatrices(posed.skin),
+        previousSkin: posed?.animator.previousJointMatrices(posed.skin),
         // Morph weights: the animator's when one drives them, else the
         // file's own resting weights.
-        morphWeights: part.geometry.morphs ? (animator?.morphWeights(part.node) ?? part.weights) : undefined,
+        morphWeights: part.geometry.morphs ? (animator?.morphWeights(part.node) ?? part.weights) ?? undefined : undefined,
         previousMorphWeights: part.geometry.morphs ? (animator?.previousMorphWeights(part.node) ?? undefined) : undefined
       });
     });
@@ -1809,19 +1942,19 @@ export class Scene {
 }
 
 /** A scene's `[x, y, z, w]` rotation as the 3D physics takes it. */
-function quaternion([x, y, z, w]) {
+function quaternion([x, y, z, w]: NonNullable<ObjectConfig['rotation']>): Quaternion {
   return { x, y, z, w };
 }
 
 /** Only the keys whose value is set, so a class's own defaults stand for the rest. */
-function defined(options) {
-  return Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined));
+function defined<T extends object>(options: T): Partial<T> {
+  return Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined)) as Partial<T>;
 }
 
-function pathsOf(config) {
-  return new Map(Object.entries(config?.paths ?? {}).map(([name, spec]) => [name, new Path(spec)]));
+function pathsOf(config: SceneConfig | null | undefined): Map<string, Path> {
+  return new Map(Object.entries(config?.paths ?? {}).map(([name, spec]): [string, Path] => [name, new Path(spec)]));
 }
 
-function cycleState(cycle) {
+function cycleState(cycle: CycleConfig): CycleTurn {
   return { phase: cycle.phase ?? 0, target: cycle.phase ?? 0, period: cycle.period ?? 0, ease: cycle.ease ?? 1.5, count: cycle.states?.length ?? 0 };
 }

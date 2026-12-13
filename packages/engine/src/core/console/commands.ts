@@ -338,7 +338,7 @@ export function registerBuiltins(commands: CommandRegistry, game: M2D): void {
     usage: 'scene <name>',
     run(args, io) {
       if (!args[0]) return io.error('usage: scene <name>');
-      game.sceneManager.switchTo(args[0])!
+      game.sceneManager.switchTo(args[0])
         .then(() => io.print(`switched to '${args[0]}'`))
         .catch((error) => io.error(messageOf(error)));
     }

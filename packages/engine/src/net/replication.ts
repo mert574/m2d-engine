@@ -58,6 +58,8 @@
  */
 import type { M2D } from '../core/m2d.js';
 import type { Entity } from '../core/entity.ts';
+import type { Player } from '../core/players.ts';
+import type { ObjectConfig } from '../core/sceneSchema.ts';
 import type { Constraint } from '../core/constraint.ts';
 import type { ReplicaView } from './interpolation.ts';
 import type { Predictor } from './prediction.ts';
@@ -107,7 +109,7 @@ export interface UpdateRecord {
 
 /** An entity a client does not have: a scene object to build, or `game.spawn`'s recipe. */
 export type SpawnRecord =
-  | { id: number; object: { prefab: string; [key: string]: unknown }; owner: string | null }
+  | { id: number; object: ObjectConfig; owner: string | null }
   | {
     id: number; type: string; x: number; y: number; w: number; h: number;
     z?: number; d?: number; mesh?: unknown; light?: unknown;
@@ -150,14 +152,6 @@ export interface Baseline extends SentState {
   t: Transform;
 }
 
-/** The receiving player's members a stream reads; `Player` is core/players.js until phase 9. */
-export interface StreamPlayer {
-  avatar: Entity | null;
-  state?: Record<string, unknown>;
-  drainEvents(): PlayerEvent[];
-  intents?: { drainResults(): { seq: number; ok: boolean; reason?: string }[] } | null;
-}
-
 /** A body either dimension's backend hands a replica; the 3D members are read in 3D only. */
 interface ReplicaBody {
   position: { x: number; y: number; z?: number };
@@ -177,15 +171,6 @@ const ANGLE = 1000;
 const SPEED = 1;
 /** Below this, in px/s, a velocity is sent as a standstill. */
 const STILL = 1;
-
-/** `game.spawn`'s recipe, as the entity it made keeps it. */
-interface SpawnInfo {
-  object?: { prefab: string; [key: string]: unknown };
-  type: string; x: number; y: number; width: number; height: number;
-  z?: number; depth?: number; mesh?: unknown; light?: unknown;
-  sprite?: string | null; animation?: string | null;
-  options?: Record<string, unknown>; physics?: Record<string, unknown>;
-}
 
 const round = (value: number, scale: number) => Math.round(value * scale) / scale || 0;
 
@@ -344,7 +329,7 @@ export class Replicator {
   /** Decides the shape of a packed transform; see `transform`. */
   dimensions: number;
   /** Who receives this stream. */
-  player: StreamPlayer;
+  player: Player;
   sent: Map<number, SentState>;
   /** Network ids the client has an entity for. */
   known: Set<number>;
@@ -361,7 +346,7 @@ export class Replicator {
    * `interest` sends only entities within `radius` of the player's avatar;
    * null sends the whole world.
    */
-  constructor(game: M2D, player: StreamPlayer, { interest = null }: { interest?: { radius: number } | null } = {}) {
+  constructor(game: M2D, player: Player, { interest = null }: { interest?: { radius: number } | null } = {}) {
     this.game = game;
     this.dimensions = game.physics.dimensions;
     this.player = player;
@@ -431,7 +416,7 @@ export class Replicator {
       this.shown.add(id);
       if (!this.known.has(id)) {
         // `game.spawn`'s recipe, kept on the entity it made.
-        const info = (entity as Entity & { spawnInfo?: SpawnInfo }).spawnInfo;
+        const info = entity.spawnInfo;
         if (!info) {
           // Made with `new` rather than `game.spawn`: no recipe a client could follow.
           if (!this.warned.has(entity.name)) {
@@ -580,7 +565,7 @@ export class Replicator {
  * signature check made the same — so it has the prefab's constraints, art
  * and light, under the server's network id and scene id.
  */
-function spawnSceneObject(game: M2D, spawn: Extract<SpawnRecord, { object: object }>): void {
+function spawnSceneObject(game: M2D, spawn: Extract<SpawnRecord, { object: ObjectConfig }>): void {
   const scene = game.sceneManager!.getCurrentScene();
   if (!scene?.config?.prefabs?.[spawn.object.prefab]) return;
   game.pendingNetId = spawn.id;

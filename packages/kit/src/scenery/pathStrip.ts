@@ -1,5 +1,5 @@
 import { s } from 'm2d-engine/schema';
-import { Quat, type M2D, type Quaternion } from 'm2d-engine';
+import { Quat, type Entity, type M2D, type Quaternion } from 'm2d-engine';
 import { Scenery } from './scenery.ts';
 import type { ActorBody, ActorSprite, Vec2 } from '../engineTypes.ts';
 
@@ -99,7 +99,7 @@ export class PathStrip extends Scenery {
   built: StripGeometry | null;
   builtFrom: LinePoint[] | null;
   /** Its prefab's `mesh` block, kept while scenery keeps none. */
-  ownMesh: unknown;
+  ownMesh: Entity['mesh'];
 
   constructor(body: ActorBody, sprite: ActorSprite, game: M2D, options: PathStripOptions = {}) {
     super(body, sprite, game, 0);
@@ -116,22 +116,22 @@ export class PathStrip extends Scenery {
   }
 
   /** Its prefab's mesh block, which the 3D strip is drawn with (scenery otherwise keeps none) — once it has a line to be built along. */
-  override get mesh(): unknown {
+  override get mesh(): Entity['mesh'] {
     return this.geometry ? this.ownMesh ?? null : null;
   }
 
-  override set mesh(value: unknown) {
+  override set mesh(value: Entity['mesh']) {
     this.ownMesh = value;
   }
 
   /** The path's flattened line, or null before the scene is current or when it names none. */
   get line(): LinePoint[] | null {
     const path = this.pathName ? this.scene?.pathFor(this, this.pathName) : null;
-    return path?.line.length >= 2 ? path.line : null;
+    return path && path.line.length >= 2 ? path.line : null;
   }
 
   /** 3D: the strip's mesh in its body's frame, built from the path's line, and again when the line changes. */
-  get geometry(): StripGeometry | null {
+  override get geometry(): StripGeometry | null {
     if (this.game.physics.dimensions !== 3) return null;
     const line = this.line;
     if (!line) return null;

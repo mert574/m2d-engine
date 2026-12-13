@@ -1,6 +1,6 @@
 import { s } from 'm2d-engine/schema';
 import { parseColor, type BaseRenderer } from 'm2d-engine/renderers';
-import { PARTICLE_KINDS, type M2D } from 'm2d-engine';
+import { PARTICLE_KINDS, type Entity, type M2D } from 'm2d-engine';
 import { Scenery, BACK, FRONT, hash, mod } from './scenery.ts';
 import type { ActorBody, ActorSprite, VisibleArea, VisibleArea2D } from '../engineTypes.ts';
 
@@ -132,14 +132,14 @@ export class ParticleField extends Scenery {
    * 3D: what the scene collects into the frame for the renderer to draw,
    * as it collects a light. Undefined in a 2D level, which draws its own.
    */
-  particles: Record<string, unknown> | undefined;
+  override particles: Entity['particles'];
 
   constructor(body: ActorBody, sprite: ActorSprite, game: M2D, options: ParticleFieldOptions = {}) {
     const kind = options.kind ?? '';
     super(body, sprite, game, BEHIND.has(kind) ? BACK : FRONT);
     if (game.physics.dimensions === 3) {
-      // Only what the scene set: the renderer's record fills the rest from its kind (particles.js).
-      this.particles = Object.fromEntries(Object.entries(options).filter(([key]) => key !== 'seed'));
+      // Only what the scene set: the renderer's record fills the rest from its kind (particles.ts).
+      this.particles = Object.fromEntries(Object.entries(options).filter(([key]) => key !== 'seed')) as Entity['particles'];
     } else if (is2D(kind)) {
       this.field = { ...FIELD_DEFAULTS_2D[kind], ...options, kind };
     }

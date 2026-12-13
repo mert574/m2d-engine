@@ -103,7 +103,7 @@ For what changes on a touchscreen and how to build on-screen controls, see [Touc
 
 ## Synthetic input
 
-`game.input.push(record)` queues an input record as if it came from the browser, and `game.input.flush()` delivers everything queued. On-screen touch controls, replays and tests use it. The record shape is documented in `packages/engine/src/core/input/pointerSource.js`.
+`game.input.push(record)` queues an input record as if it came from the browser, and `game.input.flush()` delivers everything queued. On-screen touch controls, replays and tests use it. The record shape is documented in `packages/engine/src/core/input/pointerSource.ts`.
 
 ## Input in the tick
 

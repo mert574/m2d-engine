@@ -4,7 +4,7 @@
  * Plain data, actors and pure functions: nothing here touches a browser.
  */
 
-import { SCENE_VERSION } from '../../src/core/sceneLoader.js';
+import { SCENE_VERSION } from '../../src/core/sceneLoader.ts';
 import { Entity } from '../../src/core/entity.ts';
 import { Trigger } from '../../src/actors/trigger.ts';
 import { PointerMove } from '../../src/constraints/pointerMove.ts';

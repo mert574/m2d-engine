@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { makeTestGame, makeBody } from '../src/testing/testGame.js';
 import { Entity } from '../src/core/entity.ts';
 import { SpriteSheet } from '../src/core/spriteSheet.ts';
-import { SceneLoader, SCENE_VERSION } from '../src/core/sceneLoader.js';
+import { SceneLoader, SCENE_VERSION } from '../src/core/sceneLoader.ts';
 import { SoundManager } from '../src/core/soundManager.ts';
 import { Quest } from '../src/core/quest.ts';
 import { Angle, DIRECTIONS_8 } from '../src/core/math.ts';

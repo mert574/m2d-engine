@@ -2,8 +2,8 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { M2D } from '../src/core/m2d.js';
 import { Entity } from '../src/core/entity.ts';
 import { initPhysics } from '../src/core/physics/index.ts';
-import { SceneLoader, SCENE_VERSION } from '../src/core/sceneLoader.js';
-import { actorPropertiesSchema } from '../src/core/sceneSchema.js';
+import { SceneLoader, SCENE_VERSION } from '../src/core/sceneLoader.ts';
+import { actorPropertiesSchema } from '../src/core/sceneSchema.ts';
 import { fieldsOf } from '../src/core/schema.ts';
 import { s } from '../src/core/schema.ts';
 

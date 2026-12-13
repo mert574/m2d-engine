@@ -17,7 +17,7 @@
  * References between assets are by uid, the identity that survives a
  * rename. References from a scene are by local name, bound in its `uses`
  * block, so scene files stay legible — Godot's `ext_resource` does the
- * same. See `assets.js` for the database and `sceneSchema.js` for `uses`.
+ * same. See `assets.js` for the database and `sceneSchema.ts` for `uses`.
  */
 
 import { s, type SchemaOptions, type RefineContext } from './schema.ts';

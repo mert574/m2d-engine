@@ -4,7 +4,7 @@ Screen-space components from `m2d-engine/core/ui/`. Every component takes a sing
 
 ## UIElement
 
-`new UIElement(options)` from `uiElement.js`. The base class: a box in a tree.
+`new UIElement(options)` from `uiElement.ts`. The base class: a box in a tree.
 
 ### Box
 
@@ -74,7 +74,7 @@ An element is a hit target only when it has a positive `width` and `height`.
 
 ## UIPanel
 
-`new UIPanel(options)` from `panel.js`. A themed surface: the box other chrome sits on.
+`new UIPanel(options)` from `panel.ts`. A themed surface: the box other chrome sits on.
 
 | Option | Default |
 | --- | --- |
@@ -90,7 +90,7 @@ An element is a hit target only when it has a positive `width` and `height`.
 
 ## UIButton
 
-`new UIButton(options)` from `button.js`. Fires `onClick(event)` on release, so a press that slides off is cancelled.
+`new UIButton(options)` from `button.ts`. Fires `onClick(event)` on release, so a press that slides off is cancelled.
 
 | Option | Default |
 | --- | --- |
@@ -112,7 +112,7 @@ An element is a hit target only when it has a positive `width` and `height`.
 
 ## UIMenuItem
 
-`new UIMenuItem(options)` from `menuItem.js`. One line in a game menu: a tracked-out uppercase label with a bar in the margin, not a filled rectangle. A column of `UIButton`s is the clearest single reason a main menu reads as a web page; this is the alternative.
+`new UIMenuItem(options)` from `menuItem.ts`. One line in a game menu: a tracked-out uppercase label with a bar in the margin, not a filled rectangle. A column of `UIButton`s is the clearest single reason a main menu reads as a web page; this is the alternative.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -132,7 +132,7 @@ An element is a hit target only when it has a positive `width` and `height`.
 
 ## UIKeyButton
 
-`new UIKeyButton(options)` from `keyButton.js`. An on-screen key: pressing it pushes a `keydown` for its `code` through `game.input.push`, the seam the real keyboard uses, and releasing it a `keyup`, so any constraint bound to that code moves on a touchscreen and a replay that records keys records the thumb too. The pointer that pressed it releases it wherever it lifts, cancelled or not, and each finger holds its own button.
+`new UIKeyButton(options)` from `keyButton.ts`. An on-screen key: pressing it pushes a `keydown` for its `code` through `game.input.push`, the seam the real keyboard uses, and releasing it a `keyup`, so any constraint bound to that code moves on a touchscreen and a replay that records keys records the thumb too. The pointer that pressed it releases it wherever it lifts, cancelled or not, and each finger holds its own button.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -148,7 +148,7 @@ Fields: `held`, `code`. Methods: `press()`, `release()`. A game registers it as 
 
 ## UIText
 
-`new UIText(options)` from `text.js`. Measures itself, so it has a real box and can be nested and hit-tested.
+`new UIText(options)` from `text.ts`. Measures itself, so it has a real box and can be nested and hit-tested.
 
 | Option | Default |
 | --- | --- |
@@ -169,7 +169,7 @@ Fields: `held`, `code`. Methods: `press()`, `release()`. A game registers it as 
 
 ## UIImage
 
-`new UIImage(options)` from `Image.js`.
+`new UIImage(options)` from `Image.ts`.
 
 | Option | Default |
 | --- | --- |
@@ -182,7 +182,7 @@ Fields: `held`, `code`. Methods: `press()`, `release()`. A game registers it as 
 
 ## UIRectangle
 
-`new UIRectangle(options)` from `Rectangle.js`. A flat shape. For chrome, use `UIPanel`.
+`new UIRectangle(options)` from `Rectangle.ts`. A flat shape. For chrome, use `UIPanel`.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -194,7 +194,7 @@ Fields: `held`, `code`. Methods: `press()`, `release()`. A game registers it as 
 
 ## Stack
 
-`new Stack(options)` from `layout/stack.js`. Lays children out in a row or a column, writing their offsets and pinning their `anchor` and `pivot` to `top-left`, so setting a child's `x` inside a stack has no effect.
+`new Stack(options)` from `layout/stack.ts`. Lays children out in a row or a column, writing their offsets and pinning their `anchor` and `pivot` to `top-left`, so setting a child's `x` inside a stack has no effect.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -213,11 +213,11 @@ Fields: `held`, `code`. Methods: `press()`, `release()`. A game registers it as 
 
 ## Spacer
 
-`new Spacer(options)` from `layout/stack.js`. Blank space in a stack, sized by `size` (a number or token). Never a hit target.
+`new Spacer(options)` from `layout/stack.ts`. Blank space in a stack, sized by `size` (a number or token). Never a hit target.
 
 ## Grid
 
-`new Grid(options)` from `layout/grid.js`. Uniform cells on a fixed column count, wrapping to new rows.
+`new Grid(options)` from `layout/grid.ts`. Uniform cells on a fixed column count, wrapping to new rows.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -231,7 +231,7 @@ Fields: `held`, `code`. Methods: `press()`, `release()`. A game registers it as 
 
 ## UIScreen
 
-`new UIScreen(options)` from `screen.js`. A named piece of UI above the game, pushed onto `game.ui`. Its frame is the whole display, and it is never itself a hit target.
+`new UIScreen(options)` from `screen.ts`. A named piece of UI above the game, pushed onto `game.ui`. Its frame is the whole display, and it is never itself a hit target.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -253,7 +253,7 @@ Fields: `held`, `code`. Methods: `press()`, `release()`. A game registers it as 
 
 ## ScreenStack
 
-`game.ui` from `screenStack.js`. Holds the screens and the debug layer. Replaces the old `game.overlays`.
+`game.ui` from `screenStack.ts`. Holds the screens and the debug layer. Replaces the old `game.overlays`.
 
 | Member | Meaning |
 | --- | --- |
@@ -274,7 +274,7 @@ Drawing runs bottom-up: scene UI, then screens from the bottom of the stack, the
 
 ## FocusManager
 
-`screen.focus` from `focus.js`. Keyboard and gamepad navigation over one subtree.
+`screen.focus` from `focus.ts`. Keyboard and gamepad navigation over one subtree.
 
 | Member | Meaning |
 | --- | --- |
@@ -292,7 +292,7 @@ An element takes part only with `focusable: true`, and only while visible and en
 
 ## MotionManager
 
-`game.motion` from `motion.js`. The one place UI interpolates. Ticked by the engine loop outside the pause gate, so a menu over a frozen game still animates.
+`game.motion` from `motion.ts`. The one place UI interpolates. Ticked by the engine loop outside the pause gate, so a menu over a frozen game still animates.
 
 | Method | Meaning |
 | --- | --- |
@@ -320,7 +320,7 @@ A layout owns its children's offsets and overwrites them every frame, so animate
 
 ## Screen transitions
 
-A screen's `transition` names how it arrives and leaves. From `transitions.js`:
+A screen's `transition` names how it arrives and leaves. From `transitions.ts`:
 
 | Name | Effect |
 | --- | --- |
@@ -364,7 +364,7 @@ In 3D, where the world has its own post stack and no screen blur yet, the screen
 
 ## UIOptionRow
 
-`new UIOptionRow(options)` from `optionRow.js`. A settings row: label on the left, current value on the right.
+`new UIOptionRow(options)` from `optionRow.ts`. A settings row: label on the left, current value on the right.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -381,7 +381,7 @@ A steppable row keeps faint chevrons either side of its value; they brighten wit
 
 ## PerformanceStats
 
-`new PerformanceStats(options)` from `performanceStats.js`. A themed readout on a surface.
+`new PerformanceStats(options)` from `performanceStats.ts`. A themed readout on a surface.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -409,11 +409,11 @@ A steppable row keeps faint chevrons either side of its value; they brighten wit
 
 ## Container
 
-`scene.ui` from `container.js`. A `UIElement` whose box is the whole of UI space, and the root of a scene's tree. Everything it does beyond that is inherited: `add`, `hitTest`, `drawTree` and the rest are all `UIElement`'s. It is never itself a hit target.
+`scene.ui` from `container.ts`. A `UIElement` whose box is the whole of UI space, and the root of a scene's tree. Everything it does beyond that is inherited: `add`, `hitTest`, `drawTree` and the rest are all `UIElement`'s. It is never itself a hit target.
 
 ## Theme tokens
 
-`createTheme(overrides)` from `theme.js` builds the token tree. `game.theme` holds the game's; elements reach it by walking to the root, so replacing it restyles everything on the next frame.
+`createTheme(overrides)` from `theme.ts` builds the token tree. `game.theme` holds the game's; elements reach it by walking to the root, so replacing it restyles everything on the next frame.
 
 Any string beginning with `$` is a dotted path into the tree, resolved wherever a colour, size, family, weight, radius, border width or shadow is accepted, including inside gradient stops. Anything else passes through, so a literal always works.
 
@@ -464,7 +464,7 @@ The engine ships [Exo](https://fonts.google.com/specimen/Exo) as a variable font
 
 ## SettingsMenu
 
-`new SettingsMenu(game, options)` from `settingsMenu.js`. A `UIScreen` built from `UIOptionRow`s in a `Stack` on a plate, with section captions and a footer that describes the focused row. It fits itself to the UI space on open, so the same menu serves a 640-wide game and a 1280-wide one. Constructing it registers the hotkey and sets `game.settings`; it shows nothing until opened. See [The settings menu](../guide/display#the-settings-menu).
+`new SettingsMenu(game, options)` from `settingsMenu.ts`. A `UIScreen` built from `UIOptionRow`s in a `Stack` on a plate, with section captions and a footer that describes the focused row. It fits itself to the UI space on open, so the same menu serves a 640-wide game and a 1280-wide one. Constructing it registers the hotkey and sets `game.settings`; it shows nothing until opened. See [The settings menu](../guide/display#the-settings-menu).
 
 | Member | Meaning |
 | --- | --- |

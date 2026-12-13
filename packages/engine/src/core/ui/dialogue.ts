@@ -39,6 +39,8 @@ export interface UIDialogueOptions extends UIElementOptions {
 export class UIDialogue extends UIElement {
   charsPerSecond: number;
   advanceHint: string;
+  /** The input action that advances a HUD's dialogue, set by the HUD; empty when game code advances it. */
+  declare advanceAction?: string;
   clock: (() => number) | null;
   speaker: string;
   lines: string[];

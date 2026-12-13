@@ -165,7 +165,7 @@ The player's [choices](../guide/editor#the-project-file), as the `choices` optio
 
 ## Random numbers
 
-`game.rng` is a seeded generator (mulberry32) from `core/rng.js`. Simulation code draws from it instead of `Math.random()`, so a level plays the same every time it is entered and a replay reproduces. It restarts from the `seed` option on every scene load and `reset()`.
+`game.rng` is a seeded generator (mulberry32) from `core/rng.ts`. Simulation code draws from it instead of `Math.random()`, so a level plays the same every time it is entered and a replay reproduces. It restarts from the `seed` option on every scene load and `reset()`.
 
 | Member | Meaning |
 | --- | --- |

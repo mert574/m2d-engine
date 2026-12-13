@@ -6,7 +6,7 @@ import { initPhysics } from '../src/core/physics/index.ts';
 import { InputSchema, InputGate, ViolationMeter } from '../src/net/input.ts';
 import { Replicator, applyState } from '../src/net/replication.ts';
 import { NetClient } from '../src/net/client.ts';
-import { SCENE_VERSION } from '../src/core/sceneLoader.js';
+import { SCENE_VERSION } from '../src/core/sceneLoader.ts';
 import { Quat } from '../src/core/math.ts';
 
 /**

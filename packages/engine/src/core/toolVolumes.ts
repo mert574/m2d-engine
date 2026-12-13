@@ -13,7 +13,7 @@ interface ToolLook { color: string; label: string }
 /** The members of a 3D scene this module draws through. */
 interface ToolScene {
   game: M2D;
-  meshMaterial(options: { opacity: number; emissiveColor: string; emissive: number }): Material3D;
+  meshMaterial(options: { opacity: number; emissiveColor: string; emissive: number }): Material3D | null;
 }
 
 /**

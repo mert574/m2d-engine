@@ -6,10 +6,7 @@ import type { SchemaDescriptor } from '../core/schema.ts';
 /** The hit shapes an interactive entity can declare. */
 export type HitArea = 'body' | { width: number; height: number } | { radius: number };
 
-/**
- * A routed pointer event as the input router delivers it; the full shape
- * is the input manager's (core/input, still JavaScript this phase).
- */
+/** What a handler reads of a routed pointer event; the router's `RoutedEvent` is the whole of it. */
 export interface InteractiveEvent {
   type: string;
   world: { x: number; y: number };

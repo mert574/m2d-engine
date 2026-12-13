@@ -3,7 +3,7 @@ import { makeTestGame, makeBody } from '../src/testing/testGame.js';
 import { Projection } from '../src/core/projection.ts';
 import { Entity } from '../src/core/entity.ts';
 import { SpriteSheet } from '../src/core/spriteSheet.ts';
-import { SceneLoader, SCENE_VERSION } from '../src/core/sceneLoader.js';
+import { SceneLoader, SCENE_VERSION } from '../src/core/sceneLoader.ts';
 import { LayerManager } from '../src/core/layerManager.ts';
 import { KeyboardControl } from '../src/constraints/keyboardControl.ts';
 import { PointerMove } from '../src/constraints/pointerMove.ts';

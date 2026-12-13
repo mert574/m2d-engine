@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Choices } from '../src/core/choices.ts';
 import { M2D } from '../src/core/m2d.js';
 import { initPhysics } from '../src/core/physics/index.ts';
-import { SCENE_VERSION } from '../src/core/sceneLoader.js';
+import { SCENE_VERSION } from '../src/core/sceneLoader.ts';
 
 /**
  * A player's choices: declared by the project, recorded by a screen, kept

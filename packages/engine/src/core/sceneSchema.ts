@@ -18,13 +18,33 @@
  * has to exist in *its own* spritesheet, and a button must do exactly one
  * thing.
  *
- * See `schema.js` for the descriptor vocabulary.
+ * See `schema.ts` for the descriptor vocabulary.
  */
 
 import { s } from './schema.ts';
 import { ANCHOR_ORIGINS } from './ui/uiElement.ts';
+import type { AnchorName } from './ui/uiElement.ts';
 import { PROJECTION_TYPES } from './projection.ts';
 import { choiceValue } from './projectSchema.ts';
+import type { ActorClass, ConstraintClass } from './builtins.ts';
+import type { Choices, ChoiceValue } from './choices.ts';
+import type { Constraint } from './constraint.ts';
+import type { Infer, RefineContext, SchemaDescriptor, SchemaOptions, SelectContext } from './schema.ts';
+
+/** What the scene loader hands the schema besides the document: its own namespaces and the game's registries. */
+export interface SceneSchemaContext {
+  spritesheets: Record<string, SpriteSheetConfig>;
+  prefabs: Record<string, PrefabConfig>;
+  constraintTypes: ReadonlyMap<string, ConstraintClass> | null;
+  actors: ReadonlyMap<string, ActorClass> | null;
+  choices: Choices | null;
+}
+
+/** Reports a problem at a path. Throws. */
+export type Fail = RefineContext['fail'];
+
+/** The loader's context; a tool walking the schema on its own may pass a part of it, or none. */
+const sceneContext = (ctx: { context?: unknown }) => (ctx.context ?? {}) as Partial<SceneSchemaContext>;
 
 /**
  * The scene format version this engine reads and writes. A scene declares
@@ -50,12 +70,12 @@ const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
  * one that stays the same when objects are reordered or the file is saved
  * again.
  */
-const identity = (label) => s.string({
+const identity = (label: string) => s.string({
   required: true,
   nonEmpty: true,
   pattern: ID_PATTERN,
   label,
-  message: value => (typeof value === 'string' && value
+  message: (value: unknown) => (typeof value === 'string' && value
     ? `'${value}' is not a valid id: letters, digits, '-', '_' and '.', starting with a letter or digit`
     : 'missing or non-string id')
 });
@@ -65,8 +85,8 @@ const identity = (label) => s.string({
  * means a reference to it is ambiguous and an editor cannot tell them
  * apart.
  */
-function checkUniqueIds(entries, fail) {
-  const seen = new Set();
+function checkUniqueIds(entries: Array<{ id: string; path: string }>, fail: Fail): void {
+  const seen = new Set<string>();
   for (const { id, path } of entries) {
     if (seen.has(id)) fail(path, `duplicate id '${id}'`);
     seen.add(id);
@@ -74,38 +94,38 @@ function checkUniqueIds(entries, fail) {
 }
 
 /** Physics body types `createEntity` understands. */
-export const BODY_TYPES = ['static', 'dynamic', 'kinematic', 'character'];
+export const BODY_TYPES = ['static', 'dynamic', 'kinematic', 'character'] as const;
 
 /** Collider shapes `createEntity` understands, by the scene's dimension. */
 export const BODY_SHAPES = {
   2: ['box', 'circle', 'capsule'],
   3: ['box', 'sphere', 'capsule', 'cylinder']
-};
+} as const;
 
 /** Shapes a 3D prefab's `mesh` may draw: the colliders', plus a flat plane. */
-export const MESH_SHAPES = [...BODY_SHAPES[3], 'plane'];
+export const MESH_SHAPES = [...BODY_SHAPES[3], 'plane'] as const;
 
 /** Kinds of light a 3D prefab may carry. The sun is the scene's, not a prefab's. */
-export const LIGHT_TYPES = ['point', 'spot'];
+export const LIGHT_TYPES = ['point', 'spot'] as const;
 
 /** Dimensions a level can be simulated in. See `world.dimensions`. */
-export const DIMENSIONS = [2, 3];
+export const DIMENSIONS = [2, 3] as const;
 
 /** Button variants `setupUIScene` understands. */
-export const BUTTON_VARIANTS = ['primary', 'secondary', 'ghost', 'danger'];
+export const BUTTON_VARIANTS = ['primary', 'secondary', 'ghost', 'danger'] as const;
 
 /** Entity draw orders `Scene` understands. See Entity.depth. */
-export const SORT_MODES = ['depth', 'insertion'];
+export const SORT_MODES = ['depth', 'insertion'] as const;
 
 /** Default object size when a layer object gives none. */
 export const DEFAULT_OBJECT_SIZE = 32;
 
-const list = values => values.join(', ');
+const list = (values: readonly unknown[]) => values.join(', ');
 
 // === Shared pieces ===
 
 /** A world vector. `z` means something only in a 3D level; see checkDimension. */
-const vector = (label) => s.object({
+const vector = (label: string) => s.object({
   x: s.number({ required: true }),
   y: s.number({ required: true }),
   z: s.number()
@@ -129,13 +149,13 @@ const vector = (label) => s.object({
  * it declares none. `actorOf` finds the actor's name from where the block
  * sits — on a placed object, through its prefab; on a prefab, its own.
  */
-const propertiesOf = (actorOf, description) => s.dynamic((value, ctx) => {
-  const ActorClass = ctx.context?.actors?.get(actorOf(ctx)) ?? null;
+const propertiesOf = (actorOf: (ctx: SelectContext) => string | undefined, description: string) => s.dynamic((_value, ctx) => {
+  const ActorClass = sceneContext(ctx).actors?.get(actorOf(ctx)!) ?? null;
   return actorPropertyFields(ActorClass) ? actorPropertiesSchema(ActorClass) : null;
 }, { label: 'Properties', description });
 
 const actorProperties = propertiesOf(
-  (ctx) => ctx.context?.prefabs?.[ctx.parent?.prefab]?.actor,
+  (ctx) => sceneContext(ctx).prefabs?.[(ctx.parent as Partial<ObjectConfig> | undefined)?.prefab!]?.actor,
   "Passed to the actor's constructor"
 );
 
@@ -145,7 +165,7 @@ const actorProperties = propertiesOf(
  * times says which art and which numbers it is made of once.
  */
 const prefabProperties = propertiesOf(
-  (ctx) => ctx.parent?.actor,
+  (ctx) => (ctx.parent as Partial<PrefabConfig> | undefined)?.actor,
   "Defaults for every object of this prefab; a placed object's own win"
 );
 
@@ -154,7 +174,7 @@ const prefabProperties = propertiesOf(
  * the engine accepts loosely — a size that may also be a `$token` theme
  * reference. Validated as "anything", hinted for the inspector.
  */
-const styled = (editor, label) => s.any({ editor, label });
+const styled = (editor: string, label?: string) => s.any({ editor, label });
 
 // === Assets ===
 
@@ -176,7 +196,7 @@ const SPRITESHEET = s.object({
 
 /** A model a 3D level draws: a glTF 2.0 `.glb`, in metres, y up. */
 /** An axis range, for a model's declared bounds. */
-const vec3 = (options = {}) => s.object({
+const vec3 = <const O extends SchemaOptions = {}>(options?: O) => s.object({
   x: s.number({ required: true }), y: s.number({ required: true }), z: s.number({ required: true })
 }, options);
 
@@ -210,7 +230,7 @@ const IMAGE = s.object({
  * A baked navmesh: the Detour binary the editor's bake wrote for one of
  * the project's nav agents (the record key), and the stamp of what it was
  * baked from. At load the stamp is recomputed from the built level, and a
- * mesh that no longer matches is reported. See core/nav/nav.js.
+ * mesh that no longer matches is reported. See core/nav/nav.ts.
  */
 const NAVMESH = s.object({
   url: s.string({ required: true, nonEmpty: true, description: 'The baked .navmesh file, relative to the game\'s basePath' }),
@@ -230,15 +250,15 @@ const ASSETS = s.object({
 // === World ===
 
 const PROJECTION = s.union([
-  s.enumOf(PROJECTION_TYPES, { match: value => typeof value === 'string' }),
+  s.enumOf(PROJECTION_TYPES, { match: (value: unknown): boolean => typeof value === 'string' }),
   s.object({
     type: s.enumOf(PROJECTION_TYPES, { required: true }),
     ratio: s.number({ positive: true })
-  }, { match: value => typeof value === 'object' && value !== null })
-], { message: value => `expected one of ${list(PROJECTION_TYPES)}, got ${JSON.stringify(value)}` });
+  }, { match: (value: unknown): boolean => typeof value === 'object' && value !== null })
+], { message: (value: unknown) => `expected one of ${list(PROJECTION_TYPES)}, got ${JSON.stringify(value)}` });
 
 /** A CSS colour, as everywhere in a scene file. */
-const colour = (options = {}) => s.string({ editor: 'color', ...options });
+const colour = (options: SchemaOptions = {}) => s.string({ editor: 'color', ...options });
 
 /**
  * How the level is seen: the camera's configuration, applied when the
@@ -257,9 +277,9 @@ const CAMERA = s.object({
   roomSize: s.object({ width: s.number({ positive: true, unit: 'px' }), height: s.number({ positive: true, unit: 'px' }) },
     { label: 'Room size', description: '2D rooms mode: the room the view snaps to; the view\'s own size by default' }),
   bounds: s.union([
-    s.enumOf(['world'], { match: value => typeof value === 'string' }),
+    s.enumOf(['world'], { match: (value: unknown): boolean => typeof value === 'string' }),
     s.object({ left: s.number({ required: true }), top: s.number({ required: true }), right: s.number({ required: true }), bottom: s.number({ required: true }) },
-      { match: value => typeof value === 'object' && value !== null })
+      { match: (value: unknown): boolean => typeof value === 'object' && value !== null })
   ], { description: '2D: "world" for the world\'s size, or a rectangle in px', message: 'must be "world" or { left, top, right, bottom }' }),
   followRotation: s.boolean({ label: 'Follow rotation', description: '2D: turn with the target' }),
   rotationLerp: s.number({ min: 0, max: 1, label: 'Rotation lerp' }),
@@ -340,18 +360,18 @@ const POST = s.object({
 }, { label: 'Post effects' });
 
 /** The events a rule may watch for. */
-export const RULE_EVENTS = ['start', 'collected', 'enter', 'death', 'count', 'action', 'emit', 'notify'];
+export const RULE_EVENTS = ['start', 'collected', 'enter', 'death', 'count', 'action', 'emit', 'notify'] as const;
 
 /** The actions a rule may take. */
-export const RULE_ACTIONS = ['notice', 'objective', 'say', 'sound', 'unseal', 'remove', 'set', 'count', 'switch', 'gameOver', 'cycle', 'camera'];
+export const RULE_ACTIONS = ['notice', 'objective', 'say', 'sound', 'unseal', 'remove', 'set', 'count', 'switch', 'gameOver', 'cycle', 'camera'] as const;
 
 /**
  * What a `notify` rule may do: it runs where the player's screen is (on a
  * client too), so it changes what is shown and heard, never the world.
  */
-export const PRESENTATION_ACTIONS = ['notice', 'objective', 'say', 'sound', 'switch', 'camera'];
+export const PRESENTATION_ACTIONS = ['notice', 'objective', 'say', 'sound', 'switch', 'camera'] as const;
 
-/** What a rule watches for; see core/rules.js. */
+/** What a rule watches for; see core/rules.ts. */
 const RULE_WHEN = s.tagged('event', {
   start: s.object({ event: s.string({ required: true }) }),
   collected: s.object({ event: s.string({ required: true }), prefab: s.ref('prefab', { required: true, description: 'Fires when no object of this prefab is left' }) }),
@@ -370,9 +390,9 @@ const RULE_WHEN = s.tagged('event', {
   action: s.object({ event: s.string({ required: true }), action: s.string({ required: true, description: 'A named input action of the project (input.actions), pressed this tick' }) }),
   emit: s.object({ event: s.string({ required: true }), name: s.string({ required: true, description: 'A world event game code raises with game.events.emit' }) }),
   notify: s.object({ event: s.string({ required: true }), name: s.string({ required: true, description: 'An event the simulation tells the local player with player.notify; heard on a client too' }) })
-}, { label: 'When', message: value => `unknown event ${JSON.stringify(value)} (known: ${list(RULE_EVENTS)})` });
+}, { label: 'When', message: (value: unknown) => `unknown event ${JSON.stringify(value)} (known: ${list(RULE_EVENTS)})` });
 
-/** What a rule does; see core/rules.js. */
+/** What a rule does; see core/rules.ts. */
 const RULE_ACTION = s.tagged('do', {
   notice: s.object({ do: s.string({ required: true }), text: s.string({ required: true }), seconds: s.number({ positive: true }), element: s.string({ description: 'A notice element\'s id; the first one by default' }) }),
   objective: s.object({ do: s.string({ required: true }), text: s.string({ required: true }), element: s.string({ initial: 'objective', description: 'A text element\'s id' }) }),
@@ -405,7 +425,7 @@ const RULE_ACTION = s.tagged('do', {
     do: s.string({ required: true }),
     left: s.number({ unit: 'px' }), top: s.number({ unit: 'px' }), right: s.number({ unit: 'px' }), bottom: s.number({ unit: 'px' })
   }, { description: 'Move these edges of the camera\'s bounds, keeping the rest: a locked section opening' })
-}, { label: 'Action', message: value => `unknown action ${JSON.stringify(value)} (known: ${list(RULE_ACTIONS)})` });
+}, { label: 'Action', message: (value: unknown) => `unknown action ${JSON.stringify(value)} (known: ${list(RULE_ACTIONS)})` });
 
 const RULE = s.object({
   id: s.string({ pattern: ID_PATTERN, description: 'A name other rules sequence against with after and before' }),
@@ -414,7 +434,7 @@ const RULE = s.object({
   once: s.boolean({ default: true, description: 'Fire once, or every tick the event holds' }),
   after: s.array(s.string(), { description: 'Rule ids that must have fired before this one can' }),
   before: s.array(s.string(), { description: 'Rule ids whose firing ends this one' })
-}, { refine(rule, { path, fail }) { if (!rule.when) fail(`${path}.when`, 'a rule needs an event to watch for'); } });
+}, { refine(rule: { when?: unknown }, { path, fail }: RefineContext) { if (!rule.when) fail(`${path}.when`, 'a rule needs an event to watch for'); } });
 
 /**
  * A day and night cycle (or any turn of the light): named looks the level
@@ -436,7 +456,7 @@ const CYCLE = s.object({
 /**
  * What a meter or a post binding reads: a constraint's fields on an object
  * (the player's health by default), as `current / max` or as a ratio
- * already between 0 and 1. See binding.js.
+ * already between 0 and 1. See binding.ts.
  */
 const BINDING = s.object({
   object: s.string({ initial: 'player', description: 'An object id, or "player"' }),
@@ -514,7 +534,7 @@ const WORLD = s.object({
  * do. `static params` records a default as `initial`, which validation
  * ignores and an inspector shows.
  */
-export function constraintParamsSchema(ConstraintClass) {
+export function constraintParamsSchema(ConstraintClass?: { params?: typeof Constraint.params } | null) {
   return s.object(ConstraintClass?.params ?? {});
 }
 
@@ -524,18 +544,15 @@ export function constraintParamsSchema(ConstraintClass) {
  * bases said rather than restating it, the way `static replicated` works.
  * Null when nothing in the chain declares any, which is what tells the
  * loader to leave the bag unchecked.
- * @param {Function} ActorClass
- * @returns {object|null}
  */
-export function actorPropertyFields(ActorClass) {
+export function actorPropertyFields(ActorClass: unknown): Record<string, SchemaDescriptor> | null {
   if (typeof ActorClass !== 'function') return null;
-  let fields = null;
-  const chain = [];
-  for (let c = ActorClass; c && c !== Function.prototype; c = Object.getPrototypeOf(c)) {
-    if (Object.prototype.hasOwnProperty.call(c, 'properties') && c.properties) chain.unshift(c.properties);
+  const chain: Array<Record<string, SchemaDescriptor>> = [];
+  for (let c: object = ActorClass; c && c !== Function.prototype; c = Object.getPrototypeOf(c)) {
+    const own = Object.prototype.hasOwnProperty.call(c, 'properties') && (c as ActorClass).properties;
+    if (own) chain.unshift(own);
   }
-  for (const own of chain) fields = { ...fields, ...own };
-  return fields;
+  return chain.length ? Object.assign({}, ...chain) : null;
 }
 
 /**
@@ -545,9 +562,8 @@ export function actorPropertyFields(ActorClass) {
  *
  * Defaults are recorded as `initial` for the same reason constraints do
  * it: a scene that sets one property must not thereby reset the rest.
- * @param {Function} ActorClass
  */
-export function actorPropertiesSchema(ActorClass) {
+export function actorPropertiesSchema(ActorClass: unknown) {
   return s.object(actorPropertyFields(ActorClass) ?? {});
 }
 
@@ -560,12 +576,12 @@ export function actorPropertiesSchema(ActorClass) {
  * declared — which is how a single placed guard patrols faster than the
  * rest without a new prefab.
  */
-function constraintEntry(inheritedType) {
+function constraintEntry(inheritedType: string | null | undefined) {
   return s.object({
     type: s.ref('constraint', { label: 'Constraint' }),
-    params: s.dynamic((value, ctx) => {
-      const type = ctx.parent?.type ?? inheritedType;
-      const ConstraintClass = type ? ctx.context?.constraintTypes?.get(type) : null;
+    params: s.dynamic((_value, ctx) => {
+      const type = (ctx.parent as ConstraintConfig | undefined)?.type ?? inheritedType;
+      const ConstraintClass = type ? sceneContext(ctx).constraintTypes?.get(type) : null;
       // Nothing names a class here: the entry retunes a constraint its
       // actor attached in code, or there is no registry to ask because the
       // loader has no game. Either way the params are checked when they
@@ -593,9 +609,9 @@ const CONSTRAINTS = s.record(constraintEntry(null), {
  * knowable from this document, so the override's params are checked here
  * rather than left to load time — which is most of them.
  */
-const OBJECT_CONSTRAINTS = s.dynamic((value, ctx) => {
-  const declared = ctx.context?.prefabs?.[ctx.parent?.prefab]?.constraints;
-  return s.record(s.dynamic((entry, entryCtx) => constraintEntry(declared?.[entryCtx.key]?.type)));
+const OBJECT_CONSTRAINTS = s.dynamic((_value, ctx): SchemaDescriptor => {
+  const declared = sceneContext(ctx).prefabs?.[(ctx.parent as Partial<ObjectConfig> | undefined)?.prefab!]?.constraints;
+  return s.record(s.dynamic((_entry, entryCtx) => constraintEntry(declared?.[entryCtx.key!]?.type)));
 }, { label: 'Constraints' });
 
 // === Prefabs ===
@@ -688,9 +704,9 @@ const PREFAB = s.object({
 }, {
   // An animation belongs to *this* prefab's sheet, so it cannot be a plain
   // `ref` — the namespace depends on a sibling field.
-  refine(prefab, { path, fail, context }) {
+  refine(prefab: { spritesheet?: string; defaultAnimation?: string }, { path, fail, context }: RefineContext) {
     if (prefab.defaultAnimation === undefined) return;
-    const animations = context.spritesheets?.[prefab.spritesheet]?.animations;
+    const animations = sceneContext({ context }).spritesheets?.[prefab.spritesheet!]?.animations;
     // A sheet with no `animations` block gets a single 'default' frame at
     // load time, so there is nothing to check against.
     if (!animations) return;
@@ -730,7 +746,7 @@ const OBJECT = s.object({
   width: s.number({ positive: true, unit: 'px', default: DEFAULT_OBJECT_SIZE }),
   height: s.number({ positive: true, unit: 'px', default: DEFAULT_OBJECT_SIZE }),
   depth: s.number({ positive: true, unit: 'px', description: 'Three-dimensional levels only' }),
-  angle: s.number({ unit: 'rad', message: value => `must be a number (radians), got ${JSON.stringify(value)}` }),
+  angle: s.number({ unit: 'rad', message: (value: unknown) => `must be a number (radians), got ${JSON.stringify(value)}` }),
   rotation: s.tuple([s.number(), s.number(), s.number(), s.number()], {
     label: 'Rotation',
     editor: 'rotation',
@@ -768,13 +784,13 @@ const PROP_INSTANCE = s.tuple(
  * instance's origin — a tree wants a trunk-sized cylinder, not its canopy.
  */
 const PROP_COLLIDER = s.union([
-  s.enumOf(['none', 'bounds'], { match: value => typeof value === 'string' }),
+  s.enumOf(['none', 'bounds'], { match: (value: unknown): boolean => typeof value === 'string' }),
   s.object({
     shape: s.enumOf(['box', 'cylinder', 'sphere'], { required: true }),
     width: s.number({ positive: true, unit: 'm', required: true }),
     height: s.number({ positive: true, unit: 'm', required: true }),
     depth: s.number({ positive: true, unit: 'm' })
-  }, { match: value => typeof value === 'object' && value !== null })
+  }, { match: (value: unknown): boolean => typeof value === 'object' && value !== null })
 ], { message: 'must be "none", "bounds" or { "shape", "width", "height", "depth" }' });
 
 const PROP = s.object({
@@ -842,9 +858,9 @@ const PATH = s.object({
 // === Tile layers ===
 
 const PARALLAX = s.union([
-  s.number({ match: value => typeof value === 'number' }),
+  s.number({ match: (value: unknown): boolean => typeof value === 'number' }),
   s.object({ x: s.number(), y: s.number() },
-    { match: value => typeof value === 'object' && value !== null })
+    { match: (value: unknown): boolean => typeof value === 'object' && value !== null })
 ], { message: 'must be a number or { "x", "y" }' });
 
 /**
@@ -855,9 +871,9 @@ const PARALLAX = s.union([
  */
 const TILE_CELL = s.union([
   s.tuple([s.integer({ label: 'Column' }), s.integer({ label: 'Row' })],
-    { match: value => Array.isArray(value) && value.length === 2, message: 'must be a [column, row] pair of integers' }),
+    { match: (value: unknown): boolean => Array.isArray(value) && value.length === 2, message: 'must be a [column, row] pair of integers' }),
   s.tuple([s.integer({ label: 'Column' }), s.integer({ label: 'Row' }), s.integer({ label: 'Tile X' }), s.integer({ label: 'Tile Y' })],
-    { match: value => Array.isArray(value) && value.length === 4, message: 'must be a [column, row, tileX, tileY] tuple of integers' })
+    { match: (value: unknown): boolean => Array.isArray(value) && value.length === 4, message: 'must be a [column, row, tileX, tileY] tuple of integers' })
 ], { message: 'must be [column, row] or [column, row, tileX, tileY]' });
 
 const TILE_LAYER = s.object({
@@ -882,33 +898,35 @@ const BACKGROUND = s.object({
 
 // === UI elements ===
 
-const ANCHORS = Object.keys(ANCHOR_ORIGINS);
+const ANCHORS = Object.keys(ANCHOR_ORIGINS) as AnchorName[];
+
+/** A rect that fills the screen ignores position, so it needs none. */
+const unlessFilling = (element: unknown) => !(element as { fill?: boolean }).fill;
 
 const ELEMENT_COMMON = {
   type: s.string({ required: true }),
   id: identity('Id'),
-  // A rect that fills the screen ignores position, so it needs none.
-  x: s.number({ required: element => !element.fill, unit: 'px' }),
-  y: s.number({ required: element => !element.fill, unit: 'px' }),
+  x: s.number({ required: unlessFilling, unit: 'px' }),
+  y: s.number({ required: unlessFilling, unit: 'px' }),
   anchor: s.enumOf(ANCHORS, {
-    message: value => `unknown anchor ${JSON.stringify(value)} (known: ${list(ANCHORS)})`
+    message: (value: unknown) => `unknown anchor ${JSON.stringify(value)} (known: ${list(ANCHORS)})`
   })
 };
 
 /** How an element arrives or leaves; see ui/sceneEffects.ts. */
-export const ELEMENT_MOTIONS = ['fade', 'slide-up', 'slide-down', 'slide-left', 'slide-right', 'scale', 'drop', 'type'];
+export const ELEMENT_MOTIONS = ['fade', 'slide-up', 'slide-down', 'slide-left', 'slide-right', 'scale', 'drop', 'type'] as const;
 
 /** What a selected element does while selected. */
-export const SELECT_EFFECTS = ['none', 'glow', 'shake', 'pulse', 'lift'];
+export const SELECT_EFFECTS = ['none', 'glow', 'shake', 'pulse', 'lift'] as const;
 
 /** How a whole UI scene arrives and leaves; see ui/transitions.ts. */
-export const SCENE_TRANSITIONS = ['none', 'fade', 'slide-up', 'slide-down', 'scale'];
+export const SCENE_TRANSITIONS = ['none', 'fade', 'slide-up', 'slide-down', 'scale'] as const;
 
 /** The edge a backdrop's wash darkens, where a menu's type sits. */
-export const BACKDROP_WASH_SIDES = ['left', 'right', 'top', 'bottom'];
+export const BACKDROP_WASH_SIDES = ['left', 'right', 'top', 'bottom'] as const;
 
 /** How a menu item shows that it is selected; see ui/menuItem.ts. */
-export const MENU_ITEM_VARIANTS = ['bar', 'bracket', 'underline', 'block', 'dot'];
+export const MENU_ITEM_VARIANTS = ['bar', 'bracket', 'underline', 'block', 'dot'] as const;
 
 const MOTION = s.object({
   motion: s.enumOf(ELEMENT_MOTIONS, { required: true, description: 'type: the text types itself out' }),
@@ -930,7 +948,7 @@ const EFFECTS = s.object({
 /** What every element of a UI scene has. */
 const UI_COMMON = { ...ELEMENT_COMMON, effects: EFFECTS };
 
-/** A choice a button records before whatever else it does; see core/choices.js. */
+/** A choice a button records before whatever else it does; see core/choices.ts. */
 const SET = s.object({
   choice: s.ref('choice', { required: true, label: 'Choice', description: 'A choice the project declares (m2d.project.json choices)' }),
   value: choiceValue({ required: true, description: 'What it is set to: one of the values the choice offers' })
@@ -938,8 +956,8 @@ const SET = s.object({
   label: 'Set',
   description: 'A choice this line records before it switches or acts. A menu opens with the line whose set matches the value in force focused',
   // The value depends on the ref beside it, so it is checked here.
-  refine(set, { path, fail, context }) {
-    const offered = context.choices?.values(set.choice);
+  refine(set: { choice: string; value: ChoiceValue }, { path, fail, context }: RefineContext) {
+    const offered = sceneContext({ context }).choices?.values(set.choice);
     if (offered?.length && !offered.includes(set.value)) {
       fail(`${path}.value`, `${JSON.stringify(set.value)} is not a value '${set.choice}' offers (${offered.map((value) => JSON.stringify(value)).join(', ')})`);
     }
@@ -947,7 +965,7 @@ const SET = s.object({
 });
 
 /** A button does something, switches to one place at most, and the places exist. */
-function refineButton(element, { path, fail }) {
+function refineButton(element: { properties?: { action?: string; onClick?: string; set?: unknown } }, { path, fail }: RefineContext): void {
   const { action, onClick, set } = element.properties ?? {};
   if (action && onClick) {
     fail(path, `has both action '${action}' and onClick '${onClick}'; ` +
@@ -959,7 +977,7 @@ function refineButton(element, { path, fail }) {
 }
 
 /** The kinds of element a UI scene may hold. */
-export const UI_KINDS = ['button', 'menuItem', 'text', 'image', 'rect', 'backdrop', 'component'];
+export const UI_KINDS = ['button', 'menuItem', 'text', 'image', 'rect', 'backdrop', 'component'] as const;
 
 /** A button's own fields, in a UI scene and in a level's HUD alike. */
 const BUTTON_PROPERTIES = s.object({
@@ -1069,12 +1087,12 @@ const ELEMENTS = s.tagged('type', {
     })
   })
 }, {
-  message: (value, _key) => `unknown element type ${JSON.stringify(value)} ` +
+  message: (value: unknown) => `unknown element type ${JSON.stringify(value)} ` +
     `(known: ${list(UI_KINDS)})`
 });
 
 /** The kinds of element a level's HUD may hold. */
-export const HUD_KINDS = ['text', 'notice', 'meter', 'minimap', 'abilityBar', 'dialogue', 'component', 'button', 'image', 'rect'];
+export const HUD_KINDS = ['text', 'notice', 'meter', 'minimap', 'abilityBar', 'dialogue', 'component', 'button', 'image', 'rect'] as const;
 
 /** A style a minimap plots with: what `UIMinimap` draws for one entity. */
 const PLOT_STYLE = {
@@ -1090,14 +1108,14 @@ const PLOT_STYLE = {
  * rest.
  */
 const MINIMAP_PLOT = s.union([
-  s.string({ editor: 'color', match: value => typeof value === 'string' }),
+  s.string({ editor: 'color', match: (value: unknown): boolean => typeof value === 'string' }),
   s.object({
     ...PLOT_STYLE,
     by: s.object({
       property: s.string({ required: true, description: 'Read off the entity' }),
       values: s.record(s.object(PLOT_STYLE), { required: true, description: 'The property\'s value, as text, to the style it takes' })
     }, { description: 'A style per value of an entity property' })
-  }, { match: value => typeof value === 'object' && value !== null })
+  }, { match: (value: unknown): boolean => typeof value === 'object' && value !== null })
 ], { message: 'must be a colour or { shape, color, size, by }' });
 
 /** A level's HUD: the UI scene's elements plus the ones that read the game. */
@@ -1171,7 +1189,7 @@ const HUD_ELEMENTS = s.tagged('type', {
   image: s.object({ ...ELEMENT_COMMON, sprite: s.string({ required: true, editor: 'asset' }), properties: s.object({ width: styled('size'), height: styled('size'), scale: styled('size') }) }),
   rect: s.object({ ...ELEMENT_COMMON, width: styled('size'), height: styled('size'), color: styled('color'), fill: s.boolean({ label: 'Fill the screen' }), properties: s.object({}) })
 }, {
-  message: (value) => `unknown HUD element type ${JSON.stringify(value)} (known: ${list(HUD_KINDS)})`
+  message: (value: unknown) => `unknown HUD element type ${JSON.stringify(value)} (known: ${list(HUD_KINDS)})`
 });
 
 // === Scenes ===
@@ -1215,7 +1233,7 @@ const USES = s.record(s.ref('asset', { required: true, editor: 'asset' }), {
  * Without a registry to ask (a loader with no game) there is nothing to
  * check against.
  */
-function checkActors(level, actors, fail) {
+function checkActors(level: LevelDocument, actors: SceneSchemaContext['actors'] | undefined, fail: Fail): void {
   if (!actors) return;
   const dimensions = level.world?.dimensions ?? 2;
   for (const [name, prefab] of Object.entries(level.prefabs ?? {})) {
@@ -1227,10 +1245,10 @@ function checkActors(level, actors, fail) {
   (level.layers ?? []).forEach((layer, li) => {
     layer.objects.forEach((object, oi) => {
       const prefab = level.prefabs?.[object.prefab];
-      const Actor = prefab ? actors.get(prefab.actor) : null;
+      const Actor = prefab && actors.get(prefab.actor);
       if (typeof Actor?.refineProperties !== 'function') return;
       const where = `layers[${li}].objects[${oi}].properties`;
-      Actor.refineProperties({ ...prefab.properties, ...object.properties }, {
+      Actor.refineProperties({ ...prefab!.properties, ...object.properties }, {
         dimensions,
         fail: (key, message) => fail(`${where}.${key}`, message)
       });
@@ -1247,9 +1265,9 @@ function checkActors(level, actors, fail) {
  * ignored by a 2D level is exactly the failure this format exists to
  * prevent, so it is an error rather than a no-op.
  */
-function checkDimension(level, fail) {
+function checkDimension(level: LevelDocument, fail: Fail): void {
   const dimensions = level.world?.dimensions ?? 2;
-  const shapes = BODY_SHAPES[dimensions];
+  const shapes: readonly string[] = BODY_SHAPES[dimensions];
 
   for (const [name, prefab] of Object.entries(level.prefabs ?? {})) {
     const shape = prefab.physics?.shape;
@@ -1306,7 +1324,7 @@ function checkDimension(level, fail) {
         '(set world.dimensions to 3)');
     }
     layer.objects.forEach((object, oi) => {
-      for (const key of ['z', 'depth', 'rotation']) {
+      for (const key of ['z', 'depth', 'rotation'] as const) {
         if (object[key] !== undefined) {
           fail(`layers[${li}].objects[${oi}].${key}`,
             `'${key}' needs a third axis, and this level is 2D ` +
@@ -1317,7 +1335,7 @@ function checkDimension(level, fail) {
   });
 }
 
-export const LEVEL_SCHEMA = s.object({
+const LEVEL_FIELDS = {
   ...SCENE_COMMON,
   gameType: s.string({ description: 'Free text, unused by the engine' }),
   uses: USES,
@@ -1329,10 +1347,12 @@ export const LEVEL_SCHEMA = s.object({
   tileLayers: s.array(TILE_LAYER),
   paths: s.record(PATH, { label: 'Paths', description: 'Named lines objects follow by name' }),
   hud: s.array(HUD_ELEMENTS, { label: 'HUD', description: 'The overlay drawn over the level: texts, meters, notices, a minimap' })
-}, {
-  refine(level, { fail, context }) {
+};
+
+export const LEVEL_SCHEMA = s.object(LEVEL_FIELDS, {
+  refine(level: LevelDocument, { fail, context }: RefineContext) {
     checkDimension(level, fail);
-    checkActors(level, context?.actors, fail);
+    checkActors(level, sceneContext({ context }).actors, fail);
 
     // Ids are unique across the scene, not per layer: an object keeps its
     // identity when an editor moves it from one layer to another.
@@ -1359,7 +1379,7 @@ export const LEVEL_SCHEMA = s.object({
     // Rules sequence by id: each named once, and every after or before
     // naming one that exists, or the chain would wait forever.
     const rules = level.world?.rules ?? [];
-    const ruleIds = new Set();
+    const ruleIds = new Set<string>();
     rules.forEach((rule, i) => {
       if (rule.id === undefined) return;
       if (ruleIds.has(rule.id)) fail(`world.rules[${i}].id`, `duplicate rule id '${rule.id}'`);
@@ -1369,13 +1389,14 @@ export const LEVEL_SCHEMA = s.object({
     // first tick and fire the rule at once.
     const placed = new Set((level.layers ?? []).flatMap((layer) => layer.objects.map((object) => object.id)));
     rules.forEach((rule, i) => {
-      (rule.when?.objects ?? []).forEach((id, j) => {
+      const group = rule.when?.event === 'death' ? rule.when.objects : undefined;
+      group?.forEach((id, j) => {
         if (!placed.has(id)) fail(`world.rules[${i}].when.objects[${j}]`, `no placed object with id '${id}'`);
       });
     });
     const notifyIds = new Set(rules.filter((rule) => rule.id && rule.when?.event === 'notify').map((rule) => rule.id));
     rules.forEach((rule, i) => {
-      for (const key of ['after', 'before']) {
+      for (const key of ['after', 'before'] as const) {
         (rule[key] ?? []).forEach((id, j) => {
           if (!ruleIds.has(id)) fail(`world.rules[${i}].${key}[${j}]`, `no rule with id '${id}' (ids: ${[...ruleIds].join(', ') || 'none'})`);
           // A notify rule runs on a client too, where the simulated rules never fire.
@@ -1389,7 +1410,7 @@ export const LEVEL_SCHEMA = s.object({
     // A counter a rule or the HUD names must be declared, or it reads as
     // zero forever and the rule never fires.
     const counters = new Set(Object.keys(level.world?.counters ?? {}));
-    const counterMissing = (name) => `no counter named '${name}' (world.counters: ${[...counters].join(', ') || 'none'})`;
+    const counterMissing = (name: string) => `no counter named '${name}' (world.counters: ${[...counters].join(', ') || 'none'})`;
     rules.forEach((rule, i) => {
       if (rule.when?.event === 'count' && typeof rule.when.counter === 'string' && !counters.has(rule.when.counter)) {
         fail(`world.rules[${i}].when.counter`, counterMissing(rule.when.counter));
@@ -1400,7 +1421,7 @@ export const LEVEL_SCHEMA = s.object({
         }
         // A notify rule runs on the player's screen, a client's too, where
         // changing the world would be a second truth beside the server's.
-        if (rule.when?.event === 'notify' && action?.do !== undefined && !PRESENTATION_ACTIONS.includes(action.do)) {
+        if (rule.when?.event === 'notify' && action?.do !== undefined && !(PRESENTATION_ACTIONS as readonly string[]).includes(action.do)) {
           fail(`world.rules[${i}].then[${j}].do`, `a notify rule runs where the player's screen is and may only ${list(PRESENTATION_ACTIONS)}; '${action.do}' changes the world`);
         }
       });
@@ -1425,7 +1446,7 @@ export const LEVEL_SCHEMA = s.object({
 
     // A tile layer is addressed by name, so two with the same one means the
     // second silently replaces the first.
-    const names = new Set(level.background ? ['background'] : []);
+    const names = new Set<string>(level.background ? ['background'] : []);
     (level.tileLayers ?? []).forEach((layer, i) => {
       if (names.has(layer.name)) {
         fail(`tileLayers[${i}].name`, `duplicate tile layer name '${layer.name}'`);
@@ -1450,7 +1471,7 @@ export const UI_SCHEMA = s.object({
   }, { label: 'Music', description: 'Played when the scene shows' }),
   elements: s.array(ELEMENTS, { required: true })
 }, {
-  refine(scene, { fail }) {
+  refine(scene: { elements: Array<{ id: string }> }, { fail }: RefineContext) {
     checkUniqueIds(
       scene.elements.map((element, i) => ({ id: element.id, path: `elements[${i}].id` })),
       fail);
@@ -1458,8 +1479,79 @@ export const UI_SCHEMA = s.object({
 });
 
 /** The schema for a scene of this `type`, or null. */
-export function schemaForType(type) {
+export function schemaForType(type: unknown): SchemaDescriptor | null {
   if (type === 'level') return LEVEL_SCHEMA;
   if (type === 'ui') return UI_SCHEMA;
   return null;
 }
+
+// === The documents, as types ===
+
+/** `T` with the members of `U` in place of its own. */
+type With<T, U> = Omit<T, keyof U> & U;
+
+/** A sprite sheet, as `assets.spritesheets` declares one. */
+export type SpriteSheetConfig = Infer<typeof SPRITESHEET>;
+
+/** A model, as `assets.models` declares one. */
+export type ModelConfig = NonNullable<AssetsConfig['models']>[string];
+/** An HDR panorama, as `assets.environments` declares one. */
+export type EnvironmentConfig = NonNullable<AssetsConfig['environments']>[string];
+export type AssetsConfig = Infer<typeof ASSETS>;
+
+/** A constraint a prefab attaches or an object retunes. */
+export interface ConstraintConfig {
+  type?: string;
+  params?: Record<string, unknown>;
+}
+
+/** What the constraints and properties blocks hold; their own classes say what is in them. */
+interface ClassConfig {
+  constraints?: Record<string, ConstraintConfig>;
+  properties?: Record<string, unknown>;
+}
+
+export type PhysicsConfig = Infer<typeof PHYSICS>;
+export type MeshConfig = Infer<typeof MESH>;
+export type LightConfig = Infer<typeof LIGHT>;
+export type PrefabConfig = With<Infer<typeof PREFAB>, ClassConfig>;
+
+/** A placed object. `composed` names the scene instance it came from, when composition brought it. */
+export type ObjectConfig = With<Infer<typeof OBJECT>, ClassConfig> & { composed?: string };
+
+/** A prefab placed many times as scenery. `composed` is as on an object. */
+export type PropConfig = Infer<typeof PROP> & { composed?: string };
+
+export type SceneInstanceConfig = With<Infer<typeof SCENE_INSTANCE>, { overrides?: Record<string, Partial<ObjectConfig>> }>;
+export type LayerConfig = With<Infer<typeof LAYER>, { objects: ObjectConfig[]; props?: PropConfig[]; scenes?: SceneInstanceConfig[] }>;
+
+export type CameraConfig = Infer<typeof CAMERA>;
+export type LightingConfig = Infer<typeof LIGHTING>;
+export type PostConfig = Infer<typeof POST>;
+export type CycleConfig = Infer<typeof CYCLE>;
+export type PostBindingConfig = Infer<typeof POST_BINDING>;
+export type WorldConfig = Infer<typeof WORLD>;
+export type CounterConfig = Infer<typeof COUNTER>;
+/** One rule of `world.rules`, its `when` and each `then` by what they name. */
+export type RuleConfig = NonNullable<WorldConfig['rules']>[number];
+export type PathConfig = Infer<typeof PATH>;
+export type TileLayerConfig = Infer<typeof TILE_LAYER>;
+export type BackgroundConfig = Infer<typeof BACKGROUND>;
+
+/** What a button or a menu item does and how it looks, in a UI scene and a HUD alike. */
+export type ButtonProperties = Infer<typeof BUTTON_PROPERTIES>;
+export type UIElementConfig = Infer<typeof ELEMENTS>;
+export type HudElementConfig = Infer<typeof HUD_ELEMENTS>;
+
+/** A level scene's document, as it validates. */
+export type LevelDocument = With<Infer<{ kind: 'object'; fields: typeof LEVEL_FIELDS }>, {
+  type: 'level';
+  prefabs?: Record<string, PrefabConfig>;
+  layers?: LayerConfig[];
+}>;
+
+/** A UI scene's document, as it validates. */
+export type UIDocument = With<Infer<typeof UI_SCHEMA>, { type: 'ui' }>;
+
+/** A scene file, as the loader returns it: defaults applied, `uses` expanded. */
+export type SceneDocument = LevelDocument | UIDocument;

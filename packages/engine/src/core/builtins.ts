@@ -33,14 +33,34 @@ import { NavObstacle } from '../constraints/navObstacle.ts';
 import { PathFollow } from '../constraints/pathFollow.ts';
 import { PointerMove } from '../constraints/pointerMove.ts';
 import { ProximityPrompt } from '../constraints/proximityPrompt.ts';
+import type { Constraint } from './constraint.ts';
+import type { Entity } from './entity.ts';
+import type { M2D } from './m2d.js';
+import type { PhysicsBody } from './physics/index.ts';
+import type { SpriteSheet } from './spriteSheet.ts';
+
+/** A class a scene may place, made with the scene's properties last, and what it declares for scenes. */
+export type ActorClass = Partial<Pick<typeof Entity, 'replicated' | 'properties' | 'description' | 'dimensions' | 'tool' | 'refineProperties'>> & {
+  new (body: PhysicsBody, sprite: SpriteSheet | null, game: M2D, options?: Record<string, unknown>): Entity;
+};
+
+/** A class a scene may attach to an entity, made with the scene's params after the entity. */
+export type ConstraintClass = Partial<Pick<typeof Constraint, 'params' | 'replicated' | 'description'>> & {
+  new (entity: Entity, params?: Record<string, unknown>): Constraint;
+  /** Whether `draw` annotates a 3D view too (a route, a click ring). */
+  draws3D?: boolean;
+};
+
+/** Who registered an entry of the game's own: its code or the kit. */
+export type RegistryOrigin = 'game' | 'kit';
 
 /** The engine's actors, by the name a scene uses. */
-export const BUILTIN_ACTORS = new Map(Object.entries({
+export const BUILTIN_ACTORS: ReadonlyMap<string, ActorClass> = new Map<string, ActorClass>(Object.entries({
   Prop, Trigger, SpawnPoint, NavVolume
 }));
 
 /** The engine's constraints, by the name a scene uses. */
-export const BUILTIN_CONSTRAINTS = new Map(Object.entries({
+export const BUILTIN_CONSTRAINTS: ReadonlyMap<string, ConstraintClass> = new Map<string, ConstraintClass>(Object.entries({
   Abilities, Attack, Chase, Collectable, ContactDamage, DamageFlash, Debug, Footsteps, Grabbable, Health,
   Hover, Interactive, KeyboardControl, NavObstacle, PathFollow, PointerMove, ProximityPrompt
 }));
@@ -50,7 +70,7 @@ export const BUILTIN_CONSTRAINTS = new Map(Object.entries({
  * registration import. One entry per built-in; `builtins.test.js` holds the
  * two maps to the same keys and each path to exporting its class.
  */
-export const BUILTIN_MODULES = new Map(Object.entries({
+export const BUILTIN_MODULES: ReadonlyMap<string, string> = new Map(Object.entries({
   Prop: 'actors/prop.ts', Trigger: 'actors/trigger.ts', SpawnPoint: 'actors/spawnPoint.ts', NavVolume: 'actors/navVolume.ts',
   Abilities: 'constraints/abilities.ts', Attack: 'constraints/attack.ts',
   Chase: 'constraints/chase.ts', Collectable: 'constraints/collectable.ts', ContactDamage: 'constraints/contactDamage.ts', DamageFlash: 'constraints/damageFlash.ts',
@@ -66,28 +86,26 @@ export const BUILTIN_MODULES = new Map(Object.entries({
  * `get`, `has` and iteration see both, the game's entry winning for a
  * name both have; `own` is what the game itself registered.
  */
-export class Registry extends Map {
-  #builtins;
+export class Registry<T = unknown> extends Map<string, T> {
+  #builtins: ReadonlyMap<string, T>;
   /** Who registered each of the game's own entries: 'game' (default) or 'kit'. */
-  #origins = new Map();
+  #origins = new Map<string, RegistryOrigin>();
 
-  /** @param {Map<string, unknown>} builtins */
-  constructor(builtins = new Map()) {
+  constructor(builtins: ReadonlyMap<string, T> = new Map()) {
     super();
     this.#builtins = builtins;
   }
 
   /**
-   * @param {string} name
-   * @param {unknown} klass - A class, or a prefab template's object.
-   * @param {'game'|'kit'} [origin] - Who is registering; a game's own code by default.
+   * @param klass - A class, or a prefab template's object.
+   * @param origin - Who is registering; a game's own code by default.
    */
-  set(name, klass, origin = 'game') {
+  override set(name: string, klass: T, origin: RegistryOrigin = 'game'): this {
     this.#origins.set(name, origin);
     return super.set(name, klass);
   }
 
-  delete(name) {
+  override delete(name: string): boolean {
     this.#origins.delete(name);
     return super.delete(name);
   }
@@ -95,44 +113,42 @@ export class Registry extends Map {
   /**
    * Where a name comes from: 'game', 'kit' or 'engine' (a built-in the game
    * did not register itself); undefined for a name nothing provides.
-   * @param {string} name
-   * @returns {'game'|'kit'|'engine'|undefined}
    */
-  originOf(name) {
+  originOf(name: string): RegistryOrigin | 'engine' | undefined {
     if (super.has(name)) return this.#origins.get(name) ?? 'game';
     return this.#builtins.has(name) ? 'engine' : undefined;
   }
 
   /** What the game registered, without the built-ins. */
-  get own() {
+  get own(): Map<string, T> {
     return new Map(super.entries());
   }
 
   /** Whether a name resolves to a built-in the game did not register itself. */
-  isBuiltin(name) {
+  isBuiltin(name: string): boolean {
     return !super.has(name) && this.#builtins.has(name);
   }
 
-  get(name) {
+  override get(name: string): T | undefined {
     return super.get(name) ?? this.#builtins.get(name);
   }
 
-  has(name) {
+  override has(name: string): boolean {
     return super.has(name) || this.#builtins.has(name);
   }
 
-  get size() {
+  override get size(): number {
     return this.#merged().size;
   }
 
-  keys() { return this.#merged().keys(); }
-  values() { return this.#merged().values(); }
-  entries() { return this.#merged().entries(); }
-  [Symbol.iterator]() { return this.#merged()[Symbol.iterator](); }
-  forEach(callback, thisArg) { this.#merged().forEach(callback, thisArg); }
+  override keys(): MapIterator<string> { return this.#merged().keys(); }
+  override values(): MapIterator<T> { return this.#merged().values(); }
+  override entries(): MapIterator<[string, T]> { return this.#merged().entries(); }
+  override [Symbol.iterator](): MapIterator<[string, T]> { return this.#merged()[Symbol.iterator](); }
+  override forEach(callback: (value: T, name: string, map: Map<string, T>) => void, thisArg?: unknown): void { this.#merged().forEach(callback, thisArg); }
 
   /** The game's entries first, then the built-ins it did not override. */
-  #merged() {
+  #merged(): Map<string, T> {
     const merged = new Map(super.entries());
     for (const [name, klass] of this.#builtins) if (!merged.has(name)) merged.set(name, klass);
     return merged;

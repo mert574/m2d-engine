@@ -206,8 +206,8 @@ function hostPlugin(companion: Companion, config: ProjectConfig, appRoot: string
       const name = `${typeof data.name === 'string' ? data.name : 'scene'}:run`;
       made.sceneManager.addScene(name, { fetch: async () => structuredClone(data) });
       await made.sceneManager.switchTo(name);
-      const scene = made.sceneManager.getCurrentScene();
-      const start = new Map([...scene.entitiesById].map(([id, entity]) => [id, { ...entity.position }]));
+      const scene = made.sceneManager.getCurrentScene()!;
+      const start = new Map<string, { x: number; y: number; z?: number }>([...scene.entitiesById].map(([id, entity]) => [id, { ...entity.position }]));
       const placed = made.entities.size;
       let ran = 0;
       while (ran < ticks) {
@@ -217,9 +217,9 @@ function hostPlugin(companion: Companion, config: ProjectConfig, appRoot: string
       }
       const r = (v: number) => Math.round(v * 1000) / 1000;
       const objects = [...scene.entitiesById].filter(([, entity]) => !entity.dead).map(([id, entity]) => {
-        const p = entity.position;
+        const p: { x: number; y: number; z?: number } = entity.position;
         const s = start.get(id) ?? p;
-        const body = entity.body;
+        const body = entity.body as { bodyType: string; rotation?: { x: number; y: number; z: number; w: number }; angle?: number } | null;
         const q = p.z !== undefined ? body?.rotation : undefined;
         return {
           id, bodyType: body?.bodyType ?? 'dynamic', x: r(p.x), y: r(p.y), ...(p.z !== undefined && { z: r(p.z) }),

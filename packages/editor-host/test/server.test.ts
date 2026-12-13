@@ -76,15 +76,15 @@ describe('the MCP server', () => {
 
   it('list_components names each entry\'s origin from the game\'s registries', async () => {
     const { createServer } = await import('../src/server.ts');
-    const { M2D } = await import('m2d-engine');
+    const { Entity, M2D } = await import('m2d-engine');
     const { initPhysics } = await import('m2d-engine/physics');
     await initPhysics();
     const game = new M2D(null, { headless: true });
-    class Block { static description = 'A wall of the room'; }
+    class Block extends Entity { static override description = 'A wall of the room'; }
     const { actors, prefabTemplates } = game;
     actors.set('Block', Block);
     actors.set('Shared', Block, 'kit');
-    class Mist { static description = 'Drawn by the 3D renderer'; static dimensions = 3; static tool = { color: '#38bdf8', label: 'mist' }; }
+    class Mist extends Entity { static override description = 'Drawn by the 3D renderer'; static override dimensions = 3 as const; static override tool = { color: '#38bdf8', label: 'mist' }; }
     actors.set('Mist', Mist, 'kit');
     // The shape a kit registers (m2d-kit/actors); inlined so the host's
     // tests do not compile the kit. The kit's own fragments are played in

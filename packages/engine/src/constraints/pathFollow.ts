@@ -185,7 +185,7 @@ export class PathFollow extends Constraint {
 
   #followPath(dt: number): void {
     if (!this.route) {
-      const route = this.entity.scene?.pathFor(this.entity, this.path) as Path | null | undefined;
+      const route = this.entity.scene?.pathFor(this.entity, this.path!);
       if (!route?.length) return;
       this.route = route;
       this.distance = route.nearest(this.entity.body.position);

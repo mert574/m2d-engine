@@ -1,8 +1,25 @@
-import { Scene } from './scene.js';
-import { SceneLoader } from './sceneLoader.js';
+import { Scene } from './scene.ts';
+import { SceneLoader } from './sceneLoader.ts';
+import type { M2D } from './m2d.js';
+import type { SceneHooks } from './scene.ts';
+
+/** A scene as a game registers it: where its JSON comes from, and its hooks. */
+export interface SceneSource extends SceneHooks {
+  /** The scene's parsed JSON. */
+  fetch(): unknown;
+}
 
 export class SceneManager {
-  constructor(game) {
+  game: M2D;
+  /** Scenes loaded once already, by name. */
+  scenes: Map<string, Scene>;
+  currentScene: Scene | null;
+  loader: SceneLoader;
+  /** Scenes registered and not yet loaded. */
+  scenesToLoad: Array<{ name: string; scene: SceneSource }>;
+  loading: boolean;
+
+  constructor(game: M2D) {
     this.game = game;
     this.scenes = new Map();
     this.currentScene = null;
@@ -11,11 +28,11 @@ export class SceneManager {
     this.loading = true;
   }
 
-  addScene(name, scene) {
+  addScene(name: string, scene: SceneSource): void {
     this.scenesToLoad.push({ name, scene });
   }
 
-  async loadScene(sceneConfig, sceneName) {
+  async loadScene(sceneConfig: SceneSource, sceneName: string): Promise<Scene> {
     this.loading = true;
     try {
       const fetched = await sceneConfig.fetch();
@@ -26,17 +43,18 @@ export class SceneManager {
 
       // Validate and apply defaults before anything tries to build the scene,
       // so a bad reference names itself instead of surfacing as a half-built
-      // level. Throws SceneValidationError; see sceneLoader.js. The scenes
+      // level. Throws SceneValidationError; see sceneLoader.ts. The scenes
       // this one instances are fetched first, so the loader can compose
       // them in.
       const scenes = await this.#fetchInstanced(fetched);
       const loadedScene = this.loader.load(fetched, sceneName, { scenes });
 
       // Keep registered hooks, including the platformer's music transitions.
-      this.scenes.set(sceneName, new Scene(this.game, { ...sceneConfig, ...loadedScene }));
+      const scene = new Scene(this.game, { ...sceneConfig, ...loadedScene });
+      this.scenes.set(sceneName, scene);
       this.scenesToLoad = this.scenesToLoad.filter(s => s.name !== sceneName);
 
-      return this.scenes.get(sceneName);
+      return scene;
     } catch (error) {
       console.error('Error loading scene:', error);
       throw error;
@@ -55,7 +73,7 @@ export class SceneManager {
    * entities absent) — which is what a scene's `onDrawBackground` would
    * otherwise see for the first frame or two.
    */
-  switchTo(sceneName) {
+  switchTo(sceneName: string): Promise<Scene> {
     // Requested from inside a tick (a collision handler, a game-time timer,
     // `onFixedUpdate`): that tick finishes against the scene it started in,
     // no further tick runs this frame, and the switch begins after the
@@ -74,26 +92,27 @@ export class SceneManager {
     // joins it, and the last one asked for is where the switch goes.
     this.#next = sceneName;
     if (this.#leaving) return this.#leaving;
-    const exit = this.currentScene?.leave?.();
+    const exit = this.currentScene?.leave();
     if (!exit) return this.#run(() => this.#switch(sceneName));
     const go = () => {
       this.#leaving = null;
-      return this.#run(() => this.#switch(this.#next));
+      return this.#run(() => this.#switch(this.#next!));
     };
     // A way out that fails still goes: the switch must never wedge.
-    this.#leaving = exit.then(go, go);
-    return this.#leaving;
+    const leaving = exit.then(go, go);
+    this.#leaving = leaving;
+    return leaving;
   }
 
-  #leaving = null;
-  #next = null;
+  #leaving: Promise<Scene> | null = null;
+  #next: string | null = null;
 
   /**
    * Run the current scene's `load()` again, under the same loading flag as
    * a switch, so no tick or frame sees the world half rebuilt. The game-over
    * restart uses this after `game.reset()`.
    */
-  reload() {
+  reload(): Promise<Scene | null> {
     const scene = this.currentScene;
     if (!scene) return Promise.resolve(null);
     return this.#run(async () => {
@@ -102,9 +121,9 @@ export class SceneManager {
     });
   }
 
-  #deferred = null;
+  #deferred: Promise<Scene> | null = null;
 
-  async #run(work) {
+  async #run<T>(work: () => Promise<T>): Promise<T> {
     this.loading = true;
     try {
       return await work();
@@ -116,7 +135,7 @@ export class SceneManager {
     }
   }
 
-  async #switch(sceneName) {
+  async #switch(sceneName: string): Promise<Scene> {
     let scene = this.scenes.get(sceneName);
     if (!scene) {
       const sceneToLoad = this.scenesToLoad.find(s => s.name === sceneName);
@@ -132,7 +151,7 @@ export class SceneManager {
 
     this.currentScene = scene;
     await scene.load();
-    
+
     return scene;
   }
 
@@ -144,12 +163,13 @@ export class SceneManager {
    * its ids twice. A name that is not registered is left to the loader,
    * which reports it against the field.
    */
-  async #fetchInstanced(data, found = {}) {
-    for (const layer of Array.isArray(data?.layers) ? data.layers : []) {
+  async #fetchInstanced(data: unknown, found: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+    const { layers } = (data ?? {}) as { layers?: Array<{ scenes?: Array<{ scene?: unknown } | null> } | null> };
+    for (const layer of Array.isArray(layers) ? layers : []) {
       for (const instance of Array.isArray(layer?.scenes) ? layer.scenes : []) {
         const name = instance?.scene;
         if (typeof name !== 'string' || name in found) continue;
-        const entry = this.scenes.get(name)?.config ?? this.scenesToLoad.find((s) => s.name === name)?.scene;
+        const entry: Partial<SceneSource> | undefined = this.scenes.get(name)?.config ?? this.scenesToLoad.find((s) => s.name === name)?.scene;
         if (!entry?.fetch) continue;
         const raw = await entry.fetch();
         if (!raw) continue;
@@ -160,12 +180,12 @@ export class SceneManager {
     return found;
   }
 
-  getCurrentScene() {
+  getCurrentScene(): Scene | null {
     return this.currentScene;
   }
 
   /** Whether a scene is registered, loaded or not. */
-  has(sceneName) {
+  has(sceneName: string): boolean {
     return this.scenes.has(sceneName) || this.scenesToLoad.some((s) => s.name === sceneName);
   }
 }

@@ -11,9 +11,16 @@ export {
   DEFAULT_OBJECT_SIZE, RULE_EVENTS, RULE_ACTIONS, PRESENTATION_ACTIONS, ELEMENT_MOTIONS, SELECT_EFFECTS,
   SCENE_TRANSITIONS, BACKDROP_WASH_SIDES, MENU_ITEM_VARIANTS, UI_KINDS, HUD_KINDS, LEVEL_SCHEMA, UI_SCHEMA,
   constraintParamsSchema, actorPropertyFields, actorPropertiesSchema, schemaForType
-} from './core/sceneSchema.js';
+} from './core/sceneSchema.ts';
+export type {
+  SceneDocument, LevelDocument, UIDocument, WorldConfig, LayerConfig, ObjectConfig, PropConfig, SceneInstanceConfig, PrefabConfig,
+  PhysicsConfig, MeshConfig, LightConfig, ConstraintConfig, AssetsConfig, SpriteSheetConfig, ModelConfig, EnvironmentConfig,
+  CameraConfig, LightingConfig, PostConfig, CycleConfig, PostBindingConfig, CounterConfig, RuleConfig, PathConfig, TileLayerConfig,
+  BackgroundConfig, ButtonProperties, UIElementConfig, HudElementConfig
+} from './core/sceneSchema.ts';
 export { MANIFEST_VERSION, ASSET_TYPES, MANIFEST_SCHEMA } from './core/assetSchema.ts';
 export {
   PROJECT_FILE, PROJECT_SCHEMA, DISPLAY_KEYS, choiceValue, checkProject, projectIssues, sceneNameOf
 } from './core/projectSchema.ts';
-export { SceneLoader, SceneValidationError } from './core/sceneLoader.js';
+export { SceneLoader, SceneValidationError } from './core/sceneLoader.ts';
+export type { LoadOptions } from './core/sceneLoader.ts';

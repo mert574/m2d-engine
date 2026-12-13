@@ -1,5 +1,5 @@
 import { createPhysicsWorld } from './physics/index.ts';
-import { Registry, BUILTIN_ACTORS, BUILTIN_CONSTRAINTS } from './builtins.js';
+import { Registry, BUILTIN_ACTORS, BUILTIN_CONSTRAINTS } from './builtins.ts';
 
 import { CollisionLayers } from './collisionLayers.ts';
 import { Nav } from './nav/nav.ts';
@@ -10,7 +10,7 @@ import { InputActions } from './input/actions.ts';
 import { Choices } from './choices.ts';
 import { LayerManager } from './layerManager.ts';
 import { AssetDatabase } from './assets.ts';
-import { SceneManager } from './sceneManager.js';
+import { SceneManager } from './sceneManager.ts';
 import { Camera } from './camera.ts';
 import { Camera3D } from './camera3d.ts';
 import { meshFor, lightFor } from './presentation3d.ts';
@@ -31,8 +31,8 @@ import { PerformanceStats } from './ui/performanceStats.ts';
 import { presentationGuard, createHeadlessInput, SilentSound } from './headless.ts';
 import { WorldEvents } from './events.ts';
 import { baselineOf } from '../net/replication.ts';
-import { Players } from './players.js';
-import { takeSnapshot, restoreSnapshot } from './snapshot.js';
+import { Players } from './players.ts';
+import { takeSnapshot, restoreSnapshot } from './snapshot.ts';
 import { Quality } from './quality.ts';
 
 /** Restart and menu keys on the game-over screen, by physical key code. */
@@ -134,6 +134,8 @@ const defaultOptions = {
    * that should differ between sessions.
    */
   seed: 1,
+  /** Whether a level's player starts at a free spawn point; false leaves it where the scene places it. */
+  startAtSpawnPoint: true,
   /**
    * Multiplier on game time — 0.5 is slow motion, 2 runs the game at double
    * speed. Physics, entity updates and game-time timers all follow it; UI
@@ -388,6 +390,7 @@ export class M2D {
      * Keyboard, mouse, touch and pen, and everything derived from them:
      * gestures, hit testing and the pointer-lock cursor. The engine
      * registers no other input listener anywhere. See core/input/.
+     * @type {InputManager}
      */
     this.input = new InputManager(this, {
       pointerLock: this.options.pointerLock,
@@ -397,12 +400,14 @@ export class M2D {
 
     /**
      * Decoded images by URL, kept for the game's life: a level entered a
-     * second time pays for its art once. See core/imageCache.js.
+     * second time pays for its art once. See core/imageCache.ts.
+     * @type {ImageCache}
      */
     this.imageCache = new ImageCache();
 
     // Before the cvars: `s_music` and `s_effects` are the view onto its
     // live volumes, and a saved volume is replayed as they are registered.
+    /** @type {SoundManager} */
     this.soundManager = new SoundManager();
 
     /**
@@ -440,6 +445,7 @@ export class M2D {
       }, { band: 'overlay' });
     }
 
+    /** @type {LayerManager} */
     this.layers = new LayerManager();
     this.layers.setGame(this);
   }
@@ -474,14 +480,14 @@ export class M2D {
      * The game's own UI widgets, by name: what a level's `hud` or a UI
      * scene's `elements` place with `{ "type": "component", "component":
      * name }`. See `registerUIComponent`.
-     * @type {Map<string, (scene: object, element: object) => object>}
+     * @type {Map<string, import('./scene.ts').UIComponentFactory>}
      */
     this.uiComponents = new Map();
 
     /**
      * Painting of the game's own behind a UI scene, by name: what a
      * `backdrop` element's `layers` list. See `registerBackdropLayer`.
-     * @type {Map<string, () => object>}
+     * @type {Map<string, () => import('./ui/backdrop.ts').BackdropLayer>}
      */
     this.backdropLayers = new Map();
 
@@ -497,7 +503,7 @@ export class M2D {
       storageKey: this.editMode || this.headless ? null : `m2d.actions:${this.options.saveId ?? defaultSaveId()}`
     });
 
-    /** The player's choices, from the project's `choices`. See core/choices.js. @type {Choices} */
+    /** The player's choices, from the project's `choices`. See core/choices.ts. @type {Choices} */
     this.choices = new Choices(this.options.choices ?? {}, {
       storageKey: this.editMode || this.headless ? null : `m2d.choices:${this.options.saveId ?? defaultSaveId()}`,
       onChange: (name, value) => {
@@ -524,20 +530,22 @@ export class M2D {
     });
     /**
      * The project's collision layers (the `layers` option), name to bit;
-     * `none` is the engine's own and is 0. See core/collisionLayers.js.
+     * `none` is the engine's own and is 0. See core/collisionLayers.ts.
+     * @type {CollisionLayers}
      */
     this.collisionLayers = new CollisionLayers(this.options.layers ?? []);
     /**
      * Navigation over the scene's baked navmesh: `findPath` for the player
      * and NPCs alike, per project-declared agent profile. Empty until a
-     * level with `assets.navmeshes` loads. See core/nav/nav.js.
+     * level with `assets.navmeshes` loads. See core/nav/nav.ts.
+     * @type {Nav}
      */
     this.nav = new Nav(this, { navAreas: this.options.navAreas, navAgents: this.options.navAgents });
 
     /** @type {Set<import('./entity.ts').Entity>} */
     this.entities = new Set();
     this.player = null;
-    /** @type {Registry} */
+    /** @type {Registry<import('./builtins.ts').ActorClass>} */
     this.actors = new Registry(BUILTIN_ACTORS);
     /**
      * Ready-made prefab entries games and kits offer; see registerPrefabTemplate.
@@ -547,9 +555,9 @@ export class M2D {
     /**
      * Constraint classes a scene may attach by name: what the game
      * registered with `registerConstraint`, and behind them the engine's own
-     * (`core/builtins.js`), so a scene may name `Hover` without the game
+     * (`core/builtins.ts`), so a scene may name `Hover` without the game
      * having to know. The game's registration wins for a shared name.
-     * @type {Map<string, typeof import('./constraint.ts').Constraint>}
+     * @type {Registry<import('./builtins.ts').ConstraintClass>}
      */
     this.constraintTypes = new Registry(BUILTIN_CONSTRAINTS);
     /**
@@ -558,14 +566,17 @@ export class M2D {
      * @type {AssetDatabase}
      */
     this.assets = new AssetDatabase();
+    /** @type {boolean} */
     this.isGameOver = false;
     /**
      * Network ids: one per entity, in creation order, reset with the scene.
      * `entityById` looks one up among the live entities.
+     * @type {number}
      */
     this.nextNetId = 1;
+    /** @type {Map<number, import('./entity.ts').Entity>} */
     this.entitiesById = new Map();
-    /** A network id the next entity constructed takes instead of the next free one. See `spawn`. */
+    /** A network id the next entity constructed takes instead of the next free one. See `spawn`. @type {number|null} */
     this.pendingNetId = null;
     /** Ids a replica hands to entities only it has (negative, so they never meet the server's). */
     this.nextLocalNetId = -1;
@@ -587,6 +598,7 @@ export class M2D {
      * A replica shows a simulation it does not run: a client of a server.
      * Set by `NetClient`. Its ticks sample input and hand it to the
      * connection; entities, scene simulation hooks and physics do not run.
+     * @type {boolean}
      */
     this.replica = false;
     /** The connection, while this game is a client. @type {import('../net/client.ts').NetClient|null} */
@@ -598,20 +610,21 @@ export class M2D {
     this.netLogLevel = 1;
     /**
      * The players: the local one, and on a server one per connection. See
-     * core/players.js. @type {Players}
+     * core/players.ts. @type {Players}
      */
     this.players = new Players(this);
     /**
      * Things the simulation says happened that presentation should show: a
      * hit, a death, a footstep. Raised in `fixedUpdate`, delivered after
      * the frame's ticks, and on a server sent to the clients they concern.
-     * See core/events.js.
+     * See core/events.ts.
+     * @type {WorldEvents}
      */
     this.events = new WorldEvents(this);
     /**
      * State outside entities that snapshots carry, by key. Belongs to the
      * scene: cleared whenever one loads. See `trackState`.
-     * @type {Map<string, {save: () => any, load: (data: any) => void}>}
+     * @type {Map<string, import('./snapshot.ts').TrackedState>}
      */
     this.trackedState = new Map();
     /**
@@ -1174,7 +1187,7 @@ export class M2D {
    * in `element`). Presentation: a headless game never calls it. A scene
    * naming a component nobody registered is refused at load.
    * @param {string} name
-   * @param {(scene: import('./scene.js').Scene, element: object) => import('./ui/uiElement.ts').UIElement} make
+   * @param {(scene: import('./scene.ts').Scene, element: object) => import('./ui/uiElement.ts').UIElement} make
    */
   registerUIComponent(name, make) {
     this.uiComponents.set(name, make);
@@ -1272,7 +1285,7 @@ export class M2D {
 
   /**
    * The whole simulation as it is now, to come back to with `restore`.
-   * Taken between ticks. See core/snapshot.js for what it holds.
+   * Taken between ticks. See core/snapshot.ts for what it holds.
    */
   snapshot() {
     return takeSnapshot(this);
@@ -1294,7 +1307,7 @@ export class M2D {
    * next one loads, so register in `onEnter`.
    *
    * @param {string} key
-   * @param {{save: () => any, load: (data: any) => void}} hooks
+   * @param {import('./snapshot.ts').TrackedState} hooks
    */
   trackState(key, hooks) {
     if (typeof hooks?.save !== 'function' || typeof hooks?.load !== 'function') {
@@ -1360,24 +1373,6 @@ export class M2D {
   }
 
   /**
-   * Build an entity from a registered actor, without adding it to the
-   * world. `game.spawn` is the one simulation code wants; this is the
-   * lower-level half, for a scene building its objects.
-   *
-   * @param {object} spec
-   * @param {string} spec.type - A registered actor name
-   * @param {number} spec.x - Centre, world units
-   * @param {number} spec.y
-   * @param {number} spec.width - Drawn size, and the collider's unless a
-   *   `physics.footprint` makes the body the feet
-   * @param {number} spec.height
-   * @param {import('./spriteSheet.ts').SpriteSheet} [spec.spritesheet] -
-   *   The sheet itself, not its name; `spawn` takes the name
-   * @param {object} [spec.options] - Passed to the actor; plain data
-   * @param {object} [spec.physics] - Prefab physics keys
-   * @returns {import('./entity.ts').Entity|null}
-   */
-  /**
    * The collider a prefab's `shape` asks for, in two dimensions.
    *
    * Prefabs size every actor as a box, so `shape` only chooses which
@@ -1416,6 +1411,14 @@ export class M2D {
     return this.physics.createBox({ ...spec, width, height, depth: depth ?? width });
   }
 
+  /**
+   * Build an entity from a registered actor, without adding it to the
+   * world. `game.spawn` is the one simulation code wants; this is the
+   * lower-level half, for a scene building its objects.
+   *
+   * @param {import('./scene.ts').EntitySpec} spec
+   * @returns {import('./entity.ts').Entity|null}
+   */
   createEntity({
     type, x, y, z = 0, width, height, depth, spritesheet = null, mesh, light, options = {}, physics = {}
   }) {

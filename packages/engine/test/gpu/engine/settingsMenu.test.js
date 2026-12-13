@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
-import { SCENE_VERSION } from '../../../src/core/sceneLoader.js';
+import { SCENE_VERSION } from '../../../src/core/sceneLoader.ts';
 import { createCanvasElement, installWindowStub, displayCanvas, stubDocumentListeners } from '../../../src/testing/environment.js';
 import { M2D } from '../../../src/core/m2d.js';
 import { SettingsMenu } from '../../../src/core/ui/settingsMenu.ts';

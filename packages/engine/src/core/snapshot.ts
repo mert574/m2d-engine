@@ -40,42 +40,92 @@
  * which hold input for ticks still to come.
  */
 
+import type { Constraint } from './constraint.ts';
+import type { Entity } from './entity.ts';
+import type { M2D } from './m2d.js';
+import type { RapierPhysicsWorld, WorldSnapshot2D } from './physics/rapierBackend.ts';
+import type { Player } from './players.ts';
+import type { Scene } from './scene.ts';
+import type { Timer } from './time.ts';
+
+/** A value kept as is, or a container whose content is restored into `ref`. */
+type CaptureNode =
+  | { v: unknown }
+  | { ref: unknown[]; kind: 'array'; items: CaptureNode[] }
+  | { ref: Set<unknown>; kind: 'set'; items: CaptureNode[] }
+  | { ref: Map<unknown, unknown>; kind: 'map'; entries: Array<[CaptureNode, CaptureNode]> }
+  | { ref: Fields; kind: 'object'; entries: Array<[string, CaptureNode]> };
+
+/** An object's own fields, by name. */
+type Fields = Record<string, unknown>;
+
+/** The nodes already made, by the container they hold, so a shared or cyclic container is captured once. */
+type Seen = Map<object, CaptureNode>;
+
+/** What an entity or a constraint was: its own `saveState`, or its fields. */
+type SavedObject = { custom: unknown } | { fields: Array<[string, CaptureNode]> };
+
+/** An object that may save and restore itself. */
+interface SelfSaving {
+  saveState?(): unknown;
+  loadState?(state: unknown): void;
+}
+
+/** Game state outside entities, as `game.trackState` registers it. */
+export interface TrackedState {
+  save: () => unknown;
+  load: (data: never) => void;
+}
+
+/** The simulation at one tick; see the module's introduction. */
+export interface GameSnapshot {
+  scene: Scene | null;
+  tick: number;
+  elapsed: number;
+  rng: { seed: number; state: number; draws: number };
+  physics: WorldSnapshot2D;
+  entities: Array<{ entity: Entity; self: SavedObject; constraints: Array<[string, Constraint, SavedObject]> }>;
+  player: Entity | null;
+  isGameOver: boolean;
+  nextNetId: number;
+  netIds: Array<[number, Entity]>;
+  timers: Array<{ timer: Timer; at: number; interval: number; fired: number }>;
+  players: Array<{ player: Player; avatar: Entity | null; state: CaptureNode }>;
+  tracked: Array<[string, TrackedState, unknown]>;
+}
+
 const ENTITY_SKIP = new Set(['body', 'sprite', 'game', 'constraints']);
 const CONSTRAINT_SKIP = new Set(['entity']);
 
-function isPlainObject(value) {
-  if (value === null || typeof value !== 'object') return false;
+function isPlainObject(value: object): value is Fields {
   const proto = Object.getPrototypeOf(value);
   return proto === Object.prototype || proto === null;
 }
 
-/**
- * A capture node: `{ v }` for a value kept as is, or `{ ref, kind, ... }`
- * for a container whose content is restored into `ref`.
- */
-function capture(value, seen) {
+function capture(value: unknown, seen: Seen): CaptureNode {
   if (value === null || typeof value !== 'object' || Object.isFrozen(value)) return { v: value };
-  if (seen.has(value)) return seen.get(value);
+  const known = seen.get(value);
+  if (known) return known;
   if (Array.isArray(value)) {
-    const node = { ref: value, kind: 'array', items: null };
+    const node: CaptureNode = { ref: value, kind: 'array', items: [] };
     seen.set(value, node);
     node.items = value.map((item) => capture(item, seen));
     return node;
   }
   if (value instanceof Set) {
-    const node = { ref: value, kind: 'set', items: null };
+    const node: CaptureNode = { ref: value, kind: 'set', items: [] };
     seen.set(value, node);
     node.items = [...value].map((item) => capture(item, seen));
     return node;
   }
   if (value instanceof Map) {
-    const node = { ref: value, kind: 'map', entries: null };
+    const node: CaptureNode = { ref: value, kind: 'map', entries: [] };
     seen.set(value, node);
     node.entries = [...value].map(([k, v]) => [capture(k, seen), capture(v, seen)]);
     return node;
   }
   if (isPlainObject(value)) {
-    const node = { ref: value, kind: 'object', entries: null };
+    const node: CaptureNode = { ref: value, kind: 'object', entries: [] };
     seen.set(value, node);
     node.entries = Object.keys(value).map((key) => [key, capture(value[key], seen)]);
     return node;
@@ -84,41 +134,40 @@ function capture(value, seen) {
 }
 
 /** Write a node's content back into its container and return the container. */
-function restore(node, done) {
+function restore(node: CaptureNode, done: Set<object>): unknown {
   if (!('ref' in node)) return node.v;
-  const target = node.ref;
-  if (done.has(target)) return target;
-  done.add(target);
+  if (done.has(node.ref)) return node.ref;
+  done.add(node.ref);
   switch (node.kind) {
     case 'array':
-      target.length = node.items.length;
-      node.items.forEach((item, i) => { target[i] = restore(item, done); });
+      node.ref.length = node.items.length;
+      node.items.forEach((item, i) => { node.ref[i] = restore(item, done); });
       break;
     case 'set':
-      target.clear();
-      for (const item of node.items) target.add(restore(item, done));
+      node.ref.clear();
+      for (const item of node.items) node.ref.add(restore(item, done));
       break;
     case 'map':
-      target.clear();
-      for (const [k, v] of node.entries) target.set(restore(k, done), restore(v, done));
+      node.ref.clear();
+      for (const [k, v] of node.entries) node.ref.set(restore(k, done), restore(v, done));
       break;
     default:
-      for (const key of Object.keys(target)) delete target[key];
-      for (const [key, child] of node.entries) target[key] = restore(child, done);
+      for (const key of Object.keys(node.ref)) delete node.ref[key];
+      for (const [key, child] of node.entries) node.ref[key] = restore(child, done);
   }
-  return target;
+  return node.ref;
 }
 
 /** An object's own fields, minus `skip`, as capture nodes. */
-function captureFields(object, skip, seen) {
-  const fields = [];
+function captureFields(object: Fields, skip: ReadonlySet<string>, seen: Seen): Array<[string, CaptureNode]> {
+  const fields: Array<[string, CaptureNode]> = [];
   for (const key of Object.keys(object)) {
     if (!skip.has(key)) fields.push([key, capture(object[key], seen)]);
   }
   return fields;
 }
 
-function restoreFields(object, fields, skip, done) {
+function restoreFields(object: Fields, fields: Array<[string, CaptureNode]>, skip: ReadonlySet<string>, done: Set<object>): void {
   const kept = new Set(fields.map(([key]) => key));
   // A field that did not exist at the snapshot did not exist then.
   for (const key of Object.keys(object)) {
@@ -127,28 +176,28 @@ function restoreFields(object, fields, skip, done) {
   for (const [key, node] of fields) object[key] = restore(node, done);
 }
 
-function saveObject(object, skip, seen) {
-  if (typeof object.saveState === 'function') return { custom: object.saveState() };
-  return { fields: captureFields(object, skip, seen) };
+function saveObject(object: Entity | Constraint, skip: ReadonlySet<string>, seen: Seen): SavedObject {
+  const own = object as SelfSaving;
+  if (typeof own.saveState === 'function') return { custom: own.saveState() };
+  return { fields: captureFields(object as unknown as Fields, skip, seen) };
 }
 
-function loadObject(object, saved, skip, done) {
-  if ('custom' in saved) object.loadState(saved.custom);
-  else restoreFields(object, saved.fields, skip, done);
+function loadObject(object: Entity | Constraint, saved: SavedObject, skip: ReadonlySet<string>, done: Set<object>): void {
+  if ('custom' in saved) (object as SelfSaving).loadState!(saved.custom);
+  else restoreFields(object as unknown as Fields, saved.fields, skip, done);
 }
 
-/** @param {import('./m2d.js').M2D} game */
-export function takeSnapshot(game) {
+export function takeSnapshot(game: M2D): GameSnapshot {
   if (game.sceneManager.loading) throw new Error('M2D snapshot: cannot take a snapshot while a scene is loading');
   if (game.time.inStep) throw new Error('M2D snapshot: take a snapshot between ticks, not inside one');
-  const seen = new Map();
+  const seen: Seen = new Map();
   const time = game.time;
   return {
     scene: game.sceneManager.getCurrentScene(),
     tick: time.steps,
     elapsed: time.elapsed,
     rng: { seed: game.rng.seed, state: game.rng.state, draws: game.rng.draws },
-    physics: game.physics.snapshot(),
+    physics: (game.physics as RapierPhysicsWorld).snapshot(),
     entities: [...game.entities].map((entity) => ({
       entity,
       self: saveObject(entity, ENTITY_SKIP, seen),
@@ -166,17 +215,13 @@ export function takeSnapshot(game) {
   };
 }
 
-/**
- * @param {import('./m2d.js').M2D} game
- * @param {ReturnType<typeof takeSnapshot>} snapshot
- */
-export function restoreSnapshot(game, snapshot) {
+export function restoreSnapshot(game: M2D, snapshot: GameSnapshot): void {
   if (!snapshot || !snapshot.physics) throw new Error('M2D restore: not a snapshot from game.snapshot()');
   if (snapshot.scene !== game.sceneManager.getCurrentScene() || game.sceneManager.loading) {
     throw new Error('M2D restore: a snapshot restores only into the scene it was taken in');
   }
   if (game.time.inStep) throw new Error('M2D restore: restore between ticks, not inside one');
-  const done = new Set();
+  const done = new Set<object>();
   const time = game.time;
 
   time.steps = snapshot.tick;
@@ -186,7 +231,7 @@ export function restoreSnapshot(game, snapshot) {
   game.rng.state = snapshot.rng.state;
   game.rng.draws = snapshot.rng.draws;
 
-  game.physics.restore(snapshot.physics);
+  (game.physics as RapierPhysicsWorld).restore(snapshot.physics);
 
   // What is in the world now and was not then is gone with the restore,
   // and lets go of what it started; what was removed since comes back and
@@ -224,10 +269,10 @@ export function restoreSnapshot(game, snapshot) {
   for (const { player, avatar, state } of snapshot.players) {
     if (game.players.get(player.id) !== player) continue; // left since; nothing to restore into
     player.avatar = avatar;
-    player.state = restore(state, done);
+    player.state = restore(state, done) as Fields;
     player.fillChoices();
   }
   for (const [key, hooks, data] of snapshot.tracked) {
-    if (game.trackedState.get(key) === hooks) hooks.load(data);
+    if (game.trackedState.get(key) === hooks) hooks.load(data as never);
   }
 }

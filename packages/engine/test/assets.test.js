@@ -4,7 +4,7 @@ import { initPhysics } from '../src/core/physics/index.ts';
 import { Entity } from '../src/core/entity.ts';
 import { AssetDatabase, AssetManifestError } from '../src/core/assets.ts';
 import { MANIFEST_VERSION } from '../src/core/assetSchema.ts';
-import { SceneLoader, SCENE_VERSION } from '../src/core/sceneLoader.js';
+import { SceneLoader, SCENE_VERSION } from '../src/core/sceneLoader.ts';
 import { Hover } from '../src/constraints/hover.ts';
 
 /**

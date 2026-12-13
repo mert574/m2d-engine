@@ -253,7 +253,7 @@ game.sceneManager.addScene('yard', {
 | `setCamera(camera)` | Take the matrices, eye, frustum and shadow centre from a `Camera3D`. The engine does this before the scene's hook |
 | `add(geometry, instance)` | Draw a geometry once. `instance` is a `model` matrix or a `position`, unit-quaternion `rotation` and `scale`; a glTF `material` with textures, or none for a plain surface; and multipliers over it: linear `color`, `metallic`, `roughness`, `emissive`, `checker`. `castShadow: false` keeps it out of the shadow map |
 
-Geometry for the primitive shapes comes from `m2d-engine/renderers`: `box()`, `sphere()`, `cylinder()` and `plane()` are unit-sized and scaled per instance, `capsule(radius, height)` is built to its proportions, and `geometryFor(shape, size)` returns the right one for a body. Models come from `m2d-engine/core/gltf.js`: `loadGLB(url)` and `parseGLB(buffer)` read a `.glb` into parts, each a geometry, a material and a node matrix. Geometry, images and materials are uploaded to the GPU once each and drawn instanced, grouped by geometry and material: a frame of a hundred crates is one draw call.
+Geometry for the primitive shapes comes from `m2d-engine/renderers`: `box()`, `sphere()`, `cylinder()` and `plane()` are unit-sized and scaled per instance, `capsule(radius, height)` is built to its proportions, and `geometryFor(shape, size)` returns the right one for a body. Models come from `m2d-engine/core/gltf.ts`: `loadGLB(url)` and `parseGLB(buffer)` read a `.glb` into parts, each a geometry, a material and a node matrix. Geometry, images and materials are uploaded to the GPU once each and drawn instanced, grouped by geometry and material: a frame of a hundred crates is one draw call.
 
 `add` culls nothing: every instance it is given goes into the frame, and the GPU decides what is drawn. See **Culling and scale** below.
 
@@ -307,7 +307,7 @@ A transcoded KTX2 texture's payload is let go once it is on the GPU: the rendere
 
 Letting go is real: `renderer.unloadModel(model)` destroys the model's vertex and index buffers, its materials' uniforms and bind groups and the textures those name, and `renderer.textureBytes` falls by what they held. The caches are keyed on the model's own CPU objects, so drawing it again uploads it again: streaming trades memory for an upload, never for correctness. A scene unloads every model it brought in when it ends. Colliders do not stream: a prop's static body is built at load and stays, so a wall you have walked past is still a wall.
 
-A streamed model is fetched, parsed and transcoded in a web worker (`core/modelLoader.js`, a pool of half the cores, four at most) and crosses back with its buffers transferred, never copied, so the frame it streams into does not pay for it. Where there is no worker (Node, a test) the same call runs on the main thread.
+A streamed model is fetched, parsed and transcoded in a web worker (`core/modelLoader.ts`, a pool of half the cores, four at most) and crosses back with its buffers transferred, never copied, so the frame it streams into does not pay for it. Where there is no worker (Node, a test) the same call runs on the main thread.
 
 `scene.streaming` reports what the streamer is doing (`streamable`, `wanted`, `loading`, `resident` and `failed` model keys), for a readout or a test.
 

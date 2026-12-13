@@ -1,4 +1,8 @@
 import { Camera } from './camera.ts';
+import type { Camera3D } from './camera3d.ts';
+import type { Point } from './camera.ts';
+import type { M2D } from './m2d.js';
+import type { CameraConfig } from './sceneSchema.ts';
 
 /**
  * The camera controls a scene asks for in `world.camera`: the mouse wheel
@@ -13,71 +17,74 @@ import { Camera } from './camera.ts';
  * wheel first.
  */
 export class CameraControls {
-  /**
-   * @param {import('./m2d.js').M2D} game
-   * @param {object} config - `world.camera`
-   */
-  constructor(game, config) {
+  game: M2D;
+  /** The scene's `world.camera`. */
+  config: CameraConfig;
+  /** The zoom the wheel sets and speed pulls out from. */
+  baseZoom: number;
+
+  constructor(game: M2D, config: CameraConfig) {
     this.game = game;
     this.config = config;
-    /** The zoom the wheel sets and speed pulls out from. */
     this.baseZoom = typeof game.camera.zoom === 'number' ? game.camera.zoom : 1;
     this.#off = [];
   }
 
-  #off;
+  #off: Array<() => void>;
 
   /** Whether the config asks for any control at all. */
-  static wanted(config) {
+  static wanted(config: CameraConfig | null | undefined): boolean {
     return !!(config?.wheelZoom || config?.orbitDrag || config?.speedZoom);
   }
 
-  attach() {
+  attach(): void {
     const input = this.game.input;
     const { wheelZoom, orbitDrag } = this.config;
-    const three = this.game.physics.dimensions === 3;
+    const orbit = this.game.physics.dimensions === 3 ? this.game.camera as Camera3D : null;
     if (wheelZoom) {
       const speed = wheelZoom.speed ?? 0.0015;
       this.#off.push(input.on('scroll', (event) => {
         if (event.consumed) return;
-        if (three) this.game.camera.zoom(Math.exp(event.scroll.y * speed));
+        if (orbit) orbit.zoom(Math.exp(event.scroll!.y * speed));
         else {
           const min = wheelZoom.min ?? 0.25;
           const max = wheelZoom.max ?? 4;
-          this.baseZoom = Math.min(max, Math.max(min, this.baseZoom * Math.exp(-event.scroll.y * speed)));
-          if (!this.config.speedZoom) this.game.camera.zoom = this.baseZoom;
+          this.baseZoom = Math.min(max, Math.max(min, this.baseZoom * Math.exp(-event.scroll!.y * speed)));
+          if (!this.config.speedZoom) (this.game.camera as Camera).zoom = this.baseZoom;
         }
         event.consume();
       }));
     }
-    if (orbitDrag && three) {
+    if (orbitDrag && orbit) {
       const yaw = orbitDrag.yaw ?? 0.005;
       const pitch = orbitDrag.pitch ?? 0.004;
       this.#off.push(input.on('drag', (event) => {
         if (event.consumed) return;
-        this.game.camera.orbit(-event.delta.ui.x * yaw, event.delta.ui.y * pitch);
+        const { ui } = event.delta as { ui: Point };
+        orbit.orbit(-ui.x * yaw, ui.y * pitch);
         event.consume();
       }));
     }
   }
 
   /** One frame: the speed zoom eases toward its pull. */
-  update(deltaTime) {
+  update(deltaTime: number): void {
     const speedZoom = this.config.speedZoom;
     if (!speedZoom || this.game.physics.dimensions === 3) return;
-    const camera = this.game.camera;
-    const velocity = camera.target?.velocity ?? camera.target?.body?.velocity;
+    const camera = this.game.camera as Camera;
+    const target = camera.target as { velocity?: Point; body?: { velocity?: Point } | null } | null;
+    const velocity = target?.velocity ?? target?.body?.velocity;
     const speed = velocity ? Math.hypot(velocity.x, velocity.y) : 0;
     const pull = (speedZoom.out ?? 0.2) * Math.min(1, speed / (speedZoom.at ?? 600));
     const wanted = this.baseZoom * (1 - pull);
     camera.zoom += (wanted - camera.zoom) * Camera.smoothing(speedZoom.ease ?? 0.05, deltaTime);
   }
 
-  detach() {
+  detach(): void {
     for (const off of this.#off) off();
     this.#off = [];
   }
 }
 
 /** The `world.camera` keys that configure these controls rather than the camera itself. */
-export const CONTROL_KEYS = ['wheelZoom', 'orbitDrag', 'speedZoom'];
+export const CONTROL_KEYS: readonly string[] = ['wheelZoom', 'orbitDrag', 'speedZoom'];

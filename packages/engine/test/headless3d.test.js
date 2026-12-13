@@ -2,8 +2,8 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { M2D } from '../src/core/m2d.js';
 import { Entity } from '../src/core/entity.ts';
 import { initPhysics } from '../src/core/physics/index.ts';
-import { SceneLoader, SCENE_VERSION } from '../src/core/sceneLoader.js';
-import { Scene } from '../src/core/scene.js';
+import { SceneLoader, SCENE_VERSION } from '../src/core/sceneLoader.ts';
+import { Scene } from '../src/core/scene.ts';
 
 /**
  * A level that runs in three dimensions, headless.

@@ -6,7 +6,7 @@ import { WebGPURenderer } from '../../src/core/renderers/index.ts';
 import { initWebGPU } from '../../src/core/renderers/webgpu/device.ts';
 import { Camera3D } from '../../src/core/camera3d.ts';
 import { box, plane } from '../../src/core/renderers/geometry/primitives.ts';
-import { SCENE_VERSION } from '../../src/core/sceneLoader.js';
+import { SCENE_VERSION } from '../../src/core/sceneLoader.ts';
 import { createCanvasElement, readWebGLPixels } from '../../src/testing/environment.js';
 
 /**

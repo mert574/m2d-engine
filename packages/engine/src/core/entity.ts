@@ -4,6 +4,11 @@ import type { Constraint } from './constraint.ts';
 import type { PhysicsBody } from './physics/index.ts';
 import type { SpriteSheet } from './spriteSheet.ts';
 import type { M2D } from './m2d.js';
+import type { Animator3D } from './animator3d.ts';
+import type { ParticleField } from './particles.ts';
+import type { ConvertedLight, Mesh3D } from './presentation3d.ts';
+import type { Geometry3D } from './renderers/frame3d.ts';
+import type { LightConfig, MeshConfig, ObjectConfig } from './sceneSchema.ts';
 // Type-only: the conventional attach names below name the built-in classes.
 import type { Attack } from '../constraints/attack.ts';
 import type { Chase } from '../constraints/chase.ts';
@@ -43,6 +48,25 @@ export interface ConstraintNameMap {
   prompt: ProximityPrompt;
 }
 
+/** `game.createEntity`'s recipe, as the entity it made keeps it. */
+export interface SpawnInfo {
+  type: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  z?: number;
+  depth?: number;
+  mesh?: MeshConfig;
+  light?: LightConfig;
+  sprite: string | null;
+  animation: string | null;
+  options: Record<string, unknown>;
+  physics: Record<string, unknown>;
+  /** The scene object it was built from, when it was. */
+  object?: ObjectConfig;
+}
+
 /**
  * Optional members subclasses provide as fields *or* accessors (a trigger
  * computes `toolInPlay`), declared on the merged interface so the base
@@ -53,8 +77,23 @@ export interface Entity {
   readonly toolLabel?: string;
   /** A tool entity that shows its box in play too (a trigger made visible). */
   readonly toolInPlay?: boolean;
-  /** The 2D light block a scene gave this entity, or none. */
-  light?: { range?: number; offset?: { x?: number; y?: number }; [key: string]: unknown } | null;
+  /** The prefab the scene built it from. */
+  prefab?: string;
+  /** How a server has a client make the same entity; see `game.spawn`. */
+  spawnInfo?: SpawnInfo;
+  /** The light the entity carries, following its body; in 3D with its colour in linear light. */
+  light?: LightConfig | ConvertedLight | null;
+  /** How a 3D entity is drawn; null in 2D, and for one the frame leaves out. */
+  mesh?: Mesh3D | null;
+  /** A 3D entity's own geometry, drawn instead of its collider's shape. */
+  geometry?: Geometry3D | null;
+  /** A field of 3D particles at the entity; see core/particles.ts. */
+  particles?: ParticleField;
+  /** Plays the clips of an animated 3D model. Made on the first frame that draws it. */
+  animator?: Animator3D | null;
+  /** The matrices last frame drew the entity with, for motion vectors: one for a shape, one per part for a model. */
+  lastModel?: Float32Array;
+  lastModels?: Float32Array[];
   /**
    * The direction of travel, kept by whatever steers the entity
    * (`PathFollow`, `Chase`, an actor's own control): screen angle in 2D,
@@ -179,7 +218,7 @@ export class Entity {
     this.sceneId = null;
     /**
      * The player whose input drives this entity, by id, or null for the
-     * local player. See core/players.js.
+     * local player. See core/players.ts.
      */
     this.playerId = null;
 
@@ -568,7 +607,7 @@ export class Entity {
   /**
    * The world rectangle everything this entity draws falls inside, as
    * `{ x, y, width, height }` with its top-left at `x, y` — what the view
-   * cull tests (core/scene.js). The default is the drawn footprint at the
+   * cull tests (core/scene.ts). The default is the drawn footprint at the
    * drawn position: the body's size, or the sprite's where a `spriteSize`
    * makes it larger, and the diagonal where the entity is turned, so a
    * rotated sprite's corners are inside it. The camera's `padding` (100

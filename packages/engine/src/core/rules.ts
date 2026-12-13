@@ -1,5 +1,8 @@
-import type { WorldEvents } from './events.ts';
-import type { SceneCounters } from './counters.ts';
+import type { Camera, CameraBounds } from './camera.ts';
+import type { Entity } from './entity.ts';
+import type { M2D } from './m2d.js';
+import type { Scene } from './scene.ts';
+import type { RuleConfig } from './sceneSchema.ts';
 import type { Timer } from './time.ts';
 
 /**
@@ -34,83 +37,13 @@ import type { Timer } from './time.ts';
  * (the schema holds it to `PRESENTATION_ACTIONS`).
  */
 
-/** A rule's `when`, as the scene schema validated it. */
-export interface RuleWhen {
-  event: string;
-  prefab?: string;
-  object?: string;
-  objects?: string[];
-  counter?: string;
-  atLeast?: number;
-  atMost?: number;
-  action?: string;
-  name?: string;
-}
-
-/** A rule's action, as the scene schema validated it; each `do` reads its own keys. */
-export interface RuleAction {
-  do: string;
-  [key: string]: unknown;
-}
-
-/** One rule of `world.rules`. */
-export interface Rule {
-  id?: string;
-  when?: RuleWhen;
-  then?: RuleAction[];
-  once?: boolean;
-  after?: string[];
-  before?: string[];
-}
-
-type FiredRule = Rule & { fired: boolean };
-
-/**
- * The world the rules read and act on. The entity model, the scene and
- * the game are still JavaScript; these name only what this module touches.
- */
-interface RuleEntity {
-  prefab?: string;
-  dead?: unknown;
-  _contacts: Iterable<{ entity?: RuleEntity | null }>;
-  onUnseal?: () => void;
-  getConstraint?: (slot: string) => unknown;
-  [field: string]: unknown;
-}
-
-interface RulesGame {
-  player?: RuleEntity | null;
-  entities: Set<RuleEntity> & Iterable<RuleEntity>;
-  events?: WorldEvents | null;
-  actions?: { pressed(action: string, snapshot: unknown): boolean } | null;
-  input?: { snapshot: unknown } | null;
-  time: { after(seconds: number, run: () => void): Timer };
-  soundManager?: { playSound(key: unknown): void } | null;
-  sceneManager: { switchTo(scene: unknown): Promise<unknown> | unknown };
-  gameOver(): void;
-  headless?: unknown;
-  camera?: { bounds?: Record<string, number> | null } | null;
-  removeEntity(entity: RuleEntity): void;
-  players?: { local?: { on(name: string | undefined, handler: () => void): () => void } | null } | null;
-  trackState?: (key: string, hooks: { save: () => unknown; load: (state: never) => void }) => void;
-}
-
-interface RulesScene {
-  game: RulesGame;
-  entitiesById: Map<string, RuleEntity>;
-  config: { layers?: Array<{ objects?: Array<{ prefab?: string }> }> };
-  counters?: SceneCounters | null;
-  hud?: {
-    notice(text: unknown, seconds: unknown, element: unknown): void;
-    setText(element: unknown, text: unknown): void;
-    say(speaker: unknown, lines: unknown, element: unknown): void;
-  } | null;
-  cycle?: { phase: number; target: number; ease?: number } | null;
-}
+type RuleWhen = NonNullable<RuleConfig['when']>;
+type RuleAction = RuleConfig['then'][number];
+type FiredRule = RuleConfig & { fired: boolean };
 
 export class SceneRules {
-  scene: RulesScene;
-  game: RulesGame;
+  scene: Scene;
+  game: M2D;
   /** Poll the rules each tick. False on a client, whose world the server simulates: only its notify rules run there. */
   simulate: boolean;
   rules: FiredRule[];
@@ -122,7 +55,7 @@ export class SceneRules {
   /** The names `emit` rules hear this tick. */
   emitted: Set<string>;
 
-  constructor(scene: RulesScene, rules: Rule[] = [], { simulate = true }: { simulate?: boolean } = {}) {
+  constructor(scene: Scene, rules: RuleConfig[] = [], { simulate = true }: { simulate?: boolean } = {}) {
     this.scene = scene;
     this.game = scene.game;
     this.simulate = simulate;
@@ -149,12 +82,12 @@ export class SceneRules {
   #off: Array<() => void>;
 
   /** The entity for an object id, or the player for `'player'`. */
-  #entity(id?: string): RuleEntity | null {
+  #entity(id?: string): Entity | null {
     if (id === 'player' || id === undefined) return this.game.player ?? null;
     return this.scene.entitiesById.get(id) ?? null;
   }
 
-  #gone(entity: RuleEntity | null): boolean {
+  #gone(entity: Entity | null): boolean {
     return !entity || Boolean(entity.dead) || !this.game.entities.has(entity);
   }
 
@@ -253,8 +186,8 @@ export class SceneRules {
 
   #run(action: RuleAction): void {
     const game = this.game;
-    const after = (seconds: unknown, run: () => void): Timer | void =>
-      (seconds ? game.time.after(seconds as number, run) : run());
+    const after = (seconds: number | undefined, run: () => void): Timer | void =>
+      (seconds ? game.time.after(seconds, run) : run());
     switch (action.do) {
       case 'notice':
         this.scene.hud?.notice(action.text, action.seconds, action.element);
@@ -269,29 +202,30 @@ export class SceneRules {
         game.soundManager?.playSound(action.key);
         break;
       case 'unseal': {
-        const entity = this.#entity(action.object as string | undefined);
+        const entity = this.#entity(action.object);
         if (!entity) break;
         // The two words the demos' gates use for "closed": a Trigger's `active`, a gate's `sealed`.
-        if ('sealed' in entity) entity.sealed = false;
-        if ('active' in entity) entity.active = true;
-        entity.onUnseal?.();
+        const gate = entity as Entity & { sealed?: boolean; active?: boolean; onUnseal?: () => void };
+        if ('sealed' in gate) gate.sealed = false;
+        if ('active' in gate) gate.active = true;
+        gate.onUnseal?.();
         break;
       }
       case 'remove': {
-        const entity = this.#entity(action.object as string | undefined);
+        const entity = this.#entity(action.object);
         if (entity && !this.#gone(entity)) game.removeEntity(entity);
         break;
       }
       case 'set': {
-        const entity = this.#entity(action.object as string | undefined);
-        if (entity && typeof action.property === 'string') entity[action.property] = action.value;
+        const entity = this.#entity(action.object);
+        if (entity && typeof action.property === 'string') (entity as unknown as Record<string, unknown>)[action.property] = action.value;
         break;
       }
       case 'count': {
         const counters = this.scene.counters;
         if (!counters) break;
-        if (typeof action.set === 'number') counters.set(action.counter as string, action.set);
-        else counters.add(action.counter as string, (action.add as number | undefined) ?? 1);
+        if (typeof action.set === 'number') counters.set(action.counter, action.set);
+        else counters.add(action.counter, action.add ?? 1);
         break;
       }
       case 'switch':
@@ -302,10 +236,11 @@ export class SceneRules {
         break;
       case 'camera': {
         // Presentation: a headless game and a server have no view to bound.
-        if (game.headless || !game.camera) break;
+        if (game.headless) break;
+        const camera = game.camera as Camera;
         const edges = (['left', 'top', 'right', 'bottom'] as const).filter((key) => typeof action[key] === 'number');
         if (!edges.length) break;
-        game.camera.bounds = { ...(game.camera.bounds ?? {}), ...Object.fromEntries(edges.map((key) => [key, action[key] as number])) };
+        camera.bounds = { ...camera.bounds, ...Object.fromEntries(edges.map((key) => [key, action[key]!])) } as CameraBounds;
         break;
       }
       case 'cycle': {

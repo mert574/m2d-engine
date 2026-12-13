@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { BUILTIN_ACTORS, BUILTIN_CONSTRAINTS, BUILTIN_MODULES, Registry } from '../src/core/builtins.js';
+import { BUILTIN_ACTORS, BUILTIN_CONSTRAINTS, BUILTIN_MODULES, Registry } from '../src/core/builtins.ts';
 
 /**
  * The built-in maps and the Registry: the editor's catalog and the MCP

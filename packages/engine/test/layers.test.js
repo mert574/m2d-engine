@@ -5,7 +5,7 @@ import { CollisionLayers } from '../src/core/collisionLayers.ts';
 import { Health } from '../src/constraints/health.ts';
 import { Attack } from '../src/constraints/attack.ts';
 import { initPhysics } from '../src/core/physics/index.ts';
-import { SCENE_VERSION } from '../src/core/sceneLoader.js';
+import { SCENE_VERSION } from '../src/core/sceneLoader.ts';
 
 /**
  * Collision layers are the project's vocabulary: names to bits, resolved

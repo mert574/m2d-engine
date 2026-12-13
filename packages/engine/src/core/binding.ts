@@ -1,3 +1,6 @@
+import type { Entity } from './entity.ts';
+import type { Scene } from './scene.ts';
+
 /**
  * A scene's reading of a value in play: a constraint's fields on an
  * object, as a HUD meter or a post binding names them in scene data
@@ -19,25 +22,8 @@ export interface Binding {
   ratio?: string;
 }
 
-/** What a binding reads from: an entity or a constraint, fields by name. `scene.js` is still JavaScript. */
-interface BoundSource {
-  [field: string]: unknown;
-}
-
-/** The entity a binding reads, as this module touches it. */
-interface BoundEntity extends BoundSource {
-  dead?: unknown;
-  getConstraint?: (slot: string) => BoundSource | null | undefined;
-}
-
-/** The scene a binding resolves against, as this module touches it. */
-interface BindingScene {
-  game: { player?: BoundEntity | null };
-  entitiesById: Map<string, BoundEntity>;
-}
-
 /** The entity a binding names: an object id, or the player for `'player'`. */
-export function boundEntity(scene: BindingScene, id?: string): BoundEntity | null {
+export function boundEntity(scene: Scene, id?: string): Entity | null {
   if (id === 'player' || id === undefined) return scene.game.player ?? null;
   return scene.entitiesById.get(id) ?? null;
 }
@@ -47,11 +33,11 @@ export function boundEntity(scene: BindingScene, id?: string): BoundEntity | nul
  * source has no max, or null when there is nothing to read (the object is
  * gone, the slot is empty).
  */
-export function readBinding(scene: BindingScene, bind: Binding = {}): { current: number; max: number } | number | null {
+export function readBinding(scene: Scene, bind: Binding = {}): { current: number; max: number } | number | null {
   const entity = boundEntity(scene, bind.object);
   if (!entity || entity.dead) return null;
   const slot = bind.constraint ?? 'health';
-  const source = slot ? entity.getConstraint?.(slot) : entity;
+  const source = (slot ? entity.getConstraint(slot) : entity) as Record<string, unknown> | null | undefined;
   if (!source) return null;
   if (bind.ratio) {
     const ratio = source[bind.ratio];
@@ -64,7 +50,7 @@ export function readBinding(scene: BindingScene, bind: Binding = {}): { current:
 }
 
 /** A binding's reading as a fraction between 0 and 1, or null. */
-export function bindingRatio(scene: BindingScene, bind: Binding): number | null {
+export function bindingRatio(scene: Scene, bind?: Binding): number | null {
   const value = readBinding(scene, bind);
   if (value === null || typeof value === 'number') return null;
   if (!(value.max > 0)) return null;

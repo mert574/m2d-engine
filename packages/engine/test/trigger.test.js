@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { M2D } from '../src/core/m2d.js';
 import { Entity } from '../src/core/entity.ts';
 import { initPhysics } from '../src/core/physics/index.ts';
-import { SCENE_VERSION } from '../src/core/sceneLoader.js';
+import { SCENE_VERSION } from '../src/core/sceneLoader.ts';
 
 /**
  * A Trigger's enter and exit hooks fire for a player's avatar — the

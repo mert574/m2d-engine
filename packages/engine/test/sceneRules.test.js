@@ -5,7 +5,7 @@ import { Trigger } from '../src/actors/trigger.ts';
 import { Health } from '../src/constraints/health.ts';
 import { RecordingRenderer } from '../src/testing/recordingRenderer.js';
 import { displayCanvas, installWindowStub, stubDocumentListeners } from '../src/testing/environment.js';
-import { SCENE_VERSION } from '../src/core/sceneLoader.js';
+import { SCENE_VERSION } from '../src/core/sceneLoader.ts';
 import { blendLook, cycleLook, advanceCycle } from '../src/core/look.ts';
 import { Coin } from './helpers/cast.js';
 
@@ -220,7 +220,7 @@ describe('rule chains, groups and the camera', () => {
   });
 
   it('refuse a repeated id, a chain to nowhere and a group member that is not placed', async () => {
-    const { SceneLoader } = await import('../src/core/sceneLoader.js');
+    const { SceneLoader } = await import('../src/core/sceneLoader.ts');
     const loader = new SceneLoader(null);
     const start = { event: 'start' };
     expect(() => loader.load(level({ rules: [{ id: 'a', when: start, then: [] }, { id: 'a', when: start, then: [] }] }))).toThrow(/duplicate rule id 'a'/);

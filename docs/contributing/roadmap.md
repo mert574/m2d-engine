@@ -46,6 +46,6 @@ Scoped 17 Nov 2026; each item's project under `knowledge-base/projects/` holds i
 
 ## Later
 
-- **Types**: the whole monorepo in strict TypeScript with no `any`, the engine converted file by file and published as compiled JavaScript with declarations (`projects/types`, phases 0 to 16; 0 to 8 done). It ends with no `any`, explicit or implicit, anywhere.
+- **Types**: the whole monorepo in strict TypeScript with no `any`, the engine converted file by file and published as compiled JavaScript with declarations (`projects/types`, phases 0 to 16; 0 to 9 done). It ends with no `any`, explicit or implicit, anywhere.
 - Lockstep or rollback networking, on `game.snapshot()`, Rapier's deterministic build and a deterministic math module.
 - Renaming the package: the name, the npm listing and the README still say 2D.

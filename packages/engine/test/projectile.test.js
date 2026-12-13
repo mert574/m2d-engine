@@ -4,7 +4,7 @@ import { Entity } from '../src/core/entity.ts';
 import { Projectile } from '../src/core/projectile.ts';
 import { Health } from '../src/constraints/health.ts';
 import { initPhysics } from '../src/core/physics/index.ts';
-import { SCENE_VERSION } from '../src/core/sceneLoader.js';
+import { SCENE_VERSION } from '../src/core/sceneLoader.ts';
 
 /**
  * A projectile hurts the players' avatars by default — a capability's

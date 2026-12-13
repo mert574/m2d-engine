@@ -30,7 +30,7 @@ UI components; see [UI components](./ui#uidialogue). A level's `hud` builds each
 
 ## Sight
 
-`core/senses.js`. Pure queries for simulation code that looks at the world — an NPC deciding whether it sees the player. Nothing here keeps state: a sensing interval or a remembered last-seen position is the caller's, as plain fields a snapshot carries.
+`core/senses.ts`. Pure queries for simulation code that looks at the world — an NPC deciding whether it sees the player. Nothing here keeps state: a sensing interval or a remembered last-seen position is the caller's, as plain fields a snapshot carries.
 
 ```javascript
 import { canSee } from 'm2d-engine';

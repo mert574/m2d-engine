@@ -3,7 +3,7 @@ import { M2D } from '../src/core/m2d.js';
 import { Entity } from '../src/core/entity.ts';
 import { s } from '../src/core/schema.ts';
 import { initPhysics } from '../src/core/physics/index.ts';
-import { SCENE_VERSION } from '../src/core/sceneLoader.js';
+import { SCENE_VERSION } from '../src/core/sceneLoader.ts';
 import { RecordingRenderer } from '../src/testing/recordingRenderer.js';
 import { displayCanvas, installWindowStub, stubDocumentListeners } from '../src/testing/environment.js';
 

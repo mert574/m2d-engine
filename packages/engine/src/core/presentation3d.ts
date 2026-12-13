@@ -1,41 +1,20 @@
 import { parseColor } from './renderers/geometry/color.ts';
 import type { Vector3 } from './math.ts';
+import type { LightConfig, MeshConfig } from './sceneSchema.ts';
 
-/** A prefab's `mesh` block as a scene writes it: a CSS colour, the rest free-form. */
-export interface MeshBlock {
-  color?: string;
-  emissive?: number;
-  emissiveColor?: string;
-  roughness?: number;
-  offset?: Partial<Vector3>;
-  [key: string]: unknown;
-}
-
-/** A `mesh` block as the renderer wants it: linear-light colour. */
-export interface Mesh3D {
+/** A `mesh` block as the renderer wants it: linear-light colour, whole vectors. */
+export type Mesh3D = Omit<MeshConfig, 'color' | 'offset' | 'castShadow'> & {
   color: readonly [number, number, number];
-  emissive?: number;
-  emissiveColor?: string;
-  roughness?: number;
   offset?: Vector3;
-  [key: string]: unknown;
-}
+  castShadow?: boolean;
+};
 
-/** A prefab's `light` block as a scene writes it. */
-export interface LightBlock {
-  color?: string;
-  offset?: Partial<Vector3>;
-  direction?: Partial<Vector3>;
-  [key: string]: unknown;
-}
-
-/** A `light` block as the renderer wants it: linear-light colour. */
-export interface ConvertedLight {
+/** A `light` block as the renderer wants it: linear-light colour, whole vectors. */
+export type ConvertedLight = Omit<LightConfig, 'color' | 'offset' | 'direction'> & {
   color: readonly [number, number, number];
   offset?: Vector3;
   direction?: Vector3;
-  [key: string]: unknown;
-}
+};
 
 /**
  * A prefab's `mesh` and `light` blocks as the 3D renderer wants them:
@@ -43,8 +22,8 @@ export interface ConvertedLight {
  * vector leaves out at zero, the rest as given. Parsed once per block and shared, so a thousand crates from
  * one prefab share one converted mesh.
  */
-const meshCache = new WeakMap<MeshBlock, Mesh3D>();
-export function meshFor(mesh: MeshBlock | null | undefined): Mesh3D {
+const meshCache = new WeakMap<MeshConfig, Mesh3D>();
+export function meshFor(mesh: MeshConfig | null | undefined): Mesh3D {
   if (!mesh) return DEFAULT_MESH;
   let made = meshCache.get(mesh);
   if (made) return made;
@@ -60,8 +39,8 @@ export function meshFor(mesh: MeshBlock | null | undefined): Mesh3D {
 }
 export const DEFAULT_MESH: Mesh3D = Object.freeze({ color: [0.55, 0.55, 0.55] as const, roughness: 0.7 });
 
-const lightCache = new WeakMap<LightBlock, ConvertedLight>();
-export function lightFor(light: LightBlock): ConvertedLight {
+const lightCache = new WeakMap<LightConfig, ConvertedLight>();
+export function lightFor(light: LightConfig): ConvertedLight {
   let made = lightCache.get(light);
   if (made) return made;
   const [r, g, b] = light.color ? parseColor(light.color) : [1, 1, 1] as const;

@@ -27,7 +27,7 @@ interface DebugMesh {
 /** The members of a 3D scene this overlay draws through. */
 interface OverlayScene {
   game: M2D;
-  meshMaterial(options: { opacity: number; emissiveColor: string; emissive: number }): Material3D;
+  meshMaterial(options: { opacity: number; emissiveColor: string; emissive: number }): Material3D | null;
 }
 
 const rgba = (hex: string, alpha: number) => {

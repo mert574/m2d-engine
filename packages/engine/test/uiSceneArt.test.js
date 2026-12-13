@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { M2D } from '../src/core/m2d.js';
 import { UIElement } from '../src/core/ui/uiElement.ts';
-import { SCENE_VERSION, SceneLoader } from '../src/core/sceneLoader.js';
+import { SCENE_VERSION, SceneLoader } from '../src/core/sceneLoader.ts';
 import { RecordingRenderer } from '../src/testing/recordingRenderer.js';
 import { displayCanvas, installWindowStub, stubDocumentListeners } from '../src/testing/environment.js';
 

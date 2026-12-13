@@ -3,7 +3,7 @@ import { M2D } from '../src/core/m2d.js';
 import { Entity } from '../src/core/entity.ts';
 import { Constraint } from '../src/core/constraint.ts';
 import { initPhysics } from '../src/core/physics/index.ts';
-import { SCENE_VERSION } from '../src/core/sceneLoader.js';
+import { SCENE_VERSION } from '../src/core/sceneLoader.ts';
 
 /**
  * Edit mode: presentation without game. A scene materializes from its

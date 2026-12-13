@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { CameraControls } from '../src/core/cameraControls.js';
+import { CameraControls } from '../src/core/cameraControls.ts';
 
 /**
  * `world.camera.orbitDrag` turns a 3D camera with a drag. The node suites

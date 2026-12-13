@@ -1,3 +1,6 @@
+import type { Scene, SceneConfig } from './scene.ts';
+import type { CounterConfig } from './sceneSchema.ts';
+
 /**
  * A level's counters — `world.counters` — by name.
  *
@@ -17,41 +20,17 @@
  * rules that count run on the server, and counters are not replicated.
  */
 
-/** One counter as `world.counters` declares it. */
-export interface CounterSpec {
-  initial?: number;
-  min?: number;
-  max?: number;
-  prefab?: string;
-  count?: string;
-}
-
-/** The entities a tally counts over. `scene.js` is still JavaScript; this names what this module reads. */
-interface CountedEntity {
-  prefab?: string;
-  dead?: unknown;
-}
-
-/** The scene a tally reads, as this module touches it. */
-interface CountersScene {
-  game: { entities: Iterable<CountedEntity> };
-  config: SceneLayers;
-}
-
-/** The slice of a scene's config `placedCount` walks. */
-interface SceneLayers {
-  layers?: Array<{ objects?: Array<{ prefab?: string }> }>;
-}
+type LayersConfig = Pick<SceneConfig, 'layers'>;
 
 export class SceneCounters {
-  scene: CountersScene;
-  declared: Record<string, CounterSpec>;
+  scene: Scene;
+  declared: Record<string, CounterConfig>;
   /** Plain counters' values. */
   values: Map<string, number>;
   /** How many objects of each tallied prefab the scene placed. */
   placed: Map<string, number>;
 
-  constructor(scene: CountersScene, declared: Record<string, CounterSpec> = {}) {
+  constructor(scene: Scene, declared: Record<string, CounterConfig> = {}) {
     this.scene = scene;
     this.declared = declared;
     this.values = new Map();
@@ -112,7 +91,7 @@ export class SceneCounters {
 }
 
 /** How many objects of a prefab a loaded scene places. */
-function placedCount(config: SceneLayers, prefab: string): number {
+function placedCount(config: LayersConfig, prefab: string): number {
   let count = 0;
   for (const layer of config.layers ?? []) {
     for (const object of layer.objects ?? []) if (object.prefab === prefab) count++;

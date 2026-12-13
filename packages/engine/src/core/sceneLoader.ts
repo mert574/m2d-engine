@@ -23,79 +23,88 @@
  * silently ignoring a field the author believed in is the failure mode that
  * leaves a Settings button doing nothing for a year.
  *
- * **The format itself lives in `sceneSchema.js`, as data.** This file is only
+ * **The format itself lives in `sceneSchema.ts`, as data.** This file is only
  * the part that cannot be: picking the schema for a scene's `type`, building
  * the namespaces that cross-references resolve against, and turning a
  * validation failure into a `SceneValidationError`. A new scene field is
- * added to `sceneSchema.js` and to `docs/reference/scene-format.md`.
+ * added to `sceneSchema.ts` and to `docs/reference/scene-format.md`.
  */
 
-import { validate } from './schema.ts';
-import { SCENE_VERSION, schemaForType } from './sceneSchema.js';
-import { Quat } from './math.ts';
+import { validate, type RefScope } from './schema.ts';
+import {
+  SCENE_VERSION, schemaForType,
+  type Fail, type LayerConfig, type LevelDocument, type ObjectConfig, type PrefabConfig, type SceneDocument
+} from './sceneSchema.ts';
+import { Quat, type Quaternion, type Vector3 } from './math.ts';
+import type { M2D } from './m2d.js';
 
 export { SCENE_VERSION };
 
 /**
  * How a load or a check reads: the scenes an instance may expand from, and
  * a listener for every reference the document makes.
- * @typedef {object} LoadOptions
- * @property {Record<string, unknown>} [scenes] - The raw documents of the
- *   scenes this one may instance, by name (the scene manager fetches them;
- *   see `composition`); without it an instance is checked but not expanded.
- * @property {(scope: string, name: string, path: string) => void} [onRef] -
- *   Called at every reference the schema walk meets (see `validate`).
- * @property {string[]} [chain] - The scenes being composed above this one,
- *   for the cycle check. Internal.
  */
+export interface LoadOptions {
+  /**
+   * The raw documents of the scenes this one may instance, by name (the
+   * scene manager fetches them; see `composition`); without it an instance
+   * is checked but not expanded.
+   */
+  scenes?: Record<string, unknown>;
+  /** Called at every reference the schema walk meets (see `validate`). */
+  onRef?: (scope: string, name: string, path: string) => void;
+  /** The scenes being composed above this one, for the cycle check. Internal. */
+  chain?: string[];
+}
+
+/** A scene file as parsed: what it claims to be, with nothing checked yet. */
+type RawScene = Partial<Omit<LevelDocument, 'type' | 'uses'>> & { type?: unknown; uses?: Record<string, unknown> };
+
+/** Takes a problem and walks on; false for an error that is not one. */
+type Collect = (error: unknown) => boolean;
 
 /** An error carrying the scene and the field path that caused it. */
 export class SceneValidationError extends Error {
-  /**
-   * @param {string} scene
-   * @param {string} path
-   * @param {string} message
-   */
-  constructor(scene, path, message) {
+  scene: string;
+  path: string;
+  /** The problem alone, without the scene and the path. */
+  detail: string;
+
+  constructor(scene: string, path: string, message: string) {
     super(`Scene '${scene}'${path ? ` at ${path}` : ''}: ${message}`);
     this.name = 'SceneValidationError';
     this.scene = scene;
     this.path = path;
-    /** The problem alone, without the scene and the path. */
     this.detail = message;
   }
 }
 
 /**
  * A namespace an `s.ref` field resolves against.
- * @param {Iterable<string>} names
- * @param {(name: string, known: string[]) => string} describe - The error
- *   for a name that is not in the set.
+ * @param describe - The error for a name that is not in the set.
  */
-function scope(names, describe) {
+function scope(names: Iterable<string>, describe: (name: string, known: string[]) => string): RefScope {
   const known = [...names];
   return { has: name => known.includes(name), describe: name => describe(name, known) };
 }
 
 export class SceneLoader {
-  /**
-   * @param {import('./m2d.js').M2D | null} game - Resolves actor,
-   *   constraint and scene references; null checks structure alone.
-   */
-  constructor(game) {
+  /** Resolves actor, constraint and scene references; null checks structure alone. */
+  game: M2D | null;
+
+  constructor(game: M2D | null) {
     this.game = game;
   }
 
   /**
    * Validate and normalize raw scene data.
    *
-   * @param {unknown} data - Parsed scene JSON
-   * @param {string} [sceneName] - Registered name, for error messages
-   * @param {LoadOptions} [options]
-   * @returns {Record<string, unknown>} The same scene with defaults applied
+   * @param data - Parsed scene JSON
+   * @param sceneName - Registered name, for error messages
+   * @returns The same scene with defaults applied
    * @throws {SceneValidationError} On anything the schema does not allow
    */
-  load(data, sceneName = data?.name ?? 'unknown', options = {}) {
+  load(data: unknown, sceneName: string = nameOf(data), options: LoadOptions = {}): SceneDocument {
     return this.#load(data, sceneName, null, options);
   }
 
@@ -106,20 +115,19 @@ export class SceneLoader {
    * schema can even be chosen (an object, the version, the type, `uses`
    * resolving) still stops at its first problem.
    *
-   * @param {unknown} data - Parsed scene JSON
-   * @param {string} [sceneName]
-   * @param {LoadOptions} [options]
-   * @returns {{loaded: Record<string, unknown>|null, issues: SceneValidationError[]}}
-   *   `loaded` is the normalized scene when there are no issues, else null.
+   * @param data - Parsed scene JSON
+   * @returns `loaded` is the normalized scene when there are no issues, else null.
    */
-  check(data, sceneName = data?.name ?? 'unknown', options = {}) {
-    const issues = [];
-    const collect = (error) => {
+  check(
+    data: unknown, sceneName: string = nameOf(data), options: LoadOptions = {}
+  ): { loaded: SceneDocument | null; issues: SceneValidationError[] } {
+    const issues: SceneValidationError[] = [];
+    const collect: Collect = (error) => {
       if (!(error instanceof SceneValidationError)) return false;
       issues.push(error);
       return true;
     };
-    let loaded = null;
+    let loaded: SceneDocument | null = null;
     try {
       loaded = this.#load(data, sceneName, collect, options);
     } catch (error) {
@@ -128,14 +136,8 @@ export class SceneLoader {
     return { loaded: issues.length ? null : loaded, issues };
   }
 
-  /**
-   * @param {object} data
-   * @param {string} sceneName
-   * @param {((error: unknown) => boolean)|null} collect
-   * @param {LoadOptions} [options]
-   */
-  #load(data, sceneName, collect, options = {}) {
-    const fail = (path, message) => { throw new SceneValidationError(sceneName, path, message); };
+  #load(data: unknown, sceneName: string, collect: Collect | null, options: LoadOptions = {}): SceneDocument {
+    const fail: Fail = (path, message) => { throw new SceneValidationError(sceneName, path, message); };
 
     if (!data || typeof data !== 'object') fail('', 'scene data is not an object');
 
@@ -143,14 +145,15 @@ export class SceneLoader {
     // version says which format this document is in, and the type says
     // which schema to apply. Neither can be expressed inside a schema that
     // has not been chosen yet.
-    if (data.version !== SCENE_VERSION) {
-      fail('version', data.version > SCENE_VERSION
-        ? `scene format ${data.version} is newer than this engine understands ` +
+    let scene = data as RawScene;
+    const version = scene.version!;
+    if (version !== SCENE_VERSION) {
+      fail('version', version > SCENE_VERSION
+        ? `scene format ${version} is newer than this engine understands ` +
           `(${SCENE_VERSION}); upgrade m2d-engine`
-        : `expected scene format ${SCENE_VERSION}, got ${JSON.stringify(data.version)}`);
+        : `expected scene format ${SCENE_VERSION}, got ${JSON.stringify(version)}`);
     }
 
-    let scene = data;
     const schema = schemaForType(scene.type);
     if (!schema) {
       fail('type', `expected 'level' or 'ui', got ${JSON.stringify(scene.type)}`);
@@ -173,7 +176,7 @@ export class SceneLoader {
         actors: this.game?.actors ?? null,
         choices: this.game?.choices ?? null
       }
-    });
+    }) as SceneDocument;
     // Composition expands after the document validates on its own terms,
     // and only when the instanced scenes are at hand; a structural check
     // with no library leaves the instances as entries.
@@ -192,7 +195,7 @@ export class SceneLoader {
    * instance's `overrides` written over its objects first. One format
    * comes out: what `Scene` builds is a level with more objects in it.
    */
-  #compose(scene, sceneName, fail, options) {
+  #compose(scene: LevelDocument, sceneName: string, fail: Fail, options: LoadOptions): LevelDocument {
     const chain = options.chain ?? [sceneName];
     const dimensions = scene.world?.dimensions ?? 2;
     const assets = {
@@ -203,7 +206,7 @@ export class SceneLoader {
     };
     const prefabs = { ...scene.prefabs };
     const paths = { ...scene.paths };
-    const layers = scene.layers.map((layer) => ({ ...layer, objects: [...layer.objects], ...(layer.props && { props: [...layer.props] }) }));
+    const layers = scene.layers!.map((layer): LayerConfig => ({ ...layer, objects: [...layer.objects], ...(layer.props && { props: [...layer.props] }) }));
 
     layers.forEach((layer, li) => {
       (layer.scenes ?? []).forEach((instance, si) => {
@@ -211,7 +214,7 @@ export class SceneLoader {
         if (chain.includes(instance.scene)) {
           fail(`${where}.scene`, `scene '${instance.scene}' would contain itself (${[...chain, instance.scene].join(' > ')})`);
         }
-        const raw = options.scenes[instance.scene];
+        const raw = options.scenes![instance.scene];
         if (!raw) {
           fail(`${where}.scene`, `scene '${instance.scene}' is registered but its document is not at hand to compose; ` +
             'register it with a fetch that returns its JSON');
@@ -223,7 +226,7 @@ export class SceneLoader {
         }
         const prefix = `${instance.id}/`;
         const turn = dimensions === 3 ? (instance.yaw ?? 0) : (instance.angle ?? 0);
-        const place = (x, y, z) => {
+        const place = (x: number, y: number, z?: number): { x: number; y: number; z?: number } => {
           // A 2D angle turns in the plane; a 3D yaw turns about the up axis.
           const c = Math.cos(turn);
           const sn = Math.sin(turn);
@@ -232,7 +235,7 @@ export class SceneLoader {
           }
           return { x: instance.x + c * x - sn * y, y: instance.y + sn * x + c * y };
         };
-        const round = (value) => Math.round(value * 1e6) / 1e6;
+        const round = (value: number): number => Math.round(value * 1e6) / 1e6;
 
         for (const [key, sheet] of Object.entries(inner.assets?.spritesheets ?? {})) assets.spritesheets[prefix + key] = sheet;
         for (const [key, model] of Object.entries(inner.assets?.models ?? {})) assets.models[prefix + key] = model;
@@ -249,7 +252,7 @@ export class SceneLoader {
             ...path,
             points: path.points.map((point) => {
               const at = place(point.x, point.y, point.z);
-              return dimensions === 3 ? { x: round(at.x), y: round(at.y), z: round(at.z) } : { x: round(at.x), y: round(at.y) };
+              return dimensions === 3 ? { x: round(at.x), y: round(at.y), z: round(at.z!) } : { x: round(at.x), y: round(at.y) };
             })
           };
         }
@@ -257,12 +260,12 @@ export class SceneLoader {
           for (const source of innerLayer.objects) {
             const object = { ...source, ...instance.overrides?.[source.id] };
             const at = place(object.x, object.y, object.z);
-            const composed = {
+            const composed: ObjectConfig = {
               ...object,
               id: prefix + source.id,
               prefab: prefix + object.prefab,
               x: round(at.x), y: round(at.y),
-              ...(dimensions === 3 && { z: round(at.z) }),
+              ...(dimensions === 3 && { z: round(at.z!) }),
               composed: instance.id
             };
             if (composed.overrides?.spritesheet) composed.overrides = { ...composed.overrides, spritesheet: prefix + composed.overrides.spritesheet };
@@ -286,7 +289,7 @@ export class SceneLoader {
               composed: instance.id,
               instances: prop.instances.map(([x, y, z, yaw = 0, scale = 1]) => {
                 const at = place(x, y, z);
-                return [round(at.x), round(at.y), round(at.z), round(yaw + turn), scale];
+                return [round(at.x), round(at.y), round(at.z!), round(yaw + turn), scale];
               })
             });
           }
@@ -307,7 +310,7 @@ export class SceneLoader {
    * A used prefab brings its sheet and its mesh's model with it, since the
    * asset names those by uid and nothing downstream resolves uids.
    */
-  #resolveUses(scene, fail) {
+  #resolveUses(scene: RawScene, fail: Fail): RawScene {
     if (!scene.uses || typeof scene.uses !== 'object') return scene;
 
     const database = this.game?.assets;
@@ -324,27 +327,28 @@ export class SceneLoader {
     const declaredEnvironments = new Set(Object.keys(environments));
     const declaredPrefabs = new Set(Object.keys(prefabs));
     /** Local name each sheet uid was bound to, so one is bound once. */
-    const sheetNames = new Map();
+    const sheetNames = new Map<string, string>();
     /** The same, for the models a used prefab's mesh names. */
-    const modelNames = new Map();
+    const modelNames = new Map<string, string>();
 
     /**
      * Add a sheet under `name`, refusing to shadow one the scene wrote
      * itself: a precedence rule there would mean one of the two silently
      * losing.
      */
-    const addSheet = (name, uid, path) => {
+    const addSheet = (name: string, uid: string, path: string): string => {
       if (declaredSheets.has(name)) {
         fail(path, `'${name}' is already a sprite sheet declared by this scene`);
       }
-      spritesheets[name] = database.spritesheet(uid);
+      spritesheets[name] = database.spritesheet(uid)!;
       sheetNames.set(uid, name);
       return name;
     };
 
     /** The local name for a prefab's sheet, binding it on first use. */
-    const sheetFor = (uid, path) => {
-      if (sheetNames.has(uid)) return sheetNames.get(uid);
+    const sheetFor = (uid: string, path: string): string => {
+      const bound = sheetNames.get(uid);
+      if (bound !== undefined) return bound;
       // Its own name, or its uid when the scene already has that name —
       // the uid being the one name that cannot collide.
       const preferred = database.get(uid)?.name ?? uid;
@@ -352,18 +356,19 @@ export class SceneLoader {
     };
 
     /** Add a model under `name`, on the same terms as a sheet. */
-    const addModel = (name, uid, path) => {
+    const addModel = (name: string, uid: string, path: string): string => {
       if (declaredModels.has(name)) {
         fail(path, `'${name}' is already a model declared by this scene`);
       }
-      models[name] = database.model(uid);
+      models[name] = database.model(uid)!;
       modelNames.set(uid, name);
       return name;
     };
 
     /** The local name for a prefab mesh's model, binding it on first use. */
-    const modelFor = (uid, path) => {
-      if (modelNames.has(uid)) return modelNames.get(uid);
+    const modelFor = (uid: string, path: string): string => {
+      const bound = modelNames.get(uid);
+      if (bound !== undefined) return bound;
       const asset = database.get(uid);
       if (asset?.type !== 'model') {
         fail(path, `a prefab's mesh.model must be a model asset uid, and '${uid}' is ` +
@@ -389,7 +394,7 @@ export class SceneLoader {
         if (declaredEnvironments.has(local)) {
           fail(path, `'${local}' is already an environment declared by this scene`);
         }
-        environments[local] = database.environment(uid);
+        environments[local] = database.environment(uid)!;
       } else if (asset.type === 'prefab') {
         if (declaredPrefabs.has(local)) {
           fail(path, `'${local}' is already a prefab declared by this scene`);
@@ -398,10 +403,10 @@ export class SceneLoader {
           uid,
           sheetUid => sheetFor(sheetUid, path),
           modelUid => modelFor(modelUid, path)
-        );
+        )!;
       } else {
         // A type added to the manifest but not taught to scenes.
-        fail(path, `asset '${uid}' is a ${asset.type}, which a scene cannot use directly`);
+        fail(path, `asset '${uid}' is a ${(asset as { type: string }).type}, which a scene cannot use directly`);
       }
     }
 
@@ -425,8 +430,8 @@ export class SceneLoader {
    * existence check — which is how a loader constructed without a game still
    * validates structure.
    */
-  #refs(data) {
-    const refs = {
+  #refs(data: RawScene): Record<string, RefScope> {
+    const refs: Record<string, RefScope> = {
       spritesheet: scope(Object.keys(data.assets?.spritesheets ?? {}),
         (name, known) => `no spritesheet named '${name}' (declared: ${known.join(', ') || 'none'})`),
       prefab: scope(Object.keys(data.prefabs ?? {}),
@@ -491,19 +496,24 @@ export class SceneLoader {
   }
 
   /** Every scene name registered with the manager, loaded or pending. */
-  #knownSceneNames() {
+  #knownSceneNames(): string[] | null {
     const manager = this.game?.sceneManager;
     if (!manager) return null;
     return [...manager.scenes.keys(), ...manager.scenesToLoad.map(s => s.name)];
   }
 }
 
+/** The name a document gives itself. */
+function nameOf(data: unknown): string {
+  return (data as { name?: string } | null | undefined)?.name ?? 'unknown';
+}
+
 /** Whether any layer of a level instances another scene. */
-function hasInstances(scene) {
-  return (scene?.layers ?? []).some((layer) => layer.scenes?.length);
+function hasInstances(scene: SceneDocument): scene is LevelDocument {
+  return ((scene as LevelDocument).layers ?? []).some((layer) => layer.scenes?.length);
 }
 
 /** A scene's `[x, y, z, w]` rotation as a quaternion object, identity when absent. */
-function quaternionOf(rotation) {
-  return Array.isArray(rotation) ? { x: rotation[0], y: rotation[1], z: rotation[2], w: rotation[3] } : { x: 0, y: 0, z: 0, w: 1 };
+function quaternionOf(rotation: readonly number[] | undefined): Quaternion {
+  return Array.isArray(rotation) ? { x: rotation[0]!, y: rotation[1]!, z: rotation[2]!, w: rotation[3]! } : { x: 0, y: 0, z: 0, w: 1 };
 }

@@ -35,7 +35,7 @@ Any constraint can be `suspended`: while it is, its entity skips its `fixedUpdat
 
 ## Health
 
-`constraints/health.js`. Hit points, invulnerability after a hit and a health bar above the entity.
+`constraints/health.ts`. Hit points, invulnerability after a hit and a health bar above the entity.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -60,7 +60,7 @@ Methods: `takeDamage(amount)`, `heal(amount)`, `isInvulnerable()`. Properties: `
 
 `windup` telegraphs the swing: `startAttack` commits the direction and waits that many frames before the swing itself — the hit check, the animation, `onStart` — happens, so the blow is dodgeable. `cancelWindup()` drops a telegraph without swinging (a stun, a death). `isWindingUp` and `windupTime` are replicated, and the windup's own `params` arrive on both sides, so a client draws the telegraph from the same numbers the server swings by; in debug view the committed arc closes in as the windup runs out.
 
-`constraints/attack.js`. A melee attack that damages enemies within a half circle in the facing direction and knocks them back.
+`constraints/attack.ts`. A melee attack that damages enemies within a half circle in the facing direction and knocks them back.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -76,11 +76,11 @@ The attack draws nothing of its own: what a swing looks like depends on the game
 
 ## PointerMove
 
-`constraints/pointerMove.js`. Click to move: a press of `button` (default the primary) sets a ground destination from the tick's input snapshot, and the entity walks there at `speed` and stops within `arrive`. With a [navmesh](./navigation) loaded the walk follows a route around the walls — `agent` names the profile (the project's only one when unset) — and a click that is on a wall, walled in, or whose route is longer than `maxPathLength` does nothing at all; without one the walk is the straight line. `goTo(x, y)` (returns whether the walk was taken) and `stop()` from code, `moving`, `destination` and `path` to read; `onArrive()` and `onMove(dx, dy)` hooks. Under a projection the pointer is already on the ground, so the same code moves an isometric hero.
+`constraints/pointerMove.ts`. Click to move: a press of `button` (default the primary) sets a ground destination from the tick's input snapshot, and the entity walks there at `speed` and stops within `arrive`. With a [navmesh](./navigation) loaded the walk follows a route around the walls — `agent` names the profile (the project's only one when unset) — and a click that is on a wall, walled in, or whose route is longer than `maxPathLength` does nothing at all; without one the walk is the straight line. `goTo(x, y)` (returns whether the walk was taken) and `stop()` from code, `moving`, `destination` and `path` to read; `onArrive()` and `onMove(dx, dy)` hooks. Under a projection the pointer is already on the ground, so the same code moves an isometric hero.
 
 ## Footsteps
 
-`constraints/footsteps.js`. Plays the next of `sounds` (sound keys) every `stride` world units of ground travel, cycling; pauses in the air (an entity with `isAirborne`, or `isOnGround()` false) and below `minSpeed`; plays a step on landing unless `landing: false`. `onStep(index)` is called with each step. Simulation: the stride is integrated in `fixedUpdate` from the body's velocity, along the ground (x and y in 2D, x and z in 3D).
+`constraints/footsteps.ts`. Plays the next of `sounds` (sound keys) every `stride` world units of ground travel, cycling; pauses in the air (an entity with `isAirborne`, or `isOnGround()` false) and below `minSpeed`; plays a step on landing unless `landing: false`. `onStep(index)` is called with each step. Simulation: the stride is integrated in `fixedUpdate` from the body's velocity, along the ground (x and y in 2D, x and z in 3D).
 
 ## Abilities
 
@@ -88,11 +88,11 @@ The attack draws nothing of its own: what a swing looks like depends on the game
 
 ## ProximityPrompt
 
-`constraints/proximityPrompt.js`. Draws `text` (a string or a function) over the entity through the world overlay while the player is within `radius`; `isNear` is the same test for code. The `Npc` actor carries one.
+`constraints/proximityPrompt.ts`. Draws `text` (a string or a function) over the entity through the world overlay while the player is within `radius`; `isNear` is the same test for code. The `Npc` actor carries one.
 
 ## ContactDamage
 
-`constraints/contactDamage.js`. Damages entities that touch this one and pushes them away. Entities that also have `ContactDamage` are ignored, so enemies do not hurt each other.
+`constraints/contactDamage.ts`. Damages entities that touch this one and pushes them away. Entities that also have `ContactDamage` are ignored, so enemies do not hurt each other.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -102,7 +102,7 @@ The attack draws nothing of its own: what a swing looks like depends on the game
 
 ## KeyboardControl
 
-`constraints/keyboardControl.js`. Moves the entity from the keyboard, relative to whatever it stands on.
+`constraints/keyboardControl.ts`. Moves the entity from the keyboard, relative to whatever it stands on.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -125,7 +125,7 @@ With `verticalMovement` on, `maxSpeed` caps the whole velocity vector, so a diag
 
 ## Interactive
 
-`constraints/interactive.js`. Makes the entity a pointer target. See [World hit testing](../guide/input#world-hit-testing).
+`constraints/interactive.ts`. Makes the entity a pointer target. See [World hit testing](../guide/input#world-hit-testing).
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -142,7 +142,7 @@ Properties: `isHovered`, `isDragging`, `grabOffset`. `setEnabled(false)` takes t
 
 ## Grabbable
 
-`constraints/grabbable.js`. An `Interactive` that picks a dynamic body up with the pointer, carries it and flings it. Everything `Interactive` takes except `follow`, plus:
+`constraints/grabbable.ts`. An `Interactive` that picks a dynamic body up with the pointer, carries it and flings it. Everything `Interactive` takes except `follow`, plus:
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -163,7 +163,7 @@ The body is *steered*, not placed: it still collides on its way to the hand and 
 
 ## Chase
 
-`constraints/chase.js`. Pursues the nearest player's avatar within range and wanders around its current position otherwise. Pauses while the entity's `ContactDamage` reports it stunned. With a [navmesh](./navigation) loaded the hunt routes around the walls, asking again every `repath` seconds while the quarry strays from the route's end; a hunt holding a route keeps its quarry out to twice the range, since a detour walks away before it closes in. An unreachable quarry is seeked straight, as ever. In a 3D scene the hunt, the wander and the separation all work the (x, z) ground plane and leave the body its vertical speed, so a chaser neither flies at its quarry nor hovers. Its debug drawing follows: under `r_debug` the detection ring, the wander target, the route and the pursuit line lie flat on the floor in 3D as they do on the plane in 2D.
+`constraints/chase.ts`. Pursues the nearest player's avatar within range and wanders around its current position otherwise. Pauses while the entity's `ContactDamage` reports it stunned. With a [navmesh](./navigation) loaded the hunt routes around the walls, asking again every `repath` seconds while the quarry strays from the route's end; a hunt holding a route keeps its quarry out to twice the range, since a detour walks away before it closes in. An unreachable quarry is seeked straight, as ever. In a 3D scene the hunt, the wander and the separation all work the (x, z) ground plane and leave the body its vertical speed, so a chaser neither flies at its quarry nor hovers. Its debug drawing follows: under `r_debug` the detection ring, the wander target, the route and the pursuit line lie flat on the floor in 3D as they do on the plane in 2D.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -180,7 +180,7 @@ Does nothing while no avatar is near. Draws its range, wander target, route and 
 
 ## NavObstacle
 
-`constraints/navObstacle.js`. The entity cuts the [navmesh](./navigation) around its body as it moves: a crate dragged across a hall, a gate swung shut. Needs a dynamic nav agent (`m2d.project.json` `navAgents.<name>.dynamic`), whose mesh is a Detour tile cache the cut rebuilds tile by tile; on a scene without one it is reported once and does nothing. The obstacle list lives on `game.nav` as tracked state, so snapshots and rollback carry the cuts; game code can also cut directly with `game.nav.addObstacle/moveObstacle/removeObstacle`.
+`constraints/navObstacle.ts`. The entity cuts the [navmesh](./navigation) around its body as it moves: a crate dragged across a hall, a gate swung shut. Needs a dynamic nav agent (`m2d.project.json` `navAgents.<name>.dynamic`), whose mesh is a Detour tile cache the cut rebuilds tile by tile; on a scene without one it is reported once and does nothing. The obstacle list lives on `game.nav` as tracked state, so snapshots and rollback carry the cuts; game code can also cut directly with `game.nav.addObstacle/moveObstacle/removeObstacle`.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -189,7 +189,7 @@ Does nothing while no avatar is near. Draws its range, wander target, route and 
 
 ## PathFollow
 
-`constraints/pathFollow.js`. Moves a kinematic body between points with a ramp up, a cruise and a braking phase, pausing at each point.
+`constraints/pathFollow.ts`. Moves a kinematic body between points with a ramp up, a cruise and a braking phase, pausing at each point.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -207,7 +207,7 @@ With `path`, the body travels along the path's line by arc length, curves includ
 
 ## Collectable
 
-`constraints/collectable.js`. Collected on an avatar's touch: the entity leaves the world, a counter counts it, and the world event `picked` is raised where the touch was simulated. What a coin, a key and a health pack have in common; the kit's `Coin` is `Hover` plus this.
+`constraints/collectable.ts`. Collected on an avatar's touch: the entity leaves the world, a counter counts it, and the world event `picked` is raised where the touch was simulated. What a coin, a key and a health pack have in common; the kit's `Coin` is `Hover` plus this.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -217,7 +217,7 @@ Nothing here is presentation: a rule answers `picked` (`{ "when": { "event": "em
 
 ## Hover
 
-`constraints/hover.js`. A visual bob and spin through the entity's render offsets. The body never moves.
+`constraints/hover.ts`. A visual bob and spin through the entity's render offsets. The body never moves.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -227,7 +227,7 @@ Nothing here is presentation: a rule answers `picked` (`{ "when": { "event": "em
 
 ## DamageFlash
 
-`constraints/damageFlash.js`. Tints the entity for a moment. Call `flash()` from a `Health` `onDamage` handler. It is the plainest hit read; the demos draw a fuller one with their own `HitBurst` constraint.
+`constraints/damageFlash.ts`. Tints the entity for a moment. Call `flash()` from a `Health` `onDamage` handler. It is the plainest hit read; the demos draw a fuller one with their own `HitBurst` constraint.
 
 | Option | Default |
 | --- | --- |
@@ -236,7 +236,7 @@ Nothing here is presentation: a rule answers `picked` (`{ "when": { "event": "em
 
 ## Debug
 
-`constraints/debug.js`. Draws bounds, centre, velocity and health through the world overlay when the debug overlay is on.
+`constraints/debug.ts`. Draws bounds, centre, velocity and health through the world overlay when the debug overlay is on.
 
 | Option | Default |
 | --- | --- |

@@ -25,7 +25,7 @@
 | `setSnapshotSource(fn)` | Replace the devices as what `sample()` reads: `fn` returns an `InputSnapshot`, plain `toJSON()` output, or null for nothing held. The seam a replay feeds recorded ticks through. Pass `null` to give the devices back |
 | `snapshot` | The last sample: an immutable object with `isDown`, `justPressed`, `justReleased`, `axis`, `vector`, `heading` (the view's yaw on the ground plane) and a `pointer` holding `ui`, `world`, `isDown`, `buttons` and `type`. What simulation code reads. See [Input in the tick](../guide/input#input-in-the-tick) |
 
-`InputSnapshot` (from `core/input/inputManager.js`) serialises: `toJSON()` returns plain data and `InputSnapshot.from(json)` rebuilds it, so a recording is `JSON.stringify` away. The circuit example records one snapshot per tick and replays whole laps through `setSnapshotSource`.
+`InputSnapshot` (from `core/input/inputManager.ts`) serialises: `toJSON()` returns plain data and `InputSnapshot.from(json)` rebuilds it, so a recording is `JSON.stringify` away. The circuit example records one snapshot per tick and replays whole laps through `setSnapshotSource`.
 
 ### `game.input.pointer`
 

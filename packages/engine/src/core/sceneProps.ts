@@ -28,59 +28,89 @@ import { StaticBatch } from './renderers/frame3d.ts';
 import { geometryFor } from './renderers/geometry/primitives.ts';
 import { meshFor, lightFor, placeLight, instanceEmissive } from './presentation3d.ts';
 import { loadModel } from './modelLoader.ts';
-import { Quat } from './math.ts';
+import { Quat, type Vector3 } from './math.ts';
 import * as mat4 from './renderers/geometry/mat4.ts';
+import type { RapierBody3D, RapierPhysicsWorld3D } from './physics/rapier3dBackend.ts';
+import type { Model } from './gltf.ts';
+import type { ConvertedLight, Mesh3D } from './presentation3d.ts';
+import type { Geometry3D, Material3D } from './renderers/frame3d.ts';
+import type { WebGPURenderer } from './renderers/webgpuRenderer.ts';
+import type { Scene } from './scene.ts';
+import type { PropConfig } from './sceneSchema.ts';
 
 const ZERO = { x: 0, y: 0, z: 0 };
 const UP = { x: 0, y: 1, z: 0 };
 const IDENTITY_Q = { x: 0, y: 0, z: 0, w: 1 };
-const WHITE = [1, 1, 1];
+const WHITE = [1, 1, 1] as const;
+
+interface Bounds {
+  min: Vector3;
+  max: Vector3;
+}
+
+/** The batch one geometry and material pair is drawn by, made on first use. */
+type BatchFor = (geometry: Geometry3D, material: Material3D | null, lod?: readonly [number, number] | null) => StaticBatch;
 
 export class SceneProps {
-  /** @param {import('./scene.js').Scene} scene */
-  constructor(scene) {
+  scene: Scene;
+  /** The level's props as resident instance batches, built at load; see `setup`. */
+  batches: StaticBatch[];
+  /** The props' static bodies, removed with the scene. */
+  bodies: RapierBody3D[];
+  /** Lights the level's props carry, fixed at load; `frame3D` adds them each frame. */
+  lights: Array<ConvertedLight & { position: Vector3 }>;
+  /**
+   * Streaming: metres from the camera at which a model's props pull it
+   * in, and the longer reach at which they let it go. The gap is
+   * hysteresis — equal radii would load and unload a model every frame
+   * for a camera sitting on the line. `streamBudget` caps the fetches
+   * in the air at once.
+   */
+  streamIn: number;
+  streamOut: number;
+  streamBudget: number;
+  /** Model keys only props use, which may come and go; see `streamModels`. */
+  streamable: Set<string>;
+  /** Of the scene's models, the ones currently asked for. */
+  wanted: Set<string>;
+  /** In-flight loads by key, so two asks share one fetch. */
+  loading: Map<string, Promise<Model | null>>;
+  /**
+   * Streamable models that failed to load, which are not asked for again
+   * this scene: the streamer runs every frame, and retrying a missing
+   * file each time is a fetch and a parse a frame for nothing.
+   */
+  failed: Set<string>;
+  /**
+   * Bumped when the quality levels change (`requality`): a load begun
+   * before the change fetched the old file, and fetches again on landing.
+   */
+  generation: number;
+  /** Every prop instance position per model key, as flat xyz, for the distance test. */
+  spots: Map<string, number[]>;
+  /** Set once `setup` has run; before it there is nothing to add batches to. */
+  ready: boolean;
+  /** Set by `unload`, so a load still in the air knows not to land. */
+  gone: boolean;
+  /** The editor's isolate mode: true leaves every prop out of the frame. */
+  hidden: boolean;
+
+  constructor(scene: Scene) {
     this.scene = scene;
-    /** The level's props as resident instance batches, built at load; see `setup`. @type {StaticBatch[]} */
     this.batches = [];
-    /** The props' static bodies, removed with the scene. */
     this.bodies = [];
-    /** Lights the level's props carry, fixed at load; `frame3D` adds them each frame. */
     this.lights = [];
-    /**
-     * Streaming: metres from the camera at which a model's props pull it
-     * in, and the longer reach at which they let it go. The gap is
-     * hysteresis — equal radii would load and unload a model every frame
-     * for a camera sitting on the line. `streamBudget` caps the fetches
-     * in the air at once.
-     */
     this.streamIn = 120;
     this.streamOut = 180;
     this.streamBudget = 4;
-    /** Model keys only props use, which may come and go; see `streamModels`. @type {Set<string>} */
     this.streamable = new Set();
-    /** Of the scene's models, the ones currently asked for. @type {Set<string>} */
     this.wanted = new Set();
-    /** In-flight loads by key, so two asks share one fetch. @type {Map<string, Promise>} */
     this.loading = new Map();
-    /**
-     * Streamable models that failed to load, which are not asked for again
-     * this scene: the streamer runs every frame, and retrying a missing
-     * file each time is a fetch and a parse a frame for nothing.
-     * @type {Set<string>}
-     */
     this.failed = new Set();
-    /**
-     * Bumped when the quality levels change (`requality`): a load begun
-     * before the change fetched the old file, and fetches again on landing.
-     */
     this.generation = 0;
-    /** Every prop instance position per model key, as flat xyz, for the distance test. @type {Map<string, number[]>} */
     this.spots = new Map();
-    /** Set once `setup` has run; before it there is nothing to add batches to. */
     this.ready = false;
-    /** Set by `unload`, so a load still in the air knows not to land. */
     this.gone = false;
-    /** The editor's isolate mode: true leaves every prop out of the frame. */
     this.hidden = false;
   }
 
@@ -90,11 +120,11 @@ export class SceneProps {
    * Called before anything is fetched: `loadModels` needs to know what may
    * wait, and `streamModels` needs the positions to measure against.
    */
-  index() {
+  index(): void {
     const scene = this.scene;
     const models = scene.config.assets?.models;
     if (!models || scene.game.headless) return;
-    const worn = new Set();
+    const worn = new Set<string>();
     for (const layer of scene.config.layers ?? []) {
       for (const object of layer.objects ?? []) {
         const mesh = { ...scene.config.prefabs?.[object.prefab]?.mesh, ...object.overrides?.mesh };
@@ -124,7 +154,7 @@ export class SceneProps {
    * `onLoadProgress({ loaded, total, name })` on the config hears each
    * arrive, for a loading screen.
    */
-  async loadModels() {
+  async loadModels(): Promise<void> {
     const config = this.scene.config;
     const models = config.assets?.models;
     if (!models) return;
@@ -141,7 +171,7 @@ export class SceneProps {
         // is. One an entity wears is the level's to have, and stops it.
         if (!this.streamable.has(key)) throw error;
         this.failed.add(key);
-        console.warn(`M2D: model '${key}' failed to load; its props are not drawn: ${error.message}`);
+        console.warn(`M2D: model '${key}' failed to load; its props are not drawn: ${(error as Error).message}`);
       }
       loaded++;
       config.onLoadProgress?.({ loaded, total: required.length, name: key });
@@ -155,15 +185,16 @@ export class SceneProps {
    * while the bytes are in flight costs one fetch; a key that finished
    * resolves at once.
    */
-  loadModel(key) {
+  loadModel(key: string): Promise<Model | null> {
     const scene = this.scene;
-    if (scene.models.has(key)) return Promise.resolve(scene.models.get(key));
+    const resident = scene.models.get(key);
+    if (resident) return Promise.resolve(resident);
     let pending = this.loading.get(key);
     if (pending) return pending;
     const generation = this.generation;
     pending = this.fetchModel(key).then((model) => {
       this.loading.delete(key);
-      if (generation !== this.generation && scene.config.assets.models[key].quality) return this.loadModel(key);
+      if (generation !== this.generation && scene.config.assets!.models![key]!.quality) return this.loadModel(key);
       // The scene may have unloaded, or the streamer changed its mind,
       // while this was in the air; dropping it here is cheaper than
       // uploading a model nothing will draw.
@@ -180,7 +211,7 @@ export class SceneProps {
   }
 
   /** Where the level is seen from before a camera exists: the player's start, else the origin. */
-  startPoint() {
+  startPoint(): Vector3 {
     const config = this.scene.config;
     for (const layer of config.layers ?? []) {
       for (const object of layer.objects ?? []) {
@@ -193,11 +224,11 @@ export class SceneProps {
   }
 
   /** Whether any instance of `key`'s props stands within the load radius of `eye`. */
-  near(key, eye, radius = this.streamIn) {
+  near(key: string, eye: Vector3, radius = this.streamIn): boolean {
     const spots = this.spots.get(key);
     if (!spots) return true;
     for (let i = 0; i < spots.length; i += 3) {
-      const dx = spots[i] - eye.x, dy = spots[i + 1] - eye.y, dz = spots[i + 2] - eye.z;
+      const dx = spots[i]! - eye.x, dy = spots[i + 1]! - eye.y, dz = spots[i + 2]! - eye.z;
       if (dx * dx + dy * dy + dz * dz <= radius * radius) return true;
     }
     return false;
@@ -212,9 +243,9 @@ export class SceneProps {
    * fetches are in the air at once, so a sweep of the view does not open
    * two hundred connections.
    *
-   * @param {{x: number, y: number, z: number}} eye - Usually the camera
+   * @param eye - Usually the camera
    */
-  streamModels(eye) {
+  streamModels(eye: Vector3): void {
     if (this.scene.game.headless || !this.streamable.size) return;
     for (const key of this.streamable) {
       const near = this.near(key, eye);
@@ -240,11 +271,11 @@ export class SceneProps {
    * main thread where there is a worker: parsing and transcoding a scan is
    * a dropped frame otherwise, and streaming does it mid-game.
    */
-  fetchModel(key) {
+  fetchModel(key: string): Promise<Model> {
     const game = this.scene.game;
-    const asset = this.scene.config.assets.models[key];
+    const asset = this.scene.config.assets!.models![key]!;
     const url = game.quality?.url(asset) ?? asset.url;
-    return loadModel(game.options.basePath + url, { transcodeTarget: game.renderer?.transcodeTarget });
+    return loadModel(game.options.basePath + url, { transcodeTarget: (game.renderer as WebGPURenderer | null)?.transcodeTarget! });
   }
 
   /**
@@ -254,7 +285,7 @@ export class SceneProps {
    * if a fetch fails it stays. Loads still in the air fetch again when
    * they land; see `loadModel`.
    */
-  requality() {
+  requality(): void {
     const scene = this.scene;
     if (scene.game.headless) return;
     const generation = ++this.generation;
@@ -267,7 +298,7 @@ export class SceneProps {
         scene.models.set(key, model);
         this.batches = this.batches.filter((batch) => batch.modelKey !== key);
         this.addModelBatches(key);
-        scene.game.renderer?.unloadModel?.(old);
+        (scene.game.renderer as WebGPURenderer | null)?.unloadModel?.(old);
       }, (error) => {
         console.warn(`M2D: model '${key}' failed to load at the new quality; the old one stays: ${error.message}`);
       });
@@ -275,13 +306,13 @@ export class SceneProps {
   }
 
   /** Let go of a streamed model: its batches go, its bodies stay, its GPU memory is released. */
-  dropModel(key) {
+  dropModel(key: string): void {
     const scene = this.scene;
     const model = scene.models.get(key);
     if (!model) return;
     scene.models.delete(key);
     this.batches = this.batches.filter((batch) => batch.modelKey !== key);
-    scene.game.renderer?.unloadModel?.(model);
+    (scene.game.renderer as WebGPURenderer | null)?.unloadModel?.(model);
   }
 
   /**
@@ -292,20 +323,13 @@ export class SceneProps {
    * block's scale and offset, with the file's own materials. Built once;
    * `frame3D` hands the batches to every frame.
    */
-  setup() {
+  setup(): void {
     const scene = this.scene;
     const headless = scene.game.headless;
-    const batches = new Map();
-    const batchFor = (geometry, material, lod = null) => {
-      let byMaterial = batches.get(geometry);
-      if (!byMaterial) batches.set(geometry, byMaterial = new Map());
-      let batch = byMaterial.get(material);
-      if (!batch) byMaterial.set(material, batch = new StaticBatch(geometry, material, 64, lod));
-      return batch;
-    };
-    for (const layer of scene.config.layers) {
+    const { batches, batchFor } = batchSet();
+    for (const layer of scene.config.layers!) {
       for (const prop of layer.props ?? []) {
-        const prefab = scene.config.prefabs[prop.prefab];
+        const prefab = scene.config.prefabs?.[prop.prefab];
         // A prop may carry a light — a lantern head, a window glow — at
         // each instance, turned with its yaw and scaled with its size.
         if (prefab?.light) {
@@ -334,8 +358,8 @@ export class SceneProps {
           // asset's declared bounds (written by the editor's navmesh bake)
           // win over the file's, so a headless game and a browser build
           // the same box to the last digit — the navmesh stamp hashes it.
-          const declared = scene.config.assets?.models?.[mesh.model]?.bounds ? scene.config.assets.models[mesh.model] : model;
-          this.#colliders(prop, declared?.bounds ? modelBounds(declared, mesh) : null, mesh.offset ?? ZERO);
+          const declared = scene.config.assets?.models?.[mesh.model]?.bounds ?? model?.bounds;
+          this.#colliders(prop, declared ? modelBounds(declared, mesh) : null, mesh.offset ?? ZERO);
           // The drawing is `addModelBatches`'s, below, so that a model's
           // batches are built in one place and stamped with its key
           // whether it arrived with the scene or streamed in later —
@@ -357,13 +381,13 @@ export class SceneProps {
         }
       }
     }
-    this.batches = [...batches.values()].flatMap((byMaterial) => [...byMaterial.values()]);
+    this.batches = batches();
     this.ready = true;
     for (const key of scene.models.keys()) this.addModelBatches(key);
   }
 
   /** One model prop's instances into batches, at every level of detail. */
-  #pushModelProp(prop, mesh, model, castShadow, batchFor) {
+  #pushModelProp(prop: PropConfig, mesh: Mesh3D, model: Model, castShadow: boolean, batchFor: BatchFor): void {
     if (model.skinned) throw new Error(`M2D: prop '${prop.id}' uses skinned model '${mesh.model}'; a prop has no joints to pose`);
     const s = mesh.scale ?? 1;
     const local = mat4.fromTRS(mesh.offset ?? ZERO, IDENTITY_Q, { x: s, y: s, z: s });
@@ -395,23 +419,16 @@ export class SceneProps {
    * appended to the level's. Each is stamped with the key so `dropModel`
    * knows which to take away again.
    */
-  addModelBatches(key) {
+  addModelBatches(key: string): void {
     const scene = this.scene;
     if (scene.game.headless || !this.ready) return;
     const model = scene.models.get(key);
     if (!model) return;
-    const batches = new Map();
-    const batchFor = (geometry, material, lod = null) => {
-      let byMaterial = batches.get(geometry);
-      if (!byMaterial) batches.set(geometry, byMaterial = new Map());
-      let batch = byMaterial.get(material);
-      if (!batch) byMaterial.set(material, batch = new StaticBatch(geometry, material, 64, lod));
-      return batch;
-    };
+    const { batches, batchFor } = batchSet();
     let any = false;
-    for (const layer of scene.config.layers) {
+    for (const layer of scene.config.layers!) {
       for (const prop of layer.props ?? []) {
-        const prefab = scene.config.prefabs[prop.prefab];
+        const prefab = scene.config.prefabs?.[prop.prefab];
         const mesh = prefab?.mesh && meshFor(prefab.mesh);
         if (mesh?.model !== key) continue;
         const castShadow = prop.castShadow !== false && mesh.castShadow !== false;
@@ -420,11 +437,9 @@ export class SceneProps {
       }
     }
     if (!any) return;
-    for (const byMaterial of batches.values()) {
-      for (const batch of byMaterial.values()) {
-        batch.modelKey = key;
-        this.batches.push(batch);
-      }
+    for (const batch of batches()) {
+      batch.modelKey = key;
+      this.batches.push(batch);
     }
   }
 
@@ -433,20 +448,19 @@ export class SceneProps {
    * model's bounds (scaled, turned and placed like the instance), or a
    * shape standing on the instance's origin. No entity: nothing can find
    * or move these, they only stop things.
-   * @param {object} prop
-   * @param {{min, max}|null} bounds - The drawn thing's bounds about the instance origin, before scale
-   * @param {{x,y,z}} offset - The mesh block's offset, part of the bounds' placement
-   * @param {string} [boundsShape='box'] - The collider shape for `bounds` on a primitive prop
+   * @param bounds - The drawn thing's bounds about the instance origin, before scale
+   * @param offset - The mesh block's offset, part of the bounds' placement
+   * @param boundsShape - The collider shape for `bounds` on a primitive prop
    */
-  #colliders(prop, bounds, offset, boundsShape = 'box') {
+  #colliders(prop: PropConfig, bounds: Bounds | null, offset: Vector3, boundsShape = 'box'): void {
     const collider = prop.collider ?? 'none';
     if (collider === 'none') return;
-    if (collider === 'bounds' && !bounds) return;
-    const physics = this.scene.game.physics;
+    const physics = this.scene.game.physics as RapierPhysicsWorld3D;
     for (const [x, y, z, yaw, scale] of prop.instances) {
       const rotation = Quat.fromAxisAngle(UP, yaw);
-      let shape, width, height, depth, centre;
+      let shape: string, width: number, height: number, depth: number, centre: Vector3;
       if (collider === 'bounds') {
+        if (!bounds) return;
         shape = boundsShape;
         width = (bounds.max.x - bounds.min.x) * scale;
         height = (bounds.max.y - bounds.min.y) * scale;
@@ -464,7 +478,7 @@ export class SceneProps {
         depth = (collider.depth ?? collider.width) * scale;
         centre = { x, y: y + height / 2, z };
       }
-      const spec = { ...centre, bodyType: 'static', rotation };
+      const spec = { ...centre, bodyType: 'static' as const, rotation };
       const body = shape === 'sphere'
         ? physics.createSphere({ ...spec, radius: Math.max(width, height, depth) / 2 })
         : shape === 'cylinder'
@@ -485,9 +499,9 @@ export class SceneProps {
    * it does. Runs once per gesture — a drag previews on the overlay and
    * commits here on release.
    */
-  rebuild() {
+  rebuild(): void {
     const scene = this.scene;
-    const physics = scene.game.physics;
+    const physics = scene.game.physics as RapierPhysicsWorld3D;
     for (const body of this.bodies) physics.remove(body);
     this.bodies = [];
     this.lights = [];
@@ -517,7 +531,7 @@ export class SceneProps {
    * in the air, which are resident, and which failed and are not asked
    * for again.
    */
-  get streaming() {
+  get streaming(): Record<'streamable' | 'wanted' | 'loading' | 'resident' | 'failed', string[]> {
     return {
       streamable: [...this.streamable],
       wanted: [...this.wanted].filter((key) => this.streamable.has(key)),
@@ -528,7 +542,7 @@ export class SceneProps {
   }
 
   /** The scene is going: nothing in the air may land, and the batches go with it. */
-  unload() {
+  unload(): void {
     this.gone = true;
     this.ready = false;
     this.wanted.clear();
@@ -539,9 +553,8 @@ export class SceneProps {
 }
 
 /** A model's bounds in the mesh block's frame: the file's, times the block's scale. */
-function modelBounds(model, mesh) {
+function modelBounds(b: Bounds, mesh: Mesh3D): Bounds {
   const s = mesh.scale ?? 1;
-  const b = model.bounds;
   return {
     min: { x: b.min.x * s, y: b.min.y * s, z: b.min.z * s },
     max: { x: b.max.x * s, y: b.max.y * s, z: b.max.z * s }
@@ -549,6 +562,21 @@ function modelBounds(model, mesh) {
 }
 
 /** The coverage ranges a model's levels tile, finest first: [threshold, previous threshold). */
-function lodRanges(model) {
-  return model.lods.map((level, i) => [level.coverage, i === 0 ? Infinity : model.lods[i - 1].coverage]);
+function lodRanges(model: Model): Array<[number, number]> {
+  return model.lods.map((level, i) => [level.coverage, i === 0 ? Infinity : model.lods[i - 1]!.coverage]);
+}
+
+/** A set of batches under construction, one per geometry and material, and the list of them in the order they were made. */
+function batchSet(): { batches: () => StaticBatch[]; batchFor: BatchFor } {
+  const byGeometry = new Map<Geometry3D, Map<Material3D | null, StaticBatch>>();
+  return {
+    batches: () => [...byGeometry.values()].flatMap((byMaterial) => [...byMaterial.values()]),
+    batchFor(geometry, material, lod = null) {
+      let byMaterial = byGeometry.get(geometry);
+      if (!byMaterial) byGeometry.set(geometry, byMaterial = new Map());
+      let batch = byMaterial.get(material);
+      if (!batch) byMaterial.set(material, batch = new StaticBatch(geometry, material, 64, lod));
+      return batch;
+    }
+  };
 }

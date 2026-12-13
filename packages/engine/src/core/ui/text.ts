@@ -158,7 +158,7 @@ export class UIText extends UIElement {
     this.measuredKey = key;
   }
 
-  override update(): void {
+  override update(_deltaTime?: number): void {
     this.measure();
   }
 

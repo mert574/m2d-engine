@@ -6,7 +6,7 @@ import { Camera3D } from '../../src/core/camera3d.ts';
 import { plane, box } from '../../src/core/renderers/geometry/primitives.ts';
 import { M2D } from '../../src/core/m2d.js';
 import { Entity } from '../../src/core/entity.ts';
-import { SceneLoader, SCENE_VERSION } from '../../src/core/sceneLoader.js';
+import { SceneLoader, SCENE_VERSION } from '../../src/core/sceneLoader.ts';
 import { createCanvasElement } from '../../src/testing/environment.js';
 
 const luma = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -56,7 +56,7 @@ describe('a prop lantern', () => {
       }]
     });
     // A displayed game's scene: the batches are built, as the lot's are.
-    const { Scene } = await import('../../src/core/scene.js');
+    const { Scene } = await import('../../src/core/scene.ts');
     const scene = new Scene({ headless: false, physics: { dimensions: 3 } }, config);
     scene.setupProps();
     expect(scene.batches).toHaveLength(2);

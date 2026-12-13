@@ -1,4 +1,7 @@
-import type { Projection, ProjectionBounds } from './projection.ts';
+import type { Camera } from './camera.ts';
+import type { M2D } from './m2d.js';
+import type { Projection } from './projection.ts';
+import type { SpriteSheet } from './spriteSheet.ts';
 
 /**
  * Tiled layers: a spritesheet frame repeated on a grid, drawn under the
@@ -23,21 +26,6 @@ import type { Projection, ProjectionBounds } from './projection.ts';
  * not the size of the world.
  */
 
-/** The sprite sheet a layer draws with, as this module touches it (`spriteSheet.js` is still JavaScript). */
-interface LayerSprite {
-  game: LayerGame | null;
-  tileW: number;
-  tileH: number;
-  animations: Map<string, unknown>;
-  draw(anim: string, x: number, y: number, options: { width?: number; height?: number; game: LayerGame | null }): void;
-}
-
-/** The game a layer reads: the camera and the projection. */
-interface LayerGame {
-  projection?: Projection | null;
-  camera?: { x: number; y: number; getVisibleArea(): ProjectionBounds } | null;
-}
-
 /** One cell of a layer's grid, carrying at least the frame to draw. */
 export interface LayerTile {
   pos: { x: number; y: number };
@@ -47,11 +35,12 @@ export interface LayerTile {
 
 /** A layer as `constructLayer` builds it and `addLayer` finishes it. */
 export interface TileLayer {
-  sprite: LayerSprite;
+  sprite: SpriteSheet;
   tileSize: number;
   cols: number;
   rows: number;
-  tiles: Array<LayerTile | undefined>;
+  /** Column by column; null where a painted layer has no tile. */
+  tiles: Array<LayerTile | null>;
   name?: string;
   zIndex?: number;
   parallax?: { x: number; y: number };
@@ -71,14 +60,14 @@ export interface LayerOptions {
 
 export class LayerManager {
   layers: Array<[string, TileLayer]>;
-  game: LayerGame | null;
+  game: M2D | null;
 
   constructor() {
     this.layers = [];
     this.game = null;
   }
 
-  setGame(game: LayerGame | null): void {
+  setGame(game: M2D | null): void {
     this.game = game;
   }
 
@@ -124,7 +113,7 @@ export class LayerManager {
       this.#drawProjected(layer, this.game.projection);
       return;
     }
-    const camera = this.game?.camera;
+    const camera = this.game?.camera as Camera | undefined;
     const { tileW, tileH } = layer.sprite;
     const size = layer.tileSize;
     const { cols, rows, tiles } = layer;
@@ -166,8 +155,7 @@ export class LayerManager {
         // centred, so offset by half a tile to cover the cell exactly.
         layer.sprite.draw(tile.anim,
           i * size + tileW / 2 + shiftX,
-          j * size + tileH / 2 + shiftY,
-          { game: this.game });
+          j * size + tileH / 2 + shiftY);
       }
     }
   }
@@ -180,7 +168,7 @@ export class LayerManager {
    * visible render area back to a ground box.
    */
   #drawProjected(layer: TileLayer, projection: Projection): void {
-    const camera = this.game?.camera;
+    const camera = this.game?.camera as Camera | undefined;
     const size = layer.tileSize;
     const { cols, rows, tiles } = layer;
     if (!cols || !rows) return;
@@ -213,7 +201,7 @@ export class LayerManager {
         if (!tile?.anim) continue;
         if (!layer.sprite.animations.get(tile.anim)) continue;
         const centre = projection.toScreen((i + 0.5) * size, (j + 0.5) * size);
-        layer.sprite.draw(tile.anim, centre.x, centre.y, { width: drawW, height: drawH, game: this.game });
+        layer.sprite.draw(tile.anim, centre.x, centre.y, { width: drawW, height: drawH });
       }
     }
   }
@@ -222,7 +210,7 @@ export class LayerManager {
    * A regular grid of `x` by `y` tiles of `tileSize`, every one carrying
    * `fields` (at least `anim`, the frame to draw).
    */
-  constructLayer(sprite: LayerSprite, x: number, y: number, tileSize: number, fields: Partial<LayerTile>): TileLayer {
+  constructLayer(sprite: SpriteSheet, x: number, y: number, tileSize: number, fields: Partial<LayerTile>): TileLayer {
     const layer: TileLayer = { sprite, tileSize, cols: x, rows: y, tiles: [] };
 
     for (let i = 0; i < x; i++) {

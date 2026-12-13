@@ -18,7 +18,7 @@ interface ElementEffects {
   select?: string;
 }
 
-/** What this reads of a UI scene's document; sceneSchema.js describes all of it. */
+/** What this reads of a UI scene's document; sceneSchema.ts describes all of it. */
 interface UISceneMotion {
   elements?: Array<{ id: string; x?: number; y?: number; effects?: ElementEffects }>;
   stagger?: number;

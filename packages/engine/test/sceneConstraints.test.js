@@ -5,7 +5,7 @@ afterEach(() => vi.restoreAllMocks());
 import { M2D } from '../src/core/m2d.js';
 import { Entity } from '../src/core/entity.ts';
 import { Constraint } from '../src/core/constraint.ts';
-import { SceneLoader, SCENE_VERSION } from '../src/core/sceneLoader.js';
+import { SceneLoader, SCENE_VERSION } from '../src/core/sceneLoader.ts';
 import { s } from '../src/core/schema.ts';
 import { Chase } from '../src/constraints/chase.ts';
 import { Hover } from '../src/constraints/hover.ts';

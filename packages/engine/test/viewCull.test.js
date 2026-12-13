@@ -4,7 +4,7 @@ import { Entity } from '../src/core/entity.ts';
 import { Trigger } from '../src/actors/trigger.ts';
 import { RecordingRenderer } from '../src/testing/recordingRenderer.js';
 import { displayCanvas, installWindowStub, stubDocumentListeners } from '../src/testing/environment.js';
-import { SCENE_VERSION } from '../src/core/sceneLoader.js';
+import { SCENE_VERSION } from '../src/core/sceneLoader.ts';
 
 /**
  * The view cull (core/viewCull.js): an entity whose drawing falls outside

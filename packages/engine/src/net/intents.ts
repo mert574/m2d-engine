@@ -58,6 +58,7 @@
 import { ViolationMeter } from './input.ts';
 import type { M2D } from '../core/m2d.js';
 import type { Entity } from '../core/entity.ts';
+import type { Player } from '../core/players.ts';
 
 const MESSAGE_FIELDS = ['seq', 'name', 'args'];
 /** Sequence numbers older than this many below the highest seen are dropped as stale. */
@@ -69,17 +70,10 @@ export interface Rejection { ok: false; reason: string; detail?: string }
 const reject = (reason: string, detail?: string): Rejection => ({ ok: false, reason, detail });
 const refusal = (reason: string, detail: string) => ({ accepted: false as const, reason, detail });
 
-/** The sender an intent runs as: the members the engine's checks read. */
-export interface IntentPlayer {
-  id: string;
-  avatar: Entity | null;
-  [key: string]: unknown;
-}
-
 /** What `resolve` and `run` are handed besides the arguments. */
 export interface IntentContext {
   game: M2D;
-  player: IntentPlayer;
+  player: Player;
   tick: number;
 }
 
@@ -111,7 +105,7 @@ export interface IntentDeclaration<A extends Record<string, AnyArg>> {
   /** Per second per player (default 5). */
   rate?: number;
   /** Returns `reject(reason)` to refuse; anything else is success. */
-  run(player: IntentPlayer, args: ResolvedArgs<A>, context: IntentContext): unknown;
+  run(player: Player, args: ResolvedArgs<A>, context: IntentContext): unknown;
 }
 
 /** A filed intent, as the queue keeps it. */
@@ -386,7 +380,7 @@ export class IntentQueue {
    * Run everything filed for `tick` or earlier, in seq order, as `player`.
    * Called by the engine at the start of each tick. Returns the intents applied.
    */
-  apply(tick: number, player: IntentPlayer, game: M2D): number {
+  apply(tick: number, player: Player, game: M2D): number {
     if (this.pending.size === 0) return 0;
     const due = [...this.pending.values()].filter((entry) => entry.at <= tick).sort((a, b) => a.seq - b.seq);
     for (const entry of due) {
@@ -401,7 +395,7 @@ export class IntentQueue {
     return this.results.splice(0);
   }
 
-  #run(entry: Filed, player: IntentPlayer, game: M2D, tick: number): { ok: boolean; reason?: string } {
+  #run(entry: Filed, player: Player, game: M2D, tick: number): { ok: boolean; reason?: string } {
     const intent = this.set.intents.get(entry.name)!;
     const context: IntentContext = { game, player, tick };
     const resolved: Record<string, unknown> = {};

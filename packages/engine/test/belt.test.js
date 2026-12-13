@@ -4,7 +4,7 @@ import { Projection } from '../src/core/projection.ts';
 import { Camera } from '../src/core/camera.ts';
 import { LayerManager } from '../src/core/layerManager.ts';
 import { SpriteSheet } from '../src/core/spriteSheet.ts';
-import { SceneLoader, SCENE_VERSION } from '../src/core/sceneLoader.js';
+import { SceneLoader, SCENE_VERSION } from '../src/core/sceneLoader.ts';
 
 /**
  * The belt scroller and the small camera modes: a depth lane compressed on

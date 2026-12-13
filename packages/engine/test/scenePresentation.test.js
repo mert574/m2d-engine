@@ -5,7 +5,7 @@ import { s } from '../src/core/schema.ts';
 import { RecordingRenderer } from '../src/testing/recordingRenderer.js';
 import { createCanvasElement, displayCanvas, installWindowStub, stubDocumentListeners } from '../src/testing/environment.js';
 import { scroll, keyDown } from '../src/testing/input.js';
-import { SCENE_VERSION, SceneLoader } from '../src/core/sceneLoader.js';
+import { SCENE_VERSION, SceneLoader } from '../src/core/sceneLoader.ts';
 import { PROJECT_SCHEMA, projectIssues, projectOptions, bootProject, sceneNameOf, combineSceneHooks } from '../src/core/project.js';
 
 /**
@@ -62,6 +62,18 @@ async function show(scene, options = {}) {
   await game.sceneManager.switchTo(scene.name);
   return { game, renderer, scene: game.sceneManager.getCurrentScene() };
 }
+
+describe('a 2D entity\'s spot light', () => {
+  it('points along the axis its direction names, the one left out read as zero', async () => {
+    const scene = level({ lighting: { ambient: '#202020' } });
+    scene.prefabs.dot.light = { type: 'spot', direction: { x: -1 }, outerCone: 0.4 };
+    const { game, renderer } = await show(scene);
+    const drawLight = vi.spyOn(renderer, 'drawLight');
+    game.sceneManager.getCurrentScene().drawWorld(0);
+    expect(drawLight).toHaveBeenCalledWith(expect.objectContaining({ x: 300, y: 200, angle: Math.PI, cone: 0.8 }));
+    game.destroy();
+  });
+});
 
 describe('a 2D level\'s backdrop', () => {
   it('clears to the scene\'s colour, and the game\'s once it leaves', async () => {

@@ -14,12 +14,13 @@
  *
  * Both styles coexist: `SceneLoader` expands a scene's `uses` block into
  * the inline shape, so nothing downstream knows which way an asset
- * arrived. The format is `assetSchema.js`.
+ * arrived. The format is `assetSchema.ts`.
  */
 
 import { validate } from './schema.ts';
 import { MANIFEST_SCHEMA, MANIFEST_VERSION } from './assetSchema.ts';
 import type { Infer } from './schema.ts';
+import type { EnvironmentConfig, PrefabConfig, SpriteSheetConfig } from './sceneSchema.ts';
 
 /** One validated manifest entry; the manifest schema is the source of truth. */
 type AssetEntry = Infer<typeof MANIFEST_SCHEMA>['assets'][string];
@@ -97,10 +98,10 @@ export class AssetDatabase {
    * entry has, so everything downstream — validation, `SpriteSheet`, the
    * renderer — sees one kind of sprite sheet and not two.
    */
-  spritesheet(uid: string): Record<string, unknown> | null {
+  spritesheet(uid: string): SpriteSheetConfig | null {
     const asset = this.get(uid);
     if (asset?.type !== 'spritesheet') return null;
-    return { url: this.basePath + asset.source, ...(asset.import as Record<string, unknown>) };
+    return { url: this.basePath + asset.source, ...(asset.import as Omit<SpriteSheetConfig, 'url'>) };
   }
 
   /**
@@ -118,7 +119,7 @@ export class AssetDatabase {
    * the entry, so a scene that binds the asset lights the same way the
    * manifest says it should.
    */
-  environment(uid: string): Record<string, unknown> | null {
+  environment(uid: string): EnvironmentConfig | null {
     const asset = this.get(uid);
     if (asset?.type !== 'environment') return null;
     return { url: this.basePath + asset.source, ...(asset.import as Record<string, unknown>) };
@@ -134,10 +135,10 @@ export class AssetDatabase {
    * just bound that sheet or model into the scene.
    *
    */
-  prefab(uid: string, sheetName: (sheetUid: string) => string, modelName?: (modelUid: string) => string): Record<string, unknown> | null {
+  prefab(uid: string, sheetName: (sheetUid: string) => string, modelName?: (modelUid: string) => string): PrefabConfig | null {
     const asset = this.get(uid);
     if (asset?.type !== 'prefab') return null;
-    const prefab = { ...(asset.data as Record<string, unknown> & { spritesheet?: string; mesh?: { model?: string } }) };
+    const prefab = { ...(asset.data as PrefabConfig) };
     if (prefab.spritesheet) prefab.spritesheet = sheetName(prefab.spritesheet);
     if (prefab.mesh?.model && modelName) {
       prefab.mesh = { ...prefab.mesh, model: modelName(prefab.mesh.model) };
