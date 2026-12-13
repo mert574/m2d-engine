@@ -6,7 +6,7 @@
 //
 // This is a development server: it hands a ticket to anyone who asks at
 // /dev/ticket. A real deployment gets tickets from its lobby, which signs
-// them with the same secret (see m2d-server's tickets.js), and turns
+// them with the same secret (see `m2d-server/tickets`), and turns
 // `devTickets` off.
 
 import { createServer } from 'm2d-server';

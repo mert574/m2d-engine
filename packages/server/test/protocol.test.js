@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { decodeEnvelope } from '../src/protocol.js';
-import { TokenBucket, KeyedLimiter } from '../src/limits.js';
+import { decodeEnvelope } from '../src/protocol.ts';
+import { TokenBucket, KeyedLimiter } from '../src/limits.ts';
 import { startServer, rawSocket, until } from './helpers.js';
 
 describe('envelopes', () => {

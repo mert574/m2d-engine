@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { startServer, joinAs, rawSocket, until } from './helpers.js';
-import { CLOSE } from '../src/protocol.js';
+import { CLOSE } from '../src/protocol.ts';
 
 /**
  * A real server, real worker threads and real sockets. Clients are headless

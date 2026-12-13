@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createHmac } from 'node:crypto';
-import { issueTicket, TicketVerifier } from '../src/tickets.js';
+import { issueTicket, TicketVerifier } from '../src/tickets.ts';
 
 /** Tickets, attacked: anything but a fresh, honestly signed, unused ticket is refused. */
 

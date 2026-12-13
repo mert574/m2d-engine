@@ -25,7 +25,7 @@
   },
   "packages/server": {
     "any": 0,
-    "js": 23
+    "js": 15
   },
   "scripts": {
     "any": 0,

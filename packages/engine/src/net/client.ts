@@ -57,16 +57,18 @@ export interface ClientSocket {
 interface Welcome {
   t: 'welcome';
   you: string;
+  tick: number;
   tickRate: number;
   sendEvery?: number;
-  scene: string;
+  /** Null from a match that has entered no scene, which a client refuses. */
+  scene: string | null;
   /** A hash of the scene the server built; see `M2D.markSceneBuilt`. */
   signature: number;
   full: StateMessage;
 }
 
 /** Anything the server sends, by its `t`. */
-type ServerMessage =
+export type ServerMessage =
   | Welcome
   | ({ t: 'state' } & StateMessage)
   | { t: 'pong'; m?: unknown }
@@ -318,6 +320,7 @@ export class NetClient {
     if (Math.abs(1 / message.tickRate - game.time.fixedTimestep) > 1e-9) {
       throw new Error(`M2D net: the server ticks at ${message.tickRate} Hz and this game at ${1 / game.time.fixedTimestep} Hz`);
     }
+    if (message.scene === null) throw new Error('M2D net: the match has entered no scene; its setup(game) must');
     game.replica = true;
     (game as { net: unknown }).net = this;
     this.sendEvery = message.sendEvery ?? 2;

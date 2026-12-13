@@ -7,6 +7,7 @@
  * | --- | --- |
  * | `in` | One tick's input, checked by the player's `InputGate` |
  * | `do` | An intent, `{ seq, name, args }`, checked by the player's `IntentQueue` |
+ * | `choose` | The player's choices, `{ name: value }`, checked against the game's and the match's `choose` |
  * | `ping` | A number the server echoes back as `{ t: 'pong', m }` |
  *
  * The envelope is checked here, on the connection's thread, before
@@ -33,18 +34,19 @@ export const CLOSE = Object.freeze({
   shutdown: 1001
 });
 
-const TYPES = new Set(['in', 'do', 'choose', 'ping']);
+/** One client frame, its envelope checked and its contents not. */
+export type Envelope =
+  | { t: 'in' | 'do' | 'choose'; m: unknown }
+  | { t: 'ping'; m: number };
 
-/**
- * Parse and check one client frame. Never throws.
- * @param {string} text
- * @returns {{ok: true, t: string, m: unknown} | {ok: false}}
- */
+const TYPES = new Set<unknown>(['in', 'do', 'choose', 'ping']);
+
 /** A plain object, as a message body must be. */
-export const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+export const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-export function decodeEnvelope(text) {
-  let value;
+/** Parse and check one client frame. Never throws. */
+export function decodeEnvelope(text: string): ({ ok: true } & Envelope) | { ok: false } {
+  let value: unknown;
   try {
     value = JSON.parse(text);
   } catch {
@@ -53,7 +55,7 @@ export function decodeEnvelope(text) {
   if (!isRecord(value)) return { ok: false };
   const keys = Object.keys(value);
   if (keys.length !== 2 || !('t' in value) || !('m' in value)) return { ok: false };
-  if (typeof value.t !== 'string' || !TYPES.has(value.t)) return { ok: false };
+  if (!TYPES.has(value.t)) return { ok: false };
   if (value.t === 'ping' && !Number.isFinite(value.m)) return { ok: false };
-  return { ok: true, t: value.t, m: value.m };
+  return { ok: true, ...(value as Envelope) };
 }

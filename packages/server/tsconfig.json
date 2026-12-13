@@ -1,0 +1,10 @@
+{
+  // Node only: an HTTP server and its match workers. No DOM.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "types": ["node"]
+  },
+  "include": ["src/**/*", "test/**/*"],
+  "references": [{ "path": "../engine/tsconfig.build.json" }]
+}

@@ -1,0 +1,19 @@
+{
+  // What `npm run build` publishes: `src/*.ts` compiled to `dist/*.js`
+  // beside its declarations, with relative imports rewritten from `.ts` to
+  // `.js` so the emitted files load in plain Node.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "dist",
+    "rootDir": "src",
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "allowImportingTsExtensions": false,
+    "rewriteRelativeImportExtensions": true
+  },
+  "include": ["src/**/*"],
+  // Not inherited from tsconfig.json: `references` never travels through `extends`.
+  "references": [{ "path": "../engine/tsconfig.build.json" }]
+}

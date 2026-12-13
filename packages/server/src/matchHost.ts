@@ -8,43 +8,72 @@
  * host reports itself finished; other matches are untouched.
  */
 
+import { extname } from 'node:path';
 import { Worker } from 'node:worker_threads';
-import { CLOSE } from './protocol.js';
+import type { ServerMessage } from 'm2d-engine/net';
+import { CLOSE } from './protocol.ts';
+import type { FromWorker, MatchWorkerData, ToWorker } from './messages.ts';
+import type { Connection } from './server.ts';
 
-const WORKER = new URL('./matchWorker.js', import.meta.url);
+/** Beside this module: `.ts` in the source, `.js` in what is published. */
+const WORKER = new URL(`./matchWorker${extname(import.meta.url)}`, import.meta.url);
+
+export interface MatchHostOptions {
+  /** URL of the match definition module. */
+  module: string | URL;
+  /** Heap limit for the worker. */
+  memoryMb: number;
+  /** Longest silence before the worker is ended. */
+  watchdogMs: number;
+  onEnd(host: MatchHost): void;
+  /** Deliver a message on a connection. */
+  send(connection: Connection, message: ServerMessage): void;
+  close(connection: Connection, code: number, reason: string): void;
+}
+
+/** What a match last reported of itself. */
+export interface MatchStats { tick: number; entities: number; players: number }
 
 export class MatchHost {
-  /**
-   * @param {string} id
-   * @param {object} options
-   * @param {string} options.module - URL of the match definition module
-   * @param {number} options.memoryMb - Heap limit for the worker
-   * @param {number} options.watchdogMs - Longest silence before the worker is ended
-   * @param {(host: MatchHost) => void} options.onEnd
-   * @param {(connection, message) => void} options.send - Deliver a message on a connection
-   * @param {(connection, code, reason) => void} options.close
-   */
-  constructor(id, { module, memoryMb, watchdogMs, onEnd, send, close }) {
+  id: string;
+  send: MatchHostOptions['send'];
+  close: MatchHostOptions['close'];
+  onEnd: MatchHostOptions['onEnd'];
+  /** By player id. */
+  connections: Map<string, Connection>;
+  ready: boolean;
+  ended: boolean;
+  /** Why it ended, once it has. */
+  reason: string;
+  /** Messages for a worker that is not ready yet. */
+  queued: ToWorker[];
+  /** When the worker last reported in, in ms. */
+  lastBeat: number;
+  stats: MatchStats;
+  worker: Worker;
+  watchdog: NodeJS.Timeout;
+
+  constructor(id: string, { module, memoryMb, watchdogMs, onEnd, send, close }: MatchHostOptions) {
     this.id = id;
     this.send = send;
     this.close = close;
     this.onEnd = onEnd;
-    /** player id -> connection */
     this.connections = new Map();
     this.ready = false;
     this.ended = false;
+    this.reason = '';
     this.queued = [];
     this.lastBeat = Date.now();
     this.stats = { tick: 0, entities: 0, players: 0 };
 
     this.worker = new Worker(WORKER, {
-      workerData: { module: String(module), matchId: id },
+      workerData: { module: String(module), matchId: id } satisfies MatchWorkerData,
       resourceLimits: { maxOldGenerationSizeMb: memoryMb, maxYoungGenerationSizeMb: Math.max(16, Math.round(memoryMb / 8)) },
       stdout: false,
       stderr: false
     });
-    this.worker.on('message', (message) => this.#receive(message));
-    this.worker.on('error', (error) => this.#finish(`match error: ${error.message}`));
+    this.worker.on('message', (message: FromWorker) => this.#receive(message));
+    this.worker.on('error', (error: Error) => this.#finish(`match error: ${error.message}`));
     this.worker.on('exit', (code) => this.#finish(code === 0 ? 'match ended' : `match stopped (${code})`));
     this.watchdog = setInterval(() => {
       if (Date.now() - this.lastBeat > watchdogMs) {
@@ -52,17 +81,17 @@ export class MatchHost {
         this.worker.terminate();
       }
     }, Math.max(100, Math.round(watchdogMs / 4)));
-    this.watchdog.unref?.();
+    this.watchdog.unref();
   }
 
-  #post(message) {
+  #post(message: ToWorker): void {
     if (this.ended) return;
     if (!this.ready) this.queued.push(message);
     else this.worker.postMessage(message);
   }
 
   /** A player's connection arrived. Replaces any connection they already had. */
-  join(player, connection) {
+  join(player: string, connection: Connection): void {
     const previous = this.connections.get(player);
     this.connections.set(player, connection);
     if (previous && previous !== connection) this.close(previous, CLOSE.replaced, 'connected elsewhere');
@@ -70,26 +99,25 @@ export class MatchHost {
   }
 
   /** A message from a player, already checked as an envelope. */
-  forward(player, connection, type, payload) {
+  forward(player: string, connection: Connection, type: 'in' | 'do' | 'choose', payload: unknown): void {
     if (this.connections.get(player) !== connection) return;
     this.#post({ type, pid: player, m: payload });
   }
 
   /** A player's connection closed. */
-  drop(player, connection) {
+  drop(player: string, connection: Connection): void {
     if (this.connections.get(player) !== connection) return;
     this.connections.delete(player);
     this.#post({ type: 'drop', pid: player });
   }
 
-  #receive(message) {
+  #receive(message: FromWorker): void {
     switch (message.type) {
       case 'ready':
         this.ready = true;
         this.lastBeat = Date.now();
         for (const queued of this.queued.splice(0)) this.worker.postMessage(queued);
         break;
-      case 'welcome':
       case 'send': {
         const connection = this.connections.get(message.pid);
         if (connection) this.send(connection, message.message);
@@ -112,7 +140,7 @@ export class MatchHost {
     }
   }
 
-  #finish(reason) {
+  #finish(reason: string): void {
     if (this.ended) return;
     this.ended = true;
     clearInterval(this.watchdog);
@@ -122,7 +150,7 @@ export class MatchHost {
     this.onEnd(this);
   }
 
-  stop() {
+  stop(): Promise<number> {
     this.#post({ type: 'stop' });
     this.#finish('server shutting down');
     return this.worker.terminate();

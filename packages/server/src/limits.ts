@@ -4,12 +4,15 @@
  */
 
 export class TokenBucket {
-  /**
-   * @param {number} rate - Tokens per second
-   * @param {number} burst - Most tokens held
-   * @param {number} [now] - In ms
-   */
-  constructor(rate, burst, now = Date.now()) {
+  /** Tokens per second. */
+  rate: number;
+  /** Most tokens held. */
+  burst: number;
+  tokens: number;
+  /** When `tokens` was last brought up to date, in ms. */
+  at: number;
+
+  constructor(rate: number, burst: number, now: number = Date.now()) {
     this.rate = rate;
     this.burst = burst;
     this.tokens = burst;
@@ -17,7 +20,7 @@ export class TokenBucket {
   }
 
   /** Take one token. False when there is none. */
-  take(now = Date.now()) {
+  take(now: number = Date.now()): boolean {
     this.tokens = Math.min(this.burst, this.tokens + ((now - this.at) / 1000) * this.rate);
     this.at = now;
     if (this.tokens < 1) return false;
@@ -27,19 +30,22 @@ export class TokenBucket {
 }
 
 export class KeyedLimiter {
-  /**
-   * @param {number} rate - Per key, per second
-   * @param {number} burst - Per key
-   * @param {number} [maxKeys=100000] - Keys tracked at once. Past it, unknown keys are refused
-   */
-  constructor(rate, burst, maxKeys = 100000) {
+  /** Per key, per second. */
+  rate: number;
+  /** Per key. */
+  burst: number;
+  /** Keys tracked at once. Past it, unknown keys are refused. */
+  maxKeys: number;
+  buckets: Map<string, TokenBucket>;
+
+  constructor(rate: number, burst: number, maxKeys: number = 100000) {
     this.rate = rate;
     this.burst = burst;
     this.maxKeys = maxKeys;
     this.buckets = new Map();
   }
 
-  take(key, now = Date.now()) {
+  take(key: string, now: number = Date.now()): boolean {
     let bucket = this.buckets.get(key);
     if (!bucket) {
       if (this.buckets.size >= this.maxKeys) this.#sweep(now);
@@ -51,7 +57,7 @@ export class KeyedLimiter {
   }
 
   /** Forget keys whose buckets have refilled: they are indistinguishable from new ones. */
-  #sweep(now) {
+  #sweep(now: number): void {
     const full = (this.burst / this.rate) * 1000;
     for (const [key, bucket] of this.buckets) if (now - bucket.at >= full) this.buckets.delete(key);
   }

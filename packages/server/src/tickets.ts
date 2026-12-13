@@ -25,6 +25,7 @@
  */
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { isRecord } from './protocol.ts';
 
 const VERSION = 'v1';
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -32,7 +33,32 @@ const JTI = /^[A-Za-z0-9_-]{8,64}$/;
 const SHAPE = /^v1\.([A-Za-z0-9_-]{1,700})\.([A-Za-z0-9_-]{43})$/;
 const FIELDS = ['exp', 'jti', 'match', 'sub'];
 
-function keyOf(secret) {
+/** Why a ticket was refused. */
+export type TicketRefusal = 'missing' | 'malformed' | 'signature' | 'expired' | 'lifetime' | 'replayed' | 'busy';
+
+export type TicketResult =
+  | { ok: true; player: string; match: string }
+  | { ok: false; reason: TicketRefusal };
+
+export interface TicketClaims {
+  player: string;
+  match: string;
+  /** Seconds it is good for; 60 by default. */
+  ttl?: number;
+  /** In ms. */
+  now?: number;
+}
+
+export interface TicketVerifierOptions {
+  /** Longest a ticket may be good for, in seconds; 300 by default. */
+  maxTtl?: number;
+  /** Clock skew tolerated, in seconds; 5 by default. */
+  leeway?: number;
+  /** Used ticket ids kept; 100000 by default. Past it, new tickets are refused until old ones expire. */
+  maxRemembered?: number;
+}
+
+function keyOf(secret: string | Buffer): Buffer {
   const key = typeof secret === 'string' ? Buffer.from(secret, 'utf8') : secret;
   if (!Buffer.isBuffer(key) || key.length < 32) {
     throw new Error('m2d-server: a ticket secret must be at least 32 bytes');
@@ -40,18 +66,10 @@ function keyOf(secret) {
   return key;
 }
 
-const sign = (key, body) => createHmac('sha256', key).update(`${VERSION}.${body}`).digest('base64url');
+const sign = (key: Buffer, body: string): string => createHmac('sha256', key).update(`${VERSION}.${body}`).digest('base64url');
 
-/**
- * Sign a ticket. For the lobby, and for tests.
- * @param {string|Buffer} secret
- * @param {object} claims
- * @param {string} claims.player
- * @param {string} claims.match
- * @param {number} [claims.ttl=60] - Seconds it is good for
- * @param {number} [claims.now=Date.now()] - In ms
- */
-export function issueTicket(secret, { player, match, ttl = 60, now = Date.now() }) {
+/** Sign a ticket. For the lobby, and for tests. */
+export function issueTicket(secret: string | Buffer, { player, match, ttl = 60, now = Date.now() }: TicketClaims): string {
   const key = keyOf(secret);
   if (!ID.test(player ?? '') || !ID.test(match ?? '')) throw new Error('m2d-server: player and match ids are 1 to 64 of A-Z a-z 0-9 _ -');
   if (!Number.isInteger(ttl) || ttl < 1) throw new Error('m2d-server: ttl is a whole number of seconds');
@@ -60,52 +78,47 @@ export function issueTicket(secret, { player, match, ttl = 60, now = Date.now() 
   return `${VERSION}.${body}.${sign(key, body)}`;
 }
 
-const refuse = (reason) => ({ ok: false, reason });
+const refuse = (reason: TicketRefusal): TicketResult => ({ ok: false, reason });
 
 export class TicketVerifier {
-  /**
-   * @param {string|Buffer} secret
-   * @param {object} [options]
-   * @param {number} [options.maxTtl=300] - Longest a ticket may be good for, in seconds
-   * @param {number} [options.leeway=5] - Clock skew tolerated, in seconds
-   * @param {number} [options.maxRemembered=100000] - Used ticket ids kept. Past it, new tickets are refused until old ones expire
-   */
-  constructor(secret, { maxTtl = 300, leeway = 5, maxRemembered = 100000 } = {}) {
+  key: Buffer;
+  maxTtl: number;
+  leeway: number;
+  maxRemembered: number;
+  /** For tickets already used, when each expires, by `jti`. */
+  used: Map<string, number>;
+
+  constructor(secret: string | Buffer, { maxTtl = 300, leeway = 5, maxRemembered = 100000 }: TicketVerifierOptions = {}) {
     this.key = keyOf(secret);
     this.maxTtl = maxTtl;
     this.leeway = leeway;
     this.maxRemembered = maxRemembered;
-    /** jti -> exp, for tickets already used. */
     this.used = new Map();
   }
 
-  /**
-   * Check a ticket and use it up. Never throws.
-   * @param {unknown} ticket
-   * @param {number} [now=Date.now()] - In ms
-   * @returns {{ok: true, player: string, match: string} | {ok: false, reason: string}}
-   */
-  verify(ticket, now = Date.now()) {
+  /** Check a ticket and use it up. Never throws. */
+  verify(ticket: unknown, now: number = Date.now()): TicketResult {
     if (typeof ticket !== 'string') return refuse('missing');
     const parts = SHAPE.exec(ticket);
     if (!parts) return refuse('malformed');
-    const [, body, signature] = parts;
+    const body = parts[1]!;
+    const signature = parts[2]!;
     const expected = Buffer.from(sign(this.key, body));
     const given = Buffer.from(signature);
     if (expected.length !== given.length || !timingSafeEqual(expected, given)) return refuse('signature');
 
-    let payload;
+    let payload: unknown;
     try {
       payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
     } catch {
       return refuse('malformed');
     }
-    if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) return refuse('malformed');
+    if (!isRecord(payload)) return refuse('malformed');
     const keys = Object.keys(payload).sort();
     if (keys.length !== FIELDS.length || keys.some((key, i) => key !== FIELDS[i])) return refuse('malformed');
     const { sub, match, exp, jti } = payload;
     if (typeof sub !== 'string' || !ID.test(sub) || typeof match !== 'string' || !ID.test(match)) return refuse('malformed');
-    if (typeof jti !== 'string' || !JTI.test(jti) || !Number.isSafeInteger(exp)) return refuse('malformed');
+    if (typeof jti !== 'string' || !JTI.test(jti) || typeof exp !== 'number' || !Number.isSafeInteger(exp)) return refuse('malformed');
 
     const seconds = now / 1000;
     if (exp + this.leeway < seconds) return refuse('expired');

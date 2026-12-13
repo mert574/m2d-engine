@@ -2,7 +2,7 @@ import WebSocket from 'ws';
 import { initPhysics } from 'm2d-engine/physics';
 import { M2D } from 'm2d-engine';
 import { NetClient } from 'm2d-engine/net';
-import { createServer, issueTicket } from '../src/index.js';
+import { createServer, issueTicket } from '../src/index.ts';
 import { INPUT, GAME_OPTIONS, registerArena } from './fixtures/arenaGame.js';
 
 export const SECRET = 's'.repeat(40);

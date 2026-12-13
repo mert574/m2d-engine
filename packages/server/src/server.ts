@@ -24,10 +24,90 @@
 
 import http from 'node:http';
 import { WebSocketServer } from 'ws';
-import { TicketVerifier, issueTicket } from './tickets.js';
-import { KeyedLimiter, TokenBucket } from './limits.js';
-import { CLOSE, decodeEnvelope } from './protocol.js';
-import { MatchHost } from './matchHost.js';
+import type { AddressInfo } from 'node:net';
+import type { Duplex } from 'node:stream';
+import type { WebSocket } from 'ws';
+import type { ServerMessage } from 'm2d-engine/net';
+import { TicketVerifier, issueTicket } from './tickets.ts';
+import { KeyedLimiter, TokenBucket } from './limits.ts';
+import { CLOSE, decodeEnvelope } from './protocol.ts';
+import { MatchHost } from './matchHost.ts';
+import type { TicketRefusal, TicketVerifierOptions } from './tickets.ts';
+
+/** The defaults are `DEFAULTS` below. */
+export interface ServerOptions {
+  /** URL of the module whose default export is `defineMatch(...)`. */
+  match: string | URL;
+  /** Shared with the lobby; at least 32 bytes. */
+  secret: string | Buffer;
+  /** The ticket verifier's limits. */
+  tickets?: TicketVerifierOptions;
+  /** The WebSocket path. */
+  path?: string;
+  host?: string;
+  /** 0 takes a free one. `start()` resolves with the bound port. */
+  port?: number;
+  /** Allowed `Origin` headers. Connections without one (non-browser clients) are allowed. */
+  origins?: string[] | null;
+  /** Read the client's address from `X-Forwarded-For`. Only behind a proxy that sets it. */
+  trustProxy?: boolean;
+  maxConnections?: number;
+  maxConnectionsPerIp?: number;
+  /** Connection attempts, refused or not. */
+  upgradesPerIpPerMinute?: number;
+  maxMatches?: number;
+  /** Largest frame a client may send. */
+  maxMessageBytes?: number;
+  messagesPerSecond?: number;
+  messageBurst?: number;
+  /** Frames that are not envelopes, tolerated before closing. */
+  maxEnvelopeErrors?: number;
+  /** Silence before a connection is closed. */
+  idleMs?: number;
+  /** Between WebSocket pings. A peer that misses one is cut off. */
+  pingMs?: number;
+  /** Unsent data allowed per connection. */
+  maxBufferedBytes?: number;
+  compress?: boolean;
+  /** Frames smaller than this are sent uncompressed. */
+  compressThreshold?: number;
+  /** Heap limit per match worker. */
+  memoryMb?: number;
+  /** Silence before a match worker is ended. At least 1000. */
+  watchdogMs?: number;
+  /** Serve `GET /dev/ticket?player=&match=` for local development. Never in production. */
+  devTickets?: boolean;
+}
+
+/** One player's socket and what the server keeps of it. */
+export interface Connection {
+  ws: WebSocket;
+  ip: string;
+  player: string;
+  host: MatchHost;
+  closing: boolean;
+  /** When the client last said anything, in ms. */
+  lastHeard: number;
+  /** Whether the last ping was answered. */
+  alive: boolean;
+  envelopeErrors: number;
+  bucket: TokenBucket;
+}
+
+export interface MatchEnded { id: string; reason: string }
+
+/** The HTTP server, with the matches it runs. */
+export type MatchServer = {
+  on(event: 'matchEnded', listener: (ended: MatchEnded) => void): MatchServer;
+  once(event: 'matchEnded', listener: (ended: MatchEnded) => void): MatchServer;
+  /** Start listening. Resolves with the bound port. */
+  start(): Promise<number>;
+  /** Close every connection and match, and stop listening. */
+  stop(): Promise<void>;
+  /** By match id. */
+  matches: Map<string, MatchHost>;
+  connections: Set<Connection>;
+} & http.Server;
 
 const DEFAULTS = {
   path: '/play',
@@ -51,33 +131,26 @@ const DEFAULTS = {
   memoryMb: 256,
   watchdogMs: 5000,
   devTickets: false
-};
+} satisfies Partial<ServerOptions>;
 
-const REASON_STATUS = { missing: 401, malformed: 401, signature: 401, expired: 401, lifetime: 401, replayed: 401, busy: 503 };
+const REASON_STATUS: Record<TicketRefusal, number> = { missing: 401, malformed: 401, signature: 401, expired: 401, lifetime: 401, replayed: 401, busy: 503 };
 
-function reject(socket, status, text) {
+function reject(socket: Duplex, status: number, text: string): void {
   if (socket.destroyed) return;
   socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Type: text/plain\r\nContent-Length: ${Buffer.byteLength(text)}\r\n\r\n${text}`);
   socket.destroy();
 }
 
-/**
- * @param {object} options
- * @param {string|URL} options.match - URL of the module whose default export is `defineMatch(...)`
- * @param {string|Buffer} options.secret - Shared with the lobby; at least 32 bytes
- * @param {string[]} [options.origins] - Allowed `Origin` headers. Connections without one (non-browser clients) are allowed
- * @param {boolean} [options.devTickets=false] - Serve `GET /dev/ticket?player=&match=` for local development. Never in production
- */
-export function createServer(options) {
+export function createServer(options: ServerOptions): MatchServer {
   const config = { ...DEFAULTS, ...options };
   if (!config.match) throw new Error('m2d-server: createServer needs `match`, the URL of a match module');
   // A match reports in four times a second; a watchdog shorter than a second would end healthy ones.
   if (!(config.watchdogMs >= 1000)) throw new Error('m2d-server: watchdogMs must be at least 1000');
   const verifier = new TicketVerifier(config.secret, config.tickets);
   const upgrades = new KeyedLimiter(config.upgradesPerIpPerMinute / 60, config.upgradesPerIpPerMinute);
-  const matches = new Map();
-  const perIp = new Map();
-  const connections = new Set();
+  const matches = new Map<string, MatchHost>();
+  const perIp = new Map<string, number>();
+  const connections = new Set<Connection>();
   const origins = config.origins ? new Set(config.origins) : null;
 
   const wss = new WebSocketServer({
@@ -103,15 +176,15 @@ export function createServer(options) {
     clientTracking: false
   });
 
-  const addressOf = (req) => {
+  const addressOf = (req: http.IncomingMessage): string => {
     if (config.trustProxy) {
       const forwarded = req.headers['x-forwarded-for'];
-      if (typeof forwarded === 'string' && forwarded) return forwarded.split(',')[0].trim();
+      if (typeof forwarded === 'string' && forwarded) return forwarded.split(',')[0]!.trim();
     }
     return req.socket.remoteAddress ?? 'unknown';
   };
 
-  function send(connection, message) {
+  function send(connection: Connection, message: ServerMessage): void {
     const ws = connection.ws;
     if (ws.readyState !== ws.OPEN) return;
     if (ws.bufferedAmount > config.maxBufferedBytes) {
@@ -121,7 +194,7 @@ export function createServer(options) {
     ws.send(JSON.stringify(message));
   }
 
-  function closeConnection(connection, code, reason) {
+  function closeConnection(connection: Connection, code: number, reason: string): void {
     const ws = connection.ws;
     if (connection.closing) return;
     connection.closing = true;
@@ -132,13 +205,13 @@ export function createServer(options) {
       }
     } catch { /* already gone */ }
     // A peer that does not finish the close handshake is cut off.
-    setTimeout(() => ws.terminate(), 2000).unref?.();
+    setTimeout(() => ws.terminate(), 2000).unref();
   }
 
-  function hostFor(id) {
-    let host = matches.get(id);
-    if (host && !host.ended) return host;
-    host = new MatchHost(id, {
+  function hostFor(id: string): MatchHost {
+    const running = matches.get(id);
+    if (running && !running.ended) return running;
+    const host = new MatchHost(id, {
       module: config.match,
       memoryMb: config.memoryMb,
       watchdogMs: config.watchdogMs,
@@ -146,23 +219,22 @@ export function createServer(options) {
       close: closeConnection,
       onEnd: (ended) => {
         if (matches.get(id) === ended) matches.delete(id);
-        server.emit('matchEnded', { id, reason: ended.reason });
+        server.emit('matchEnded', { id, reason: ended.reason } satisfies MatchEnded);
       }
     });
     matches.set(id, host);
     return host;
   }
 
-  function onConnection(ws, ip, ticket) {
-    const connection = {
-      ws, ip, player: ticket.player, closing: false,
+  function onConnection(ws: WebSocket, ip: string, ticket: { player: string; match: string }): void {
+    const host = hostFor(ticket.match);
+    const connection: Connection = {
+      ws, ip, player: ticket.player, host, closing: false,
       lastHeard: Date.now(), alive: true, envelopeErrors: 0,
       bucket: new TokenBucket(config.messagesPerSecond, config.messageBurst)
     };
     connections.add(connection);
     perIp.set(ip, (perIp.get(ip) ?? 0) + 1);
-    const host = hostFor(ticket.match);
-    connection.host = host;
 
     ws.on('pong', () => { connection.alive = true; });
     ws.on('message', (data, isBinary) => {
@@ -176,7 +248,7 @@ export function createServer(options) {
         closeConnection(connection, CLOSE.malformed, 'text frames only');
         return;
       }
-      const envelope = decodeEnvelope(data.toString('utf8'));
+      const envelope = decodeEnvelope((data as Buffer).toString('utf8'));
       if (!envelope.ok) {
         if (++connection.envelopeErrors > config.maxEnvelopeErrors) closeConnection(connection, CLOSE.malformed, 'malformed messages');
         return;
@@ -199,15 +271,15 @@ export function createServer(options) {
   }
 
   const server = http.createServer((req, res) => {
-    if (config.devTickets && req.method === 'GET' && req.url.startsWith('/dev/ticket')) {
-      const url = new URL(req.url, 'http://local');
+    if (config.devTickets && req.method === 'GET' && req.url!.startsWith('/dev/ticket')) {
+      const url = new URL(req.url!, 'http://local');
       const origin = req.headers.origin;
       if (origin && origins?.has(origin)) res.setHeader('Access-Control-Allow-Origin', origin);
       try {
-        const ticket = issueTicket(config.secret, { player: url.searchParams.get('player'), match: url.searchParams.get('match') ?? 'dev' });
+        const ticket = issueTicket(config.secret, { player: url.searchParams.get('player') ?? '', match: url.searchParams.get('match') ?? 'dev' });
         res.writeHead(200, { 'Content-Type': 'text/plain' }).end(ticket);
       } catch (error) {
-        res.writeHead(400, { 'Content-Type': 'text/plain' }).end(error.message);
+        res.writeHead(400, { 'Content-Type': 'text/plain' }).end((error as Error).message);
       }
       return;
     }
@@ -223,15 +295,15 @@ export function createServer(options) {
     const origin = req.headers.origin;
     if (origin !== undefined && origins && !origins.has(origin)) return reject(socket, 403, 'origin not allowed');
 
-    let url;
+    let url: URL;
     try {
-      url = new URL(req.url, 'http://local');
+      url = new URL(req.url!, 'http://local');
     } catch {
       return reject(socket, 400, 'bad request');
     }
     if (url.pathname !== config.path) return reject(socket, 404, 'not found');
     const ticket = verifier.verify(url.searchParams.get('ticket'));
-    if (!ticket.ok) return reject(socket, REASON_STATUS[ticket.reason] ?? 401, `ticket ${ticket.reason}`);
+    if (!ticket.ok) return reject(socket, REASON_STATUS[ticket.reason], `ticket ${ticket.reason}`);
     const existing = matches.get(ticket.match);
     if ((!existing || existing.ended) && matches.size >= config.maxMatches) return reject(socket, 503, 'no room for another match');
 
@@ -252,23 +324,21 @@ export function createServer(options) {
       try { connection.ws.ping(); } catch { /* closing */ }
     }
   }, config.pingMs);
-  sweep.unref?.();
-  heartbeat.unref?.();
+  sweep.unref();
+  heartbeat.unref();
 
   return Object.assign(server, {
-    /** Start listening. Resolves with the bound port. */
-    start() {
+    start(): Promise<number> {
       if (config.devTickets) console.warn('m2d-server: devTickets is on; anyone can get a ticket. Never use this in production.');
-      return new Promise((resolve) => server.listen(config.port, config.host, () => resolve(server.address().port)));
+      return new Promise((resolve) => { server.listen(config.port, config.host, () => resolve((server.address() as AddressInfo).port)); });
     },
-    /** Close every connection and match, and stop listening. */
-    async stop() {
+    async stop(): Promise<void> {
       clearInterval(sweep);
       clearInterval(heartbeat);
       for (const connection of connections) closeConnection(connection, CLOSE.shutdown, 'server shutting down');
       await Promise.all([...matches.values()].map((host) => host.stop()));
       matches.clear();
-      await new Promise((resolve) => server.close(() => resolve()));
+      await new Promise<void>((resolve) => { server.close(() => resolve()); });
     },
     matches,
     connections

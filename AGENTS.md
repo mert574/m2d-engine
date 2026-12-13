@@ -17,7 +17,7 @@ camera or a renderer:
 | Workspace | Contents |
 | --- | --- |
 | `packages/engine` | The engine, published to npm as `m2d-engine`: compiled `dist/` behind named entries (`m2d-engine`, `/schema`, `/physics`, `/actors`, `/constraints`, `/ui`, `/renderers`, `/net`, `/nav`, `/quality`, `/testing`). TypeScript source in `src/`; `src/testing/` and the tests in `test/` are still JavaScript (`knowledge-base/projects/types`) |
-| `packages/server` | The authoritative multiplayer host, published as `m2d-server` |
+| `packages/server` | The authoritative multiplayer host, published as `m2d-server`. TypeScript, published as compiled JavaScript with declarations |
 | `packages/kit` | `m2d-kit`: the stock cast, scenery (sky, particles, ambient sound), prefab templates and helpers — too opinionated for the engine, too reusable for one game. TypeScript, published as compiled JavaScript with declarations; no DOM at load |
 | `packages/editor-core` | The editor's headless core (document, writer, commands, validation). TypeScript, no DOM |
 | `packages/editor-host` | The editor's host: serves one game's project to the editor, holds the open documents and their history, and is the MCP server agents edit through |

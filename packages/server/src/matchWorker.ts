@@ -4,29 +4,32 @@
  * The worker owns the headless game and everything that touches it: each
  * player's input gate and intent queue, their replicator, the tick loop.
  * The main thread owns the sockets and talks to this worker in messages
- * (see matchHost.js), so a match that throws, loops or runs out of memory
+ * (see messages.ts), so a match that throws, loops or runs out of memory
  * takes down its own thread and nothing else.
- *
- * From the main thread: `join`, `in`, `do`, `choose`, `drop` (the connection closed),
- * `stop`. To it: `ready`, `welcome`, `send`, `kick`, `beat`, `ended`.
  */
 
 import { parentPort, workerData } from 'node:worker_threads';
 import { initPhysics } from 'm2d-engine/physics';
 import { M2D } from 'm2d-engine';
 import { InputGate, ViolationMeter, IntentQueue, Replicator, StateFrame } from 'm2d-engine/net';
-import { CLOSE, isRecord } from './protocol.js';
+import type { Player } from 'm2d-engine';
+import type { ServerMessage, StateMessage } from 'm2d-engine/net';
+import { CLOSE, isRecord } from './protocol.ts';
+import type { Match } from './match.ts';
+import type { FromWorker, MatchWorkerData, ToWorker } from './messages.ts';
 
-const post = (message) => parentPort.postMessage(message);
+const { module, matchId } = workerData as MatchWorkerData;
+const port = parentPort!;
+const post = (message: FromWorker): void => port.postMessage(message);
 
 /** Most ticks run in one wake-up; a longer stall drops the backlog. */
 const MAX_CATCH_UP = 5;
 
-const { default: match } = await import(workerData.module);
+const { default: match } = await import(module) as { default: Match };
 
 await initPhysics({ dimensions: match.game.dimensions ?? 2 });
 const game = new M2D(null, { ...match.game, headless: true });
-await match.setup(game, { matchId: workerData.matchId });
+await match.setup(game, { matchId });
 game.setupCollisionHandlers();
 // The scene's own player is the single-player one: online, every avatar
 // belongs to someone, and each is made from that object as a player joins.
@@ -38,19 +41,32 @@ if (game.player) {
 const tickRate = Math.round(1 / game.time.fixedTimestep);
 const BEAT_EVERY = Math.max(1, Math.round(tickRate / 4));
 
-/** Per player: connection state beside the engine's Player. */
-const seats = new Map();
+/** A player's connection state, beside the engine's `Player`. */
+interface Seat {
+  player: Player;
+  meter: ViolationMeter;
+  /** The gate and the replicator are made as the player connects. */
+  gate: InputGate | null;
+  replicator: Replicator | null;
+  connected: boolean;
+  /** The tick a dropped player is given up on. */
+  leaveAt: number | null;
+  /** The gate's counts as the client was last told them. */
+  reported: { missed: number; late: number; early: number };
+}
 
-function sceneName() {
+const seats = new Map<string, Seat>();
+
+function sceneName(): string | null {
   const current = game.sceneManager.getCurrentScene();
   for (const [name, scene] of game.sceneManager.scenes) if (scene === current) return name;
   return null;
 }
 
-function welcome(seat) {
+function welcome(seat: Seat): void {
   seat.replicator = new Replicator(game, seat.player, { interest: match.interest });
   post({
-    type: 'welcome',
+    type: 'send',
     pid: seat.player.id,
     message: {
       t: 'welcome', you: seat.player.id, tick: game.time.steps, tickRate,
@@ -67,21 +83,24 @@ function welcome(seat) {
  * steers how far ahead it sends by it. Sent only when there is something to
  * say. See `NetClient.#steerLead`.
  */
-function gateReport(seat) {
-  const counts = seat.gate.counts;
-  const now = { missed: seat.gate.missed, late: counts.late, early: counts.early };
+function gateReport(seat: Seat): StateMessage['g'] {
+  const gate = seat.gate!;
+  const now = { missed: gate.missed, late: gate.counts.late, early: gate.counts.early };
   const was = seat.reported;
-  const margin = seat.gate.readMargin();
-  const delta = [now.missed - was.missed, now.late - was.late, now.early - was.early, margin];
+  const margin = gate.readMargin();
+  const missed = now.missed - was.missed;
+  const late = now.late - was.late;
+  const early = now.early - was.early;
   seat.reported = now;
-  return margin !== null || delta.slice(0, 3).some((value) => value !== 0) ? delta : null;
+  return margin !== null || missed || late || early ? [missed, late, early, margin] : undefined;
 }
 
 /** A fresh gate and intent queue for a (re)connected player, on the meter they already have. */
-function connect(seat) {
+function connect(seat: Seat): void {
   const player = seat.player;
-  seat.gate = new InputGate(match.input, { meter: seat.meter, startTick: game.time.steps });
-  player.setSnapshotSource(() => seat.gate.take(game.time.steps));
+  const gate = new InputGate(match.input, { meter: seat.meter, startTick: game.time.steps });
+  seat.gate = gate;
+  player.setSnapshotSource(() => gate.take(game.time.steps));
   if (game.players.intentSet) {
     // The client counts its sequence numbers from 1 again.
     player.intents = new IntentQueue(game.players.intentSet, {
@@ -94,7 +113,7 @@ function connect(seat) {
   welcome(seat);
 }
 
-function join(pid) {
+function join(pid: string): void {
   const seat = seats.get(pid);
   if (seat) {
     connect(seat);
@@ -106,7 +125,7 @@ function join(pid) {
   }
   const meter = new ViolationMeter();
   const player = game.players.add(pid, { meter });
-  const fresh = { player, meter, gate: null, replicator: null, connected: false, leaveAt: null, reported: { missed: 0, late: 0, early: 0 } };
+  const fresh: Seat = { player, meter, gate: null, replicator: null, connected: false, leaveAt: null, reported: { missed: 0, late: 0, early: 0 } };
   seats.set(pid, fresh);
   // An avatar from the scene's `world.player` object at a free spawn
   // point, before the match's own `join` sets up the rest of the player.
@@ -118,7 +137,7 @@ function join(pid) {
 }
 
 /** Gone for good: the match's `leave`, then the player. */
-function remove(pid) {
+function remove(pid: string): void {
   const seat = seats.get(pid);
   if (!seat) return;
   seats.delete(pid);
@@ -129,23 +148,24 @@ function remove(pid) {
   }
 }
 
-function kick(seat, code, reason) {
+function kick(seat: Seat, code: number, reason: string): void {
   post({ type: 'kick', pid: seat.player.id, code, reason });
   remove(seat.player.id);
 }
 
-function receive(pid, kind, payload) {
+function receive(pid: string, kind: 'in' | 'do' | 'choose', payload: unknown): void {
   const seat = seats.get(pid);
   if (!seat?.connected) return;
   if (kind === 'in') {
-    seat.gate.submit(payload);
+    seat.gate!.submit(payload);
   } else if (kind === 'choose') {
     choose(seat, payload);
   } else if (seat.player.intents) {
     const filed = seat.player.intents.submit(payload);
     // Refused before it could run: answer now, if there is a seq to answer.
-    if (!filed.accepted && Number.isSafeInteger(payload?.seq)) {
-      seat.player.intents.results.push({ seq: payload.seq, ok: false, reason: filed.reason });
+    const seq = (payload as { seq?: unknown } | null)?.seq;
+    if (!filed.accepted && typeof seq === 'number' && Number.isSafeInteger(seq)) {
+      seat.player.intents.results.push({ seq, ok: false, reason: filed.reason! });
     }
   }
   if (seat.meter.exceeded) kick(seat, CLOSE.violation, 'too many invalid messages');
@@ -159,11 +179,12 @@ function receive(pid, kind, payload) {
  * older project is not kicked by the size of its message.
  */
 let choiceHookBroken = false;
-function choose(seat, payload) {
+function choose(seat: Seat, payload: unknown): void {
   if (!isRecord(payload)) { seat.meter.record(game.time.steps); return; }
   let refused = false;
-  for (const [name, value] of Object.entries(payload)) {
-    if (!game.choices.has(name) || !game.choices.values(name).includes(value)) { refused = true; continue; }
+  for (const [name, sent] of Object.entries(payload)) {
+    const value = game.choices.has(name) ? game.choices.values(name).find((offered) => offered === sent) : undefined;
+    if (value === undefined) { refused = true; continue; }
     // The match says when: a car may be chosen in the lobby, not mid-race.
     // Its answer is a refusal if asking for it throws; one player's choice
     // does not end the match for everyone.
@@ -181,7 +202,7 @@ function choose(seat, payload) {
 }
 
 let stopped = false;
-function end(reason) {
+function end(reason: string): void {
   if (stopped) return;
   stopped = true;
   post({ type: 'ended', reason });
@@ -189,7 +210,7 @@ function end(reason) {
 
 let lastScene = game.sceneManager.getCurrentScene();
 
-function tick() {
+function tick(): void {
   if (game.sceneManager.loading) return;
   const scene = game.sceneManager.getCurrentScene();
   if (scene !== lastScene) {
@@ -214,7 +235,7 @@ function tick() {
     const frame = new StateFrame();
     for (const seat of seats.values()) {
       if (!seat.connected) continue;
-      const message = { t: 'state', ...seat.replicator.delta(worldEvents, frame) };
+      const message: ServerMessage & { t: 'state' } = { t: 'state', ...seat.replicator!.delta(worldEvents, frame) };
       const report = gateReport(seat);
       if (report) message.g = report;
       post({ type: 'send', pid: seat.player.id, message });
@@ -227,7 +248,7 @@ function tick() {
 const step = game.time.fixedTimestep * 1000;
 let origin = performance.now();
 let done = 0;
-function loop() {
+function loop(): void {
   if (stopped) return;
   const owed = Math.floor((performance.now() - origin) / step) - done;
   const run = Math.min(owed, MAX_CATCH_UP);
@@ -240,12 +261,14 @@ function loop() {
   setTimeout(loop, Math.max(0, next));
 }
 
-parentPort.on('message', (message) => {
+port.on('message', (message: ToWorker) => {
   switch (message.type) {
     case 'join': join(message.pid); break;
-    case 'in': receive(message.pid, 'in', message.m); break;
-    case 'do': receive(message.pid, 'do', message.m); break;
-    case 'choose': receive(message.pid, 'choose', message.m); break;
+    case 'in':
+    case 'do':
+    case 'choose':
+      receive(message.pid, message.type, message.m);
+      break;
     case 'drop': {
       const seat = seats.get(message.pid);
       if (!seat) break;
@@ -258,5 +281,5 @@ parentPort.on('message', (message) => {
   }
 });
 
-post({ type: 'ready', tickRate, scene: sceneName() });
+post({ type: 'ready' });
 loop();

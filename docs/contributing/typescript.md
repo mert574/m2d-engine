@@ -1,10 +1,10 @@
 # TypeScript
 
 The repository is moving to TypeScript throughout, one phase at a time
-(`knowledge-base/projects/types`). The sources of the engine, the kit and
-the editor packages are TypeScript; the server, the examples, the docs'
-demos and the tests follow. The engine and the kit publish compiled
-JavaScript with declarations. One toolchain checks both languages.
+(`knowledge-base/projects/types`). The sources of the engine, the server,
+the kit and the editor packages are TypeScript; the examples, the docs'
+demos and the tests follow. The engine, the server and the kit publish
+compiled JavaScript with declarations. One toolchain checks both languages.
 
 ## The shared config
 
@@ -71,7 +71,7 @@ npm run typecheck --workspace packages/<name>
 
 ## Publishing a package
 
-The engine and the kit follow one pattern. `tsconfig.json` is for
+The engine, the server and the kit follow one pattern. `tsconfig.json` is for
 checking — it keeps the `.ts` extensions the source writes
 (`allowImportingTsExtensions`) and emits nothing — and
 `tsconfig.build.json` extends it for the tarball:
@@ -108,7 +108,13 @@ Each entry is an `index`-style module of explicit named exports
 (`packages/engine/src/physics.ts`). A module no entry exports is internal
 and free to change. A test asserts what ships: every entry loads in plain
 Node from `dist` and has a declaration beside it
-(`packages/engine/test/entries.test.ts`, `packages/kit/test/entries.test.js`).
+(`packages/engine/test/entries.test.ts`, `packages/server/test/entries.test.ts`,
+`packages/kit/test/entries.test.js`).
+
+A worker is named by a URL, which `rewriteRelativeImportExtensions` does not
+rewrite. Code that only Node runs takes the extension from its own module
+(`packages/server/src/matchHost.ts`); a bundler needs the URL as a literal,
+so the engine's build rewrites its one (`packages/engine/scripts/copyAssets.ts`).
 
 ## Inside the repo: the source
 

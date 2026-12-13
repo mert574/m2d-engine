@@ -81,6 +81,7 @@ await server.start();
 | `match` | required | URL of the match module |
 | `secret` | required | Shared with the lobby. At least 32 bytes |
 | `port`, `host` | `0`, `'0.0.0.0'` | Where to listen. `start()` resolves with the bound port |
+| `tickets` | `{ maxTtl: 300, leeway: 5, maxRemembered: 100000 }` | The longest a ticket may be good for and the clock skew tolerated, in seconds, and how many used tickets are remembered |
 | `path` | `'/play'` | The WebSocket path |
 | `origins` | none | Allowed `Origin` headers. A connection without one (a non-browser client) is allowed; tickets, not cookies, authenticate |
 | `trustProxy` | `false` | Read the client address from `X-Forwarded-For`. Only behind a proxy that sets it |
@@ -107,11 +108,13 @@ await server.start();
 A client connects to `ws://host/play?ticket=...`. The ticket comes from the game's lobby, which signs it with the secret the match servers share. A server checks it with no database and before the WebSocket upgrade completes, so a bad ticket never becomes a connection.
 
 ```javascript
-import { issueTicket } from 'm2d-server/tickets.js';
+import { issueTicket } from 'm2d-server/tickets';
 const ticket = issueTicket(secret, { player: account.id, match: room.id, ttl: 60 });
 ```
 
-The ticket names the player and the match, expires (the server refuses one good for longer than five minutes) and works once. A player id that connects again replaces their older connection.
+`m2d-server/tickets` loads nothing but the tickets, so a lobby needs no engine.
+
+The ticket names the player and the match, expires (the server refuses one good for longer than five minutes by default) and works once. A player id that connects again replaces their older connection.
 
 ## The client
 
