@@ -7,6 +7,7 @@ export interface MeshBlock {
   emissive?: number;
   emissiveColor?: string;
   roughness?: number;
+  offset?: Partial<Vector3>;
   [key: string]: unknown;
 }
 
@@ -16,13 +17,15 @@ export interface Mesh3D {
   emissive?: number;
   emissiveColor?: string;
   roughness?: number;
+  offset?: Vector3;
   [key: string]: unknown;
 }
 
 /** A prefab's `light` block as a scene writes it. */
 export interface LightBlock {
   color?: string;
-  offset?: Vector3;
+  offset?: Partial<Vector3>;
+  direction?: Partial<Vector3>;
   [key: string]: unknown;
 }
 
@@ -30,13 +33,14 @@ export interface LightBlock {
 export interface ConvertedLight {
   color: readonly [number, number, number];
   offset?: Vector3;
+  direction?: Vector3;
   [key: string]: unknown;
 }
 
 /**
  * A prefab's `mesh` and `light` blocks as the 3D renderer wants them:
- * colours parsed from CSS and taken from sRGB to linear light, the rest
- * as given. Parsed once per block and shared, so a thousand crates from
+ * colours parsed from CSS and taken from sRGB to linear light, the axes a
+ * vector leaves out at zero, the rest as given. Parsed once per block and shared, so a thousand crates from
  * one prefab share one converted mesh.
  */
 const meshCache = new WeakMap<MeshBlock, Mesh3D>();
@@ -45,9 +49,11 @@ export function meshFor(mesh: MeshBlock | null | undefined): Mesh3D {
   let made = meshCache.get(mesh);
   if (made) return made;
   const [r, g, b] = mesh.color ? parseColor(mesh.color) : [0.8, 0.8, 0.8] as const;
+  const { offset, ...rest } = mesh;
   made = {
-    ...mesh,
-    color: [toLinear(r), toLinear(g), toLinear(b)]
+    ...rest,
+    color: [toLinear(r), toLinear(g), toLinear(b)],
+    ...(offset && { offset: wholeVector(offset) })
   };
   meshCache.set(mesh, made);
   return made;
@@ -59,7 +65,13 @@ export function lightFor(light: LightBlock): ConvertedLight {
   let made = lightCache.get(light);
   if (made) return made;
   const [r, g, b] = light.color ? parseColor(light.color) : [1, 1, 1] as const;
-  made = { ...light, color: [toLinear(r), toLinear(g), toLinear(b)] };
+  const { offset, direction, ...rest } = light;
+  made = {
+    ...rest,
+    color: [toLinear(r), toLinear(g), toLinear(b)],
+    ...(offset && { offset: wholeVector(offset) }),
+    ...(direction && { direction: wholeVector(direction) })
+  };
   lightCache.set(light, made);
   return made;
 }
@@ -96,6 +108,9 @@ export function placeLight(
     }
   };
 }
+
+/** A scene's vector, which may leave an axis out. */
+const wholeVector = ({ x = 0, y = 0, z = 0 }: Partial<Vector3>): Vector3 => ({ x, y, z });
 
 const ZERO: Vector3 = Object.freeze({ x: 0, y: 0, z: 0 });
 
