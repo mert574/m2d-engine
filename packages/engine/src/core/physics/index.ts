@@ -111,6 +111,12 @@ const PhysicsWorlds: {
   3: (new (options?: RapierWorld3DOptions) => RapierPhysicsWorld3D) | null;
 } = { 2: null, 3: null };
 
+/**
+ * Each solver's load, shared by every caller: Rapier's `init` run twice at
+ * once replaces its WASM instance under the worlds already made on the first.
+ */
+const loads: Record<2 | 3, Promise<void> | null> = { 2: null, 3: null };
+
 const notInitialized = (dimensions: number) => new Error(
   `M2D: ${dimensions}D physics is not initialized — `
   + `await initPhysics({ dimensions: ${dimensions} }) first`);
@@ -119,7 +125,7 @@ const notInitialized = (dimensions: number) => new Error(
  * Load and initialize the physics simulation. Await once before
  * constructing M2D: this is where Rapier's WASM module is fetched and
  * compiled, and no world can exist until it resolves. Calling it again for
- * the same dimension is a no-op.
+ * the same dimension, while it loads or after, shares the one load.
  *
  * @param options.dimensions - Which solver to load (2 by default). The two
  *   are separate worlds and separate WASM modules; see
@@ -130,16 +136,25 @@ export async function initPhysics({ dimensions = 2 }: { dimensions?: 2 | 3 } = {
   if (dimensions !== 2 && dimensions !== 3) {
     throw new Error(`M2D: physics dimensions must be 2 or 3, got ${JSON.stringify(dimensions)}`);
   }
-  if (PhysicsWorlds[dimensions]) return;
-  if (dimensions === 3) {
-    const rapier = await import('./rapier3dBackend.ts');
-    await rapier.init();
-    PhysicsWorlds[3] = rapier.RapierPhysicsWorld3D;
-    return;
+  const load = loads[dimensions] ??= dimensions === 3 ? load3D() : load2D();
+  try {
+    await load;
+  } catch (error) {
+    if (loads[dimensions] === load) loads[dimensions] = null;
+    throw error;
   }
+}
+
+async function load2D(): Promise<void> {
   const rapier = await import('./rapierBackend.ts');
   await rapier.init();
   PhysicsWorlds[2] = rapier.RapierPhysicsWorld;
+}
+
+async function load3D(): Promise<void> {
+  const rapier = await import('./rapier3dBackend.ts');
+  await rapier.init();
+  PhysicsWorlds[3] = rapier.RapierPhysicsWorld3D;
 }
 
 /**
