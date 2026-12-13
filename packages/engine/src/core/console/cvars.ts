@@ -33,8 +33,56 @@
  * that is the moment both the definition and the live engine exist.
  */
 
+/** What a cvar holds. */
+export type CVarValue = number | boolean | string;
+
+/** What every kind of cvar may declare; see `CVarRegistry.register`. */
+interface CVarDeclaration<T extends CVarValue> {
+  /** Required unless `get` is given. */
+  default?: T;
+  /** Read live engine state instead of a stored value. */
+  get?(): T;
+  /** Write it. With `get` but no `set` the cvar is read-only. */
+  set?(value: T): void;
+  /** Clamp for numbers. */
+  min?: number;
+  /** Clamp for numbers. */
+  max?: number;
+  /** Allowed values for strings. */
+  choices?: readonly string[];
+  /** One line for `help` and `find`. */
+  description?: string;
+  /** Save to storage on change. Default `false`. */
+  persist?: boolean;
+  onChange?(value: T, previous: T): void;
+}
+
+/** A variable to register. One with no `type` is a string. */
+export type CVarDefinition =
+  | CVarDeclaration<number> & { type: 'number' }
+  | CVarDeclaration<boolean> & { type: 'boolean' }
+  | CVarDeclaration<string> & { type?: 'string' };
+
+/** A registered variable. */
+export interface CVarEntry {
+  name: string;
+  type: 'number' | 'boolean' | 'string';
+  description: string;
+  min?: number;
+  max?: number;
+  choices?: readonly string[];
+  persist: boolean;
+  onChange: NonNullable<CVarDeclaration<CVarValue>['onChange']> | null;
+  get: (() => CVarValue) | null;
+  /** The definition's `set`: the write into the engine. */
+  setLive: NonNullable<CVarDeclaration<CVarValue>['set']> | null;
+  default?: CVarValue;
+  /** The value, when the variable owns it rather than reading the engine. */
+  value?: CVarValue;
+}
+
 /** Coerce and validate one write. Throws with a message fit for the console. */
-function parseValue(definition, raw) {
+function parseValue(definition: CVarEntry, raw: unknown): CVarValue {
   const { type, name } = definition;
 
   if (type === 'number') {
@@ -61,16 +109,25 @@ function parseValue(definition, raw) {
   return value;
 }
 
-export class CVarRegistry {
+export interface CVarRegistryOptions {
   /**
-   * @param {Object} [options]
-   * @param {string} [options.saveId=''] - Scope for persisted values, so two
-   *   games on one origin keep separate settings
-   * @param {Storage} [options.storage] - Defaults to `localStorage` where it
-   *   exists; absent (node, blocked cookies) persistence is silently off
+   * Scope for persisted values, so two games on one origin keep separate
+   * settings. Default `''`.
    */
-  constructor(options = {}) {
-    /** @type {Map<string, object>} */
+  saveId?: string;
+  /**
+   * Defaults to `localStorage` where it exists; absent (node, blocked
+   * cookies) persistence is silently off.
+   */
+  storage?: Storage | null;
+}
+
+export class CVarRegistry {
+  vars: Map<string, CVarEntry>;
+  saveId: string;
+  storage: Storage | null;
+
+  constructor(options: CVarRegistryOptions = {}) {
     this.vars = new Map();
     this.saveId = options.saveId ?? '';
     this.storage = options.storage !== undefined ? options.storage : defaultStorage();
@@ -79,27 +136,15 @@ export class CVarRegistry {
   /**
    * Register a variable.
    *
-   * @param {string} name - e.g. `'r_aspect'`
-   * @param {Object} definition
-   * @param {'number'|'boolean'|'string'} definition.type
-   * @param {*} [definition.default] - Required unless `get` is given
-   * @param {() => *} [definition.get] - Read live engine state instead of a
-   *   stored value
-   * @param {(value) => void} [definition.set] - Write it. With `get` but no
-   *   `set` the cvar is read-only
-   * @param {number} [definition.min], [definition.max] - Clamp for numbers
-   * @param {string[]} [definition.choices] - Allowed values for strings
-   * @param {string} [definition.description] - One line for `help` and `find`
-   * @param {boolean} [definition.persist=false] - Save to storage on change
-   * @param {(value, previous) => void} [definition.onChange]
+   * @param name - e.g. `'r_aspect'`
    */
-  register(name, definition) {
+  register(name: string, definition: CVarDefinition): CVarEntry {
     if (this.vars.has(name)) throw new Error(`cvar '${name}' is already registered`);
     if (!definition.get && definition.default === undefined) {
       throw new Error(`cvar '${name}' needs a default or a getter`);
     }
 
-    const entry = {
+    const entry: CVarEntry = {
       name,
       type: definition.type ?? 'string',
       description: definition.description ?? '',
@@ -132,26 +177,27 @@ export class CVarRegistry {
   }
 
   /** Whether a variable exists. */
-  has(name) {
+  has(name: string): boolean {
     return this.vars.has(name);
   }
 
   /** The definition, for surfaces that render cvars (menus, completion). */
-  describe(name) {
+  describe(name: string): CVarEntry | null {
     return this.vars.get(name) ?? null;
   }
 
   /** Current value. Throws on an unknown name. */
-  get(name) {
+  get(name: string): CVarValue {
     const entry = this.#entry(name);
-    return entry.get ? entry.get() : entry.value;
+    return entry.get ? entry.get() : entry.value!;
   }
 
   /**
    * Write a value, through parsing, clamping and validation.
-   * @returns {*} The value as actually stored, post-coercion
+   *
+   * @returns The value as actually stored, post-coercion
    */
-  set(name, raw) {
+  set(name: string, raw: unknown): CVarValue {
     const entry = this.#entry(name);
     if (entry.get && !entry.setLive) throw new Error(`${name} is read-only`);
     const previous = this.get(name);
@@ -166,14 +212,14 @@ export class CVarRegistry {
   }
 
   /** Flip a boolean. */
-  toggle(name) {
+  toggle(name: string): CVarValue {
     const entry = this.#entry(name);
     if (entry.type !== 'boolean') throw new Error(`${name} is not a boolean`);
     return this.set(name, !this.get(name));
   }
 
   /** Return a cvar to its default. */
-  reset(name) {
+  reset(name: string): CVarValue {
     const entry = this.#entry(name);
     if (entry.default === undefined) throw new Error(`${name} has no default`);
     return this.set(name, entry.default);
@@ -184,29 +230,29 @@ export class CVarRegistry {
    * and the description — which is what makes `find fps` useful without
    * knowing any prefix.
    */
-  list(filter = '') {
+  list(filter = ''): string[] {
     const needle = filter.toLowerCase();
     return [...this.vars.keys()]
       .filter((name) => {
         if (!needle) return true;
-        const entry = this.vars.get(name);
+        const entry = this.vars.get(name)!;
         return name.toLowerCase().includes(needle) ||
           entry.description.toLowerCase().includes(needle);
       })
       .sort();
   }
 
-  #entry(name) {
+  #entry(name: string): CVarEntry {
     const entry = this.vars.get(name);
     if (!entry) throw new Error(`unknown cvar '${name}'`);
     return entry;
   }
 
-  #key(name) {
+  #key(name: string): string {
     return `m2d:${this.saveId}:cvar:${name}`;
   }
 
-  #store(name, value) {
+  #store(name: string, value: CVarValue | null): void {
     try {
       if (value === null) this.storage?.removeItem(this.#key(name));
       else this.storage?.setItem(this.#key(name), JSON.stringify(value));
@@ -215,7 +261,7 @@ export class CVarRegistry {
     }
   }
 
-  #load(name) {
+  #load(name: string): unknown {
     try {
       const raw = this.storage?.getItem(this.#key(name));
       return raw == null ? null : JSON.parse(raw);
@@ -225,7 +271,7 @@ export class CVarRegistry {
   }
 }
 
-function defaultStorage() {
+function defaultStorage(): Storage | null {
   try {
     return typeof localStorage !== 'undefined' ? localStorage : null;
   } catch {

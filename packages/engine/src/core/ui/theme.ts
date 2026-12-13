@@ -19,7 +19,7 @@
  *
  * Any string beginning with `$` is a dotted path into the theme and is
  * resolved wherever a colour, size, family or weight is accepted — including
- * inside gradient stops (see `painter.js`, which resolves on the way to the
+ * inside gradient stops (see `painter.ts`, which resolves on the way to the
  * renderer so components never call `resolve` themselves).
  *
  *   fillStyle: '$color.accent.default'
@@ -37,7 +37,31 @@
  * from `y: -280, -80, -10, 80` looks like whatever fit at the time.
  */
 
-import { UI_FONT_FAMILY, UI_MONO_FAMILY } from './fonts.js';
+import { UI_FONT_FAMILY, UI_MONO_FAMILY } from './fonts.ts';
+import type { ShadowStyle } from '../renderers/baseRenderer.ts';
+
+/** A reference into the theme: `'$color.accent.default'`. */
+export type Token = `$${string}`;
+
+/** An easing curve over 0..1. */
+export type Easing = (t: number) => number;
+
+/** A shadow preset in the theme's `elevation` scale. */
+export type Elevation = 'none' | 'low' | 'medium' | 'high';
+
+/** What a token stands for, once resolved. */
+export type TokenValue = string | number | null | ShadowStyle | Easing;
+
+/** A theme's shape: names down to token values. Overrides are a partial one. */
+export interface TokenTree {
+  [name: string]: TokenTree | TokenValue | undefined;
+}
+
+/** How a control is being interacted with. */
+export type InteractionState = 'normal' | 'hovered' | 'pressed' | 'disabled';
+
+/** A style with what changes in each interaction state nested under its name. */
+export type StatefulStyle<S> = S & { [State in InteractionState]?: Partial<S> };
 
 /**
  * The engine's default look: cool, near-black surfaces, hairline borders and
@@ -121,7 +145,7 @@ export const DEFAULT_THEME = Object.freeze({
     mono: UI_MONO_FAMILY,
     /**
      * A ratio-based scale rather than round numbers. Sizes are in UI units,
-     * which are display-density independent (see `viewport.js`).
+     * which are display-density independent (see `viewport.ts`).
      */
     size: {
       display: '72px',
@@ -216,17 +240,17 @@ export const DEFAULT_THEME = Object.freeze({
       slower: 0.7
     },
     easing: {
-      linear: (t) => t,
+      linear: (t: number) => t,
       /** General purpose: quick to leave, settles gently. */
-      standard: (t) => 1 - Math.pow(1 - t, 3),
+      standard: (t: number) => 1 - Math.pow(1 - t, 3),
       /** Entering the screen. */
-      decelerate: (t) => 1 - Math.pow(1 - t, 4),
+      decelerate: (t: number) => 1 - Math.pow(1 - t, 4),
       /** Leaving the screen. */
-      accelerate: (t) => t * t * t,
+      accelerate: (t: number) => t * t * t,
       /** Both ends eased, for things that move and stop within view. */
-      emphasized: (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2),
+      emphasized: (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2),
       /** One overshoot, for a press release or a panel landing. */
-      overshoot: (t) => 1 + 2.7 * Math.pow(t - 1, 3) + 1.7 * Math.pow(t - 1, 2)
+      overshoot: (t: number) => 1 + 2.7 * Math.pow(t - 1, 3) + 1.7 * Math.pow(t - 1, 2)
     }
   },
 
@@ -236,7 +260,7 @@ export const DEFAULT_THEME = Object.freeze({
     muted: 0.6,
     full: 1
   }
-});
+} satisfies TokenTree);
 
 /** Deepest chain of `$token` indirections before we call it a cycle. */
 const MAX_REF_DEPTH = 8;
@@ -249,31 +273,31 @@ const MAX_REF_DEPTH = 8;
  * theme swapped at runtime takes effect everywhere on the next frame.
  */
 export class Theme {
+  /** The merged token tree. Treat as read-only. */
+  tokens: TokenTree;
   /**
-   * @param {Object} [overrides] - Partial token tree merged over the default
+   * Resolution is on the hot path — every draw call of every element — and
+   * the answer only changes when the theme does, which is never for a
+   * given instance.
    */
-  constructor(overrides = {}) {
-    /** The merged token tree. Treat as read-only. */
+  cache: Map<string, unknown>;
+
+  constructor(overrides: TokenTree = {}) {
     this.tokens = mergeTokens(DEFAULT_THEME, overrides);
-    /**
-     * Resolution is on the hot path — every draw call of every element — and
-     * the answer only changes when the theme does, which is never for a
-     * given instance.
-     * @type {Map<string, any>}
-     */
     this.cache = new Map();
   }
 
   /**
    * Read a token by dotted path.
-   * @param {string} path - e.g. `'color.text.primary'`
-   * @param {*} [fallback] - Returned when the path does not exist
+   *
+   * @param path - e.g. `'color.text.primary'`
+   * @param fallback - Returned when the path does not exist
    */
-  get(path, fallback = undefined) {
-    let node = this.tokens;
+  get(path: string, fallback?: unknown): unknown {
+    let node: unknown = this.tokens;
     for (const key of path.split('.')) {
       if (node == null || typeof node !== 'object') return fallback;
-      node = node[key];
+      node = (node as Record<string, unknown>)[key];
     }
     return node === undefined ? fallback : node;
   }
@@ -285,16 +309,15 @@ export class Theme {
    * accepting `'$color.accent.default'` equally accepts `'#ff0000'` and a
    * game can always drop to a literal.
    *
-   * @param {*} value
-   * @returns {*} The resolved value, or the input unchanged
+   * @returns The resolved value, or the input unchanged
    */
-  resolve(value) {
+  resolve(value: unknown): unknown {
     if (typeof value !== 'string' || value.charCodeAt(0) !== 36 /* $ */) return value;
 
     const hit = this.cache.get(value);
     if (hit !== undefined) return hit;
 
-    let current = value;
+    let current: unknown = value;
     let depth = 0;
     while (typeof current === 'string' && current.charCodeAt(0) === 36) {
       if (++depth > MAX_REF_DEPTH) {
@@ -316,20 +339,18 @@ export class Theme {
   /**
    * A new theme with further overrides applied over this one's tokens. Used
    * by a scene or screen that wants a variant without mutating the game's.
-   * @param {Object} overrides
-   * @returns {Theme}
    */
-  extend(overrides) {
+  extend(overrides: TokenTree): Theme {
     return new Theme(mergeTokens(this.tokens, overrides));
   }
 }
 
 /**
  * Build a theme.
- * @param {Object} [overrides] - Partial token tree merged over the default
- * @returns {Theme}
+ *
+ * @param overrides - Partial token tree merged over the default
  */
-export function createTheme(overrides) {
+export function createTheme(overrides?: TokenTree): Theme {
   return new Theme(overrides);
 }
 
@@ -338,18 +359,17 @@ export function createTheme(overrides) {
  * strings, numbers, arrays, the easing functions — replaces wholesale, which
  * is what an override of `elevation.low` or `motion.easing.standard` means.
  */
-function mergeTokens(base, overrides) {
+function mergeTokens(base: TokenTree, overrides: TokenTree | null | undefined): TokenTree {
   if (!overrides) return base;
   const out = { ...base };
   for (const [key, value] of Object.entries(overrides)) {
-    out[key] = isPlainObject(value) && isPlainObject(base?.[key])
-      ? mergeTokens(base[key], value)
-      : value;
+    const under = base[key];
+    out[key] = isPlainObject(value) && isPlainObject(under) ? mergeTokens(under, value) : value;
   }
   return out;
 }
 
-function isPlainObject(value) {
+function isPlainObject(value: unknown): value is TokenTree {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -371,20 +391,18 @@ function isPlainObject(value) {
  * replacing: a pressed button is still hovered, and should keep whatever the
  * hover state changed unless `pressed` says otherwise.
  *
- * @param {Object} style - Declaration with optional per-state deltas
- * @param {'normal'|'hovered'|'pressed'|'disabled'} state
- * @returns {Object} Flat style
+ * @param style - Declaration with optional per-state deltas
+ * @returns Flat style
  */
-export function resolveStateStyle(style, state) {
-  const out = {};
+export function resolveStateStyle<S extends object>(style: StatefulStyle<S>, state: InteractionState): S {
+  const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(style)) {
     if (!STATE_KEYS.has(key)) out[key] = value;
   }
   // Disabled is terminal — a disabled control is not also hovered, because
   // the router should not be giving it hover states in the first place.
-  const chain = state === 'disabled' ? ['disabled'] : STATE_LAYERS[state] || [];
-  for (const layer of chain) Object.assign(out, style[layer]);
-  return out;
+  for (const layer of STATE_LAYERS[state] ?? []) Object.assign(out, style[layer]);
+  return out as S;
 }
 
 /**
@@ -398,7 +416,7 @@ export function resolveStateStyle(style, state) {
 const STATE_KEYS = new Set(['normal', 'hovered', 'pressed', 'focused', 'disabled']);
 
 /** Which deltas apply, in order, for each state. */
-const STATE_LAYERS = Object.freeze({
+const STATE_LAYERS: Readonly<Record<InteractionState, readonly InteractionState[]>> = Object.freeze({
   normal: ['normal'],
   hovered: ['normal', 'hovered'],
   pressed: ['normal', 'hovered', 'pressed'],

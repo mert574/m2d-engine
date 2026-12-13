@@ -370,7 +370,7 @@ describe('named input actions', () => {
   });
 
   it('are listed in the settings menu, and the next key rebinds one', async () => {
-    const { SettingsMenu } = await import('../src/core/ui/settingsMenu.js');
+    const { SettingsMenu } = await import('../src/core/ui/settingsMenu.ts');
     const game = new M2D(displayCanvas(320, 180), { width: 320, height: 180, renderer: new RecordingRenderer(), devConsole: false, performanceStats: false, actions: { menu: ['Escape'] } });
     const menu = new SettingsMenu(game);
     const rows = menu.items().filter((item) => item.section === 'Controls');

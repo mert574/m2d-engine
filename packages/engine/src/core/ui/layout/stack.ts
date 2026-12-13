@@ -1,4 +1,15 @@
-import { UIElement } from '../uiElement.js';
+import { UIElement } from '../uiElement.ts';
+import type { UIElementOptions } from '../uiElement.ts';
+import type { Token } from '../theme.ts';
+
+/** Which way a stack grows. */
+export type StackDirection = 'row' | 'column';
+
+/** Cross-axis placement of each child. */
+export type StackAlign = 'start' | 'center' | 'end' | 'stretch';
+
+/** Main-axis distribution. */
+export type StackJustify = 'start' | 'center' | 'end' | 'space-between' | 'space-around';
 
 /**
  * Lay children out in a row or a column.
@@ -41,63 +52,74 @@ import { UIElement } from '../uiElement.js';
 const AXES = Object.freeze({
   row: { main: 'x', cross: 'y', mainSize: 'width', crossSize: 'height' },
   column: { main: 'y', cross: 'x', mainSize: 'height', crossSize: 'width' }
-});
+} as const);
+
+export interface StackOptions extends UIElementOptions {
+  /** Default `'column'`. */
+  direction?: StackDirection;
+  /** Space between children. Default `'$space.md'`. */
+  gap?: number | Token;
+  /**
+   * Cross-axis placement of each child. `'stretch'` gives every child the
+   * stack's cross size, which is what makes a column of buttons share one
+   * width without anyone stating it. Default `'stretch'`.
+   */
+  align?: StackAlign;
+  /**
+   * Main-axis distribution. Only meaningful when the stack is larger than
+   * its contents, so it needs an explicit size on the main axis. Default
+   * `'start'`.
+   */
+  justify?: StackJustify;
+  /** Fixed width; otherwise sized to content. */
+  width?: number;
+  /** Fixed height; otherwise sized to content. */
+  height?: number;
+}
 
 export class Stack extends UIElement {
+  direction: StackDirection;
+  gap: number | Token;
+  align: StackAlign;
+  justify: StackJustify;
   /**
-   * @param {Object} [options] - `UIElement` options, plus:
-   * @param {'row'|'column'} [options.direction='column']
-   * @param {number|string} [options.gap='$space.md'] - Space between children
-   * @param {'start'|'center'|'end'|'stretch'} [options.align='stretch'] -
-   *   Cross-axis placement of each child. `'stretch'` gives every child the
-   *   stack's cross size, which is what makes a column of buttons share one
-   *   width without anyone stating it
-   * @param {'start'|'center'|'end'|'space-between'|'space-around'} [options.justify='start'] -
-   *   Main-axis distribution. Only meaningful when the stack is larger than
-   *   its contents, so it needs an explicit size on the main axis
-   * @param {number} [options.width] - Fixed width; otherwise sized to content
-   * @param {number} [options.height] - Fixed height; otherwise sized to content
+   * Sizes are per-axis and remembered separately from `width`/`height`,
+   * which `layout` *writes*. Without this a stack could not tell the 200
+   * the author asked for from the 200 it computed last frame, so an
+   * explicit width would survive exactly one frame.
    */
-  constructor(options = {}) {
+  fixedWidth: number | null;
+  fixedHeight: number | null;
+
+  constructor(options: StackOptions = {}) {
     super({ pivot: 'top-left', ...options });
     this.direction = options.direction ?? 'column';
     this.gap = options.gap ?? '$space.md';
     this.align = options.align ?? 'stretch';
     this.justify = options.justify ?? 'start';
-    /**
-     * Sizes are per-axis and remembered separately from `width`/`height`,
-     * which `layout` *writes*. Without this a stack could not tell the 200
-     * the author asked for from the 200 it computed last frame, so an
-     * explicit width would survive exactly one frame.
-     * @type {number|null}
-     */
     this.fixedWidth = options.width ?? null;
-    /** @type {number|null} */
     this.fixedHeight = options.height ?? null;
   }
 
   /** Give the stack a fixed size on one or both axes; `null` returns it to content. */
-  setFixedSize({ width, height } = {}) {
+  setFixedSize({ width, height }: { width?: number | null; height?: number | null } = {}): this {
     if (width !== undefined) this.fixedWidth = width;
     if (height !== undefined) this.fixedHeight = height;
     return this;
   }
 
   /** Children that take part in layout. */
-  get laidOut() {
+  get laidOut(): UIElement[] {
     return this.children.filter((child) => child.visible);
   }
 
   /** The resolved gap, in UI units. */
-  get gapSize() {
-    return this.theme?.resolve(this.gap) ?? (typeof this.gap === 'number' ? this.gap : 0);
+  get gapSize(): number {
+    return (this.theme?.resolve(this.gap) as number | null | undefined) ?? (typeof this.gap === 'number' ? this.gap : 0);
   }
 
-  /**
-   * Natural size of the contents, before any explicit size is applied.
-   * @returns {{width: number, height: number}}
-   */
-  measureContent() {
+  /** Natural size of the contents, before any explicit size is applied. */
+  measureContent(): { width: number; height: number } {
     const axis = AXES[this.direction] ?? AXES.column;
     const children = this.laidOut;
     const gap = this.gapSize;
@@ -120,7 +142,7 @@ export class Stack extends UIElement {
    * Place the children. Called by `updateTree` after they have updated, so
    * anything that measures itself has already done so.
    */
-  layout() {
+  override layout(): void {
     const axis = AXES[this.direction] ?? AXES.column;
     const children = this.laidOut;
 
@@ -171,6 +193,14 @@ export class Stack extends UIElement {
   }
 }
 
+export interface SpacerOptions extends UIElementOptions {
+  /**
+   * Fixed size, when a gap of a particular size is wanted rather than a
+   * flexible one. Default `0`.
+   */
+  size?: number | Token;
+}
+
 /**
  * Space that grows to fill what is left on the main axis.
  *
@@ -179,36 +209,33 @@ export class Stack extends UIElement {
  * appearance and is never a hit target.
  */
 export class Spacer extends UIElement {
-  /**
-   * @param {Object} [options]
-   * @param {number|string} [options.size=0] - Fixed size, when a gap of a
-   *   particular size is wanted rather than a flexible one
-   */
-  constructor(options = {}) {
+  size: number | Token;
+
+  constructor(options: SpacerOptions = {}) {
     super({ pivot: 'top-left', width: 0, height: 0, ...options });
     this.size = options.size ?? 0;
   }
 
-  update() {
+  override update(): void {
     const resolved = this.theme?.resolve(this.size) ?? this.size;
     const value = typeof resolved === 'number' ? resolved : 0;
     this.width = value;
     this.height = value;
   }
 
-  contains() {
+  override contains(): boolean {
     return false;
   }
 }
 
 /** A child's size on one axis, treating an unset size as zero. */
-function sizeOf(child, key) {
+function sizeOf(child: UIElement, key: 'width' | 'height'): number {
   const value = child[key];
-  return Number.isFinite(value) ? value : 0;
+  return Number.isFinite(value) ? value! : 0;
 }
 
 /** Where the first child starts, given the distribution. */
-function startOffset(justify, free, count) {
+function startOffset(justify: StackJustify, free: number, count: number): number {
   switch (justify) {
     case 'center': return free / 2;
     case 'end': return free;
@@ -218,14 +245,14 @@ function startOffset(justify, free, count) {
 }
 
 /** Extra space inserted after each child, for the distributing modes. */
-function spread(justify, free, count) {
+function spread(justify: StackJustify, free: number, count: number): number {
   if (justify === 'space-between') return count > 1 ? free / (count - 1) : 0;
   if (justify === 'space-around') return count > 0 ? free / count : 0;
   return 0;
 }
 
 /** Cross-axis offset for one child. */
-function alignOffset(align, space, childSize) {
+function alignOffset(align: StackAlign, space: number, childSize: number): number {
   switch (align) {
     case 'center': return (space - childSize) / 2;
     case 'end': return space - childSize;

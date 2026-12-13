@@ -1,4 +1,8 @@
-import { UIElement } from './uiElement.js';
+import { UIElement } from './uiElement.ts';
+import type { UIElementOptions } from './uiElement.ts';
+import type { Elevation, StatefulStyle, Token } from './theme.ts';
+import type { RoutedEvent } from '../input/router.ts';
+import type { Style } from '../renderers/baseRenderer.ts';
 
 /**
  * A clickable button.
@@ -23,9 +27,17 @@ import { UIElement } from './uiElement.js';
  * for the cases a variant does not cover.
  */
 
+/** What a button looks like in one interaction state. */
+export interface ButtonStyle {
+  background?: Style | null;
+  textColor?: string;
+  borderColor?: string | null;
+  fontWeight?: string;
+}
+
 /**
  * Per-variant style declarations. Each is a base style with deltas for the
- * states that differ; `resolveStateStyle` flattens them (see `theme.js`).
+ * states that differ; `resolveStateStyle` flattens them (see `theme.ts`).
  */
 export const BUTTON_VARIANTS = Object.freeze({
   primary: {
@@ -64,40 +76,71 @@ export const BUTTON_VARIANTS = Object.freeze({
     pressed: { background: '$color.palette.red.400' },
     disabled: { background: '$color.surface.sunken', textColor: '$color.text.muted' }
   }
-});
+} satisfies Record<string, StatefulStyle<ButtonStyle>>);
+
+/** What a button means; the theme decides what that looks like. */
+export type ButtonVariant = keyof typeof BUTTON_VARIANTS;
+
+export interface UIButtonOptions extends UIElementOptions {
+  /** Default `''`. */
+  text?: string;
+  onClick?: (event: RoutedEvent) => void;
+  /** Default `'secondary'`. */
+  variant?: ButtonVariant;
+  /** Default `200`. */
+  width?: number;
+  /** Default `44`. */
+  height?: number;
+  /** Override the variant's fill. */
+  background?: Style;
+  /** Override the variant's label colour. */
+  textColor?: string;
+  /** Override the variant's border. */
+  borderColor?: string | null;
+  /** Default `'$border.hairline'`. */
+  borderWidth?: number | Token;
+  /** Default `'$radius.md'`. */
+  cornerRadius?: number | Token;
+  /** Default `'$font.size.body'`. */
+  fontSize?: string | number;
+  /** Defaults to the theme's UI face. */
+  fontFamily?: string;
+  /** Override the variant's weight. */
+  fontWeight?: string;
+  /** Default `'normal'`. */
+  fontStyle?: 'normal' | 'italic';
+  /** Default `'none'`. */
+  elevation?: Elevation;
+  /**
+   * Replace the variant's declaration outright, for a one-off button the
+   * variants do not describe.
+   */
+  styles?: StatefulStyle<ButtonStyle>;
+}
 
 export class UIButton extends UIElement {
+  text: string;
+  handleClick: ((event: RoutedEvent) => void) | null;
+  variant: ButtonVariant;
   /**
-   * @param {Object} [options] - `UIElement` options, plus:
-   * @param {string} [options.text='']
-   * @param {(event: object) => void} [options.onClick]
-   * @param {keyof BUTTON_VARIANTS} [options.variant='secondary']
-   * @param {number} [options.width=200]
-   * @param {number} [options.height=44]
-   * @param {string|Object} [options.background] - Override the variant's fill
-   * @param {string} [options.textColor] - Override the variant's label colour
-   * @param {string|null} [options.borderColor] - Override the variant's border
-   * @param {number|string} [options.borderWidth='$border.hairline']
-   * @param {number|string} [options.cornerRadius='$radius.md']
-   * @param {string|number} [options.fontSize='$font.size.body']
-   * @param {string} [options.fontFamily] - Defaults to the theme's UI face
-   * @param {string} [options.fontWeight] - Override the variant's weight
-   * @param {'normal'|'italic'} [options.fontStyle='normal']
-   * @param {'none'|'low'|'medium'|'high'} [options.elevation='none']
-   * @param {Object} [options.styles] - Replace the variant's declaration
-   *   outright, for a one-off button the variants do not describe
+   * The variant's declaration with any explicit overrides merged in, so a
+   * caller can change one colour without restating the state machine.
    */
-  constructor(options = {}) {
+  styles: StatefulStyle<ButtonStyle>;
+  borderWidth: number | Token;
+  cornerRadius: number | Token;
+  fontSize: string | number;
+  fontFamily: string | undefined;
+  fontStyle: 'normal' | 'italic';
+  elevation: Elevation;
+
+  constructor(options: UIButtonOptions = {}) {
     super({ pivot: 'center', width: 200, height: 44, focusable: true, ...options });
 
     this.text = options.text ?? '';
     this.handleClick = options.onClick ?? null;
     this.variant = options.variant ?? 'secondary';
 
-    /**
-     * The variant's declaration with any explicit overrides merged in, so a
-     * caller can change one colour without restating the state machine.
-     */
     this.styles = options.styles ?? withOverrides(
       BUTTON_VARIANTS[this.variant] ?? BUTTON_VARIANTS.secondary,
       options
@@ -111,10 +154,10 @@ export class UIButton extends UIElement {
     this.elevation = options.elevation ?? 'none';
   }
 
-  draw() {
+  override draw(): void {
     if (!this.game) return;
 
-    const style = this.styleFor(this.styles);
+    const style = this.styleFor<ButtonStyle>(this.styles);
     const frame = this.frame;
 
     if (style.background || style.borderColor) {
@@ -125,7 +168,7 @@ export class UIButton extends UIElement {
           ? { strokeStyle: style.borderColor, lineWidth: this.borderWidth }
           : {}),
         cornerRadius: this.cornerRadius,
-        ...(this.elevation !== 'none' ? { shadow: `$elevation.${this.elevation}` } : {})
+        ...(this.elevation !== 'none' ? { shadow: `$elevation.${this.elevation}` as const } : {})
       });
     }
 
@@ -147,17 +190,17 @@ export class UIButton extends UIElement {
     });
   }
 
-  onHover() {
+  override onHover(): void {
     // A disabled button never reaches here — `handleInput` returns early —
     // so the cursor cannot promise an action that will not happen.
     this.paint.setCursor('pointer');
   }
 
-  onHoverEnd() {
+  override onHoverEnd(): void {
     this.paint.setCursor('default');
   }
 
-  onClick(event) {
+  override onClick(event: RoutedEvent): void {
     this.handleClick?.(event);
   }
 }
@@ -167,9 +210,9 @@ export class UIButton extends UIElement {
  * the base style only: a caller who sets `background` is choosing the resting
  * fill, not flattening the hover and pressed states onto it.
  */
-function withOverrides(variant, options) {
-  const overrides = {};
-  for (const key of ['background', 'textColor', 'borderColor', 'fontWeight']) {
+function withOverrides(variant: StatefulStyle<ButtonStyle>, options: UIButtonOptions): StatefulStyle<ButtonStyle> {
+  const overrides: Record<string, unknown> = {};
+  for (const key of ['background', 'textColor', 'borderColor', 'fontWeight'] as const) {
     if (options[key] !== undefined) overrides[key] = options[key];
   }
   return Object.keys(overrides).length ? { ...variant, ...overrides } : variant;

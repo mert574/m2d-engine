@@ -27,6 +27,20 @@
  * learn.
  */
 
+import type {
+  ArcOptions, ClipRect, ColorStop, GradientStyle, ImageOptions, LineOptions, ParticlesOptions,
+  PathOptions, RectOptions, SpriteOptions, TextOptions, TextStyle, TransformOptions
+} from '../renderers/baseRenderer.ts';
+import type { UIRenderer } from '../renderers/uiRenderer.ts';
+import type { Theme, Token } from './theme.ts';
+import type { UIElement } from './uiElement.ts';
+
+/** The fields whose renderer type has no room for a token; the rest are strings already. */
+type TokenOnlyHere = 'cornerRadius' | 'lineWidth' | 'fontStyle' | 'shadow';
+
+/** Renderer options as a component writes them: styling may be a `$token`. */
+export type Tokened<T> = { [K in keyof T]: K extends TokenOnlyHere ? T[K] | Token : T[K] };
+
 /**
  * Options whose value may be a `$token` reference, by the kind of value
  * expected. Colours additionally accept a gradient descriptor, whose stops
@@ -38,62 +52,59 @@ const SCALAR_KEYS = ['cornerRadius', 'lineWidth', 'fontSize', 'fontWeight', 'fon
 const OBJECT_KEYS = ['shadow'];
 
 export class UIPainter {
-  /**
-   * @param {import('./uiElement.js').UIElement} element - The element that
-   *   draws through this painter; its alpha and theme are read per call, so
-   *   moving an element between parents needs no rebinding
-   */
-  constructor(element) {
+  element: UIElement;
+
+  constructor(element: UIElement) {
     this.element = element;
   }
 
   /** The screen-space renderer, or null before the element has a game. */
-  get renderer() {
+  get renderer(): UIRenderer | null {
     return this.element.game?.uiRenderer ?? null;
   }
 
   /** Width of UI space, in UI units. */
-  get width() {
+  get width(): number {
     return this.renderer?.width ?? 0;
   }
 
   /** Height of UI space, in UI units. */
-  get height() {
+  get height(): number {
     return this.renderer?.height ?? 0;
   }
 
   // === Draw calls ===
 
-  drawRect(options) {
-    this.renderer?.drawRect(this.#prepare(options));
+  drawRect(options: Tokened<RectOptions>): void {
+    this.renderer?.drawRect(this.#prepare<RectOptions>(options));
   }
 
-  drawText(options) {
-    this.renderer?.drawText(this.#prepare(options, true));
+  drawText(options: Tokened<TextOptions>): void {
+    this.renderer?.drawText(this.#prepare<TextOptions>(options, true));
   }
 
-  drawImage(options) {
-    this.renderer?.drawImage(this.#prepare(options));
+  drawImage(options: Tokened<ImageOptions>): void {
+    this.renderer?.drawImage(this.#prepare<ImageOptions>(options));
   }
 
-  drawSprite(options) {
-    this.renderer?.drawSprite(this.#prepare(options));
+  drawSprite(options: Tokened<SpriteOptions>): void {
+    this.renderer?.drawSprite(this.#prepare<SpriteOptions>(options));
   }
 
-  drawLine(options) {
-    this.renderer?.drawLine(this.#prepare(options));
+  drawLine(options: Tokened<LineOptions>): void {
+    this.renderer?.drawLine(this.#prepare<LineOptions>(options));
   }
 
-  drawArc(options) {
-    this.renderer?.drawArc(this.#prepare(options));
+  drawArc(options: Tokened<ArcOptions>): void {
+    this.renderer?.drawArc(this.#prepare<ArcOptions>(options));
   }
 
-  drawPath(options) {
-    this.renderer?.drawPath(this.#prepare(options));
+  drawPath(options: Tokened<PathOptions>): void {
+    this.renderer?.drawPath(this.#prepare<PathOptions>(options));
   }
 
-  drawParticles(options) {
-    this.renderer?.drawParticles(this.#prepare(options));
+  drawParticles(options: Tokened<ParticlesOptions>): void {
+    this.renderer?.drawParticles(this.#prepare<ParticlesOptions>(options));
   }
 
   // === Pass-through ===
@@ -103,30 +114,30 @@ export class UIPainter {
    * otherwise a component would lay out against one font and draw in
    * another.
    */
-  measureText(text, style = {}) {
+  measureText(text: string, style: Tokened<TextStyle> = {}): { width: number; height: number } {
     // Tokens resolved, opacity not: how transparent the text will be has no
     // bearing on how wide it is.
-    return this.renderer?.measureText(text, this.#prepare(style, true, false))
+    return this.renderer?.measureText(text, this.#prepare<TextStyle>(style, true, false))
       ?? { width: 0, height: 0 };
   }
 
-  pushTransform(transform) {
+  pushTransform(transform: TransformOptions): void {
     this.renderer?.pushTransform(transform);
   }
 
-  popTransform() {
+  popTransform(): void {
     this.renderer?.popTransform();
   }
 
-  pushClip(rect) {
+  pushClip(rect: ClipRect): void {
     this.renderer?.pushClip(rect);
   }
 
-  popClip() {
+  popClip(): void {
     this.renderer?.popClip();
   }
 
-  setCursor(style) {
+  setCursor(style: string): void {
     this.renderer?.setCursor(style);
   }
 
@@ -138,53 +149,55 @@ export class UIPainter {
    * Returns the input object itself when there is nothing to change, so the
    * common case of an already-literal style allocates nothing.
    *
-   * @param {Object} options - Renderer draw options, possibly with tokens
-   * @param {boolean} [isText=false] - Apply typographic defaults
-   * @param {boolean} [withAlpha=true] - Fold in the inherited opacity
+   * @param options - Renderer draw options, possibly with tokens
+   * @param isText - Apply typographic defaults
+   * @param withAlpha - Fold in the inherited opacity
    */
-  #prepare(options, isText = false, withAlpha = true) {
+  #prepare<T extends object>(options: Tokened<T>, isText = false, withAlpha = true): T {
+    // Read and written by key here, whichever primitive the options are for.
+    const given = options as Record<string, unknown>;
     const theme = this.element.theme;
     const alpha = withAlpha ? this.element.alpha : 1;
-    let out = options;
+    let out = given;
 
     // Cloned lazily: the first field that actually changes creates the copy.
-    const write = (key, value) => {
-      if (out === options) out = { ...options };
+    const write = (key: string, value: unknown) => {
+      if (out === given) out = { ...given };
       out[key] = value;
     };
 
     if (theme) {
       for (const key of COLOUR_KEYS) {
-        const value = options[key];
+        const value = given[key];
         if (value === undefined) continue;
         const resolved = resolveColour(theme, value);
         if (resolved !== value) write(key, resolved);
       }
       for (const key of SCALAR_KEYS) {
-        const value = options[key];
+        const value = given[key];
         if (typeof value !== 'string' || value.charCodeAt(0) !== 36) continue;
         write(key, theme.resolve(value));
       }
       for (const key of OBJECT_KEYS) {
-        const value = options[key];
+        const value = given[key];
         if (typeof value !== 'string' || value.charCodeAt(0) !== 36) continue;
         const resolved = theme.resolve(value);
         // `elevation.none` is null; drop the key rather than passing null,
         // so backends take their no-shadow path.
         if (resolved) write(key, resolved);
-        else if (out === options) { out = { ...options }; delete out[key]; }
+        else if (out === given) { out = { ...given }; delete out[key]; }
         else delete out[key];
       }
-      if (isText && options.fontFamily === undefined) {
+      if (isText && given.fontFamily === undefined) {
         write('fontFamily', theme.get('font.family'));
       }
     }
 
     if (alpha < 1) {
-      write('globalAlpha', (options.globalAlpha ?? 1) * alpha);
+      write('globalAlpha', ((given.globalAlpha as number | undefined) ?? 1) * alpha);
     }
 
-    return out;
+    return out as T;
   }
 }
 
@@ -192,17 +205,18 @@ export class UIPainter {
  * Resolve a colour that may be a token, a literal, or a gradient descriptor
  * whose stops are themselves tokens.
  */
-function resolveColour(theme, value) {
+function resolveColour(theme: Theme, value: unknown): unknown {
   if (typeof value === 'string') return theme.resolve(value);
-  if (value && Array.isArray(value.stops)) {
+  const { stops: given } = (value ?? {}) as { stops?: ColorStop[] };
+  if (Array.isArray(given)) {
     let changed = false;
-    const stops = value.stops.map((stop) => {
+    const stops = given.map((stop) => {
       const colour = theme.resolve(stop.color);
       if (colour === stop.color) return stop;
       changed = true;
       return { ...stop, color: colour };
     });
-    return changed ? { ...value, stops } : value;
+    return changed ? { ...(value as GradientStyle), stops } : value;
   }
   return value;
 }

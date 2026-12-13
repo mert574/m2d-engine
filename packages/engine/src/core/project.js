@@ -32,7 +32,7 @@ import { M2D } from './m2d.js';
 import { showUnsupported } from './unsupported.ts';
 import { DISPLAY_KEYS, checkProject, sceneNameOf } from './projectSchema.ts';
 import { initPhysics } from './physics/index.ts';
-import { SettingsMenu } from './ui/settingsMenu.js';
+import { SettingsMenu } from './ui/settingsMenu.ts';
 
 export { PROJECT_FILE, PROJECT_SCHEMA, checkProject, projectIssues, sceneNameOf } from './projectSchema.ts';
 

@@ -221,16 +221,17 @@ const inspector = createInspector(inspectorPanel, {
     if (path.length === 3 && path[0] === 'elements' && path[2] === 'anchor' && typeof value === 'string') {
       const element = at(path.slice(0, 2)) as { x?: number; y?: number; anchor?: string } | undefined;
       const box = viewport.uiBox();
-      const from = ANCHOR_ORIGINS[element?.anchor ?? 'top-left'];
-      const to = ANCHOR_ORIGINS[value];
+      const anchorOrigins: Readonly<Record<string, readonly [number, number] | undefined>> = ANCHOR_ORIGINS;
+      const from = anchorOrigins[element?.anchor ?? 'top-left'];
+      const to = anchorOrigins[value];
       if (element && box && from && to) {
         const r = (v: number) => Math.round(v * 100) / 100;
         edit({
           label: `Anchor to ${value}`,
           ops: [
             { op: 'set', path, value },
-            { op: 'set', path: [...path.slice(0, 2), 'x'], value: r((element.x ?? 0) + (from[0]! - to[0]!) * box.width) },
-            { op: 'set', path: [...path.slice(0, 2), 'y'], value: r((element.y ?? 0) + (from[1]! - to[1]!) * box.height) }
+            { op: 'set', path: [...path.slice(0, 2), 'x'], value: r((element.x ?? 0) + (from[0] - to[0]) * box.width) },
+            { op: 'set', path: [...path.slice(0, 2), 'y'], value: r((element.y ?? 0) + (from[1] - to[1]) * box.height) }
           ]
         });
         return;

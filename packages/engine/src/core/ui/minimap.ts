@@ -1,4 +1,41 @@
-import { UIElement } from './uiElement.js';
+import { UIElement } from './uiElement.ts';
+import type { UIElementOptions } from './uiElement.ts';
+import type { Camera } from '../camera.ts';
+import type { Entity } from '../entity.ts';
+import type { M2D } from '../m2d.js';
+
+/** A point in the world the map covers. */
+interface MapPoint {
+  x: number;
+  y: number;
+}
+
+/** How an entity is plotted. */
+export interface MinimapMark {
+  shape?: 'dot' | 'square' | 'ring' | 'area' | 'rect' | 'trail';
+  color?: string;
+  /** In UI units: a mark's radius, or a trail's width. */
+  size?: number;
+  /** An `area`'s radius in the world; half the entity's width by default. */
+  radius?: number;
+  /** A `trail`'s points in the world; the entity's own `trail` by default. */
+  points?: MapPoint[];
+}
+
+/** An entity that keeps the points it passed, for a `trail` mark. */
+type Trailing = Entity & { trail?: MapPoint[] };
+
+export interface UIMinimapOptions extends UIElementOptions {
+  /** World size to map. */
+  bounds: { width: number; height: number };
+  /** Width; the height follows the bounds' aspect. Default `200`. */
+  size?: number;
+  plot?: (entity: Entity) => MinimapMark | null;
+  paths?: MapPoint[][];
+  background?: string;
+  borderColor?: string;
+  pathColor?: string;
+}
 
 /**
  * The world in miniature.
@@ -10,17 +47,20 @@ import { UIElement } from './uiElement.js';
  * a heading arrow, the camera's view as a rectangle, and `target` (an
  * entity or `{ position }`) as a pulsing ring, for an objective. Optional
  * `paths` are polylines in world coordinates.
- *
- * @param {import('../m2d.js').M2D} game
- * @param {Object} options - `UIElement` options, plus:
- * @param {{width: number, height: number}} options.bounds - World size to map
- * @param {number} [options.size=200] - Width; the height follows the bounds' aspect
- * @param {(entity) => ({shape, color, size}|null)} [options.plot]
- * @param {Array<Array<{x: number, y: number}>>} [options.paths]
- * @param {string} [options.background]
  */
 export class UIMinimap extends UIElement {
-  constructor(game, options) {
+  declare game: M2D;
+  bounds: { width: number; height: number };
+  plot: (entity: Entity) => MinimapMark | null;
+  paths: MapPoint[][];
+  background: string;
+  borderColor: string;
+  pathColor: string;
+  /** An objective to ring, by entity or by position. */
+  target: MapPoint | { position: MapPoint } | null;
+  time: number;
+
+  constructor(game: M2D, options: UIMinimapOptions) {
     const { bounds, size = 200, plot, paths, background, ...rest } = options;
     super({ anchor: 'top-right', pivot: 'top-right', x: -16, y: 16, width: size, height: Math.round(size * bounds.height / bounds.width), ...rest });
     this.game = game;
@@ -34,18 +74,18 @@ export class UIMinimap extends UIElement {
     this.time = 0;
   }
 
-  update(deltaTime) {
+  override update(deltaTime: number): void {
     super.update(deltaTime);
     this.time += deltaTime;
   }
 
   /** World to map coordinates. */
-  map(x, y) {
+  map(x: number, y: number): MapPoint {
     const f = this.frame;
     return { x: f.x + x * f.width / this.bounds.width, y: f.y + y * f.height / this.bounds.height };
   }
 
-  draw() {
+  override draw(): void {
     const f = this.frame;
     const paint = this.paint;
     const sx = f.width / this.bounds.width;
@@ -68,8 +108,8 @@ export class UIMinimap extends UIElement {
       } else if (mark.shape === 'ring') {
         paint.drawArc({ x: p.x, y: p.y, radius: size, strokeStyle: mark.color, lineWidth: 1.5 });
       } else if (mark.shape === 'trail') {
-        const points = mark.points ?? entity.trail;
-        if (points?.length > 1) paint.drawPath({ points: points.map((q) => this.map(q.x, q.y)), strokeStyle: mark.color, lineWidth: mark.size ?? 3 });
+        const points = mark.points ?? (entity as Trailing).trail;
+        if (points && points.length > 1) paint.drawPath({ points: points.map((q) => this.map(q.x, q.y)), strokeStyle: mark.color, lineWidth: mark.size ?? 3 });
       } else if (mark.shape === 'area') {
         paint.drawArc({ x: p.x, y: p.y, radius: (mark.radius ?? entity.size.x / 2) * sx, fillStyle: mark.color });
       } else if (mark.shape === 'rect') {
@@ -84,7 +124,7 @@ export class UIMinimap extends UIElement {
       }
     }
     if (this.target) {
-      const pos = this.target.position ?? this.target;
+      const pos = 'position' in this.target ? this.target.position : this.target;
       const p = this.map(pos.x, pos.y);
       paint.drawArc({ x: p.x, y: p.y, radius: 6 + Math.sin(this.time * 4) * 3, strokeStyle: '$color.text.accent', lineWidth: 1.5 });
     }
@@ -103,9 +143,10 @@ export class UIMinimap extends UIElement {
     }
     // The view, on the ground. The camera lives on the render plane, so
     // under a projection its rectangle is a quadrilateral on the map.
-    const area = this.game.camera.getVisibleArea();
+    const area = (this.game.camera as Camera).getVisibleArea();
     const projection = this.game.projection;
-    const view = [[area.left, area.top], [area.right, area.top], [area.right, area.bottom], [area.left, area.bottom]]
+    const corners: Array<[number, number]> = [[area.left, area.top], [area.right, area.top], [area.right, area.bottom], [area.left, area.bottom]];
+    const view = corners
       .map(([x, y]) => (projection ? projection.toWorld(x, y) : { x, y }))
       .map((p) => this.map(p.x, p.y));
     paint.drawPath({ points: view, closed: true, strokeStyle: 'rgba(255, 255, 255, 0.35)', lineWidth: 1 });

@@ -2,9 +2,9 @@ import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import { SCENE_VERSION } from '../../../src/core/sceneLoader.js';
 import { createCanvasElement, installWindowStub, displayCanvas, stubDocumentListeners } from '../../../src/testing/environment.js';
 import { M2D } from '../../../src/core/m2d.js';
-import { SettingsMenu } from '../../../src/core/ui/settingsMenu.js';
-import { UIOptionRow } from '../../../src/core/ui/optionRow.js';
-import { UIScreen } from '../../../src/core/ui/screen.js';
+import { SettingsMenu } from '../../../src/core/ui/settingsMenu.ts';
+import { UIOptionRow } from '../../../src/core/ui/optionRow.ts';
+import { UIScreen } from '../../../src/core/ui/screen.ts';
 import { keyDown, keyUp } from '../../../src/testing/input.js';
 
 /**

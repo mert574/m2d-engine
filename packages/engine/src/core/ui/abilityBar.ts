@@ -1,19 +1,33 @@
-import { UIElement } from './uiElement.js';
+import { UIElement } from './uiElement.ts';
+import type { UIElementOptions } from './uiElement.ts';
+import type { Abilities, Ability } from '../../constraints/abilities.ts';
+import type { TextureSource } from '../renderers/baseRenderer.ts';
+
+export interface UIAbilityBarOptions extends UIElementOptions {
+  /** Slot size. Default `50`. */
+  slot?: number;
+  /** Default `8`. */
+  gap?: number;
+  /** By ability id. */
+  icons?: Record<string, TextureSource>;
+  background?: string;
+  borderColor?: string;
+}
 
 /**
  * The slots of an `Abilities` constraint: an icon or a colour disc, a
  * cooldown sweep with the seconds left, a lock mark, and the key and label
  * underneath. Reads the constraint each frame, so it needs no wiring.
- *
- * @param {() => import('../../constraints/abilities.ts').Abilities|null} source -
- *   Where to find the constraint, e.g. `() => game.player?.getConstraint('abilities')`
- * @param {Object} [options] - `UIElement` options, plus:
- * @param {number} [options.slot=50] - Slot size
- * @param {number} [options.gap=8]
- * @param {Record<string, HTMLImageElement>} [options.icons] - By ability id
  */
 export class UIAbilityBar extends UIElement {
-  constructor(source, options = {}) {
+  source: () => Abilities | null;
+  slot: number;
+  gap: number;
+  icons: Record<string, TextureSource>;
+  background: string;
+  borderColor: string;
+
+  constructor(source: () => Abilities | null, options: UIAbilityBarOptions = {}) {
     const slot = options.slot ?? 50;
     const gap = options.gap ?? 8;
     super({ anchor: 'bottom', pivot: 'bottom', x: 0, y: -14, width: slot, height: slot + 24, ...options });
@@ -26,13 +40,13 @@ export class UIAbilityBar extends UIElement {
   }
 
   /** The label under a slot. */
-  #label(ability) {
+  #label(ability: Ability): string {
     const key = ability.key ? ability.key.replace(/^Digit|^Key/, '') : '';
     return [key, ability.label ?? ability.id].filter(Boolean).join(' · ');
   }
 
   /** Distance between slot origins: the slot plus the gap, or the widest label. */
-  get pitch() {
+  get pitch(): number {
     const list = this.source()?.list ?? [];
     let widest = 0;
     for (const ability of list) {
@@ -41,12 +55,12 @@ export class UIAbilityBar extends UIElement {
     return Math.max(this.slot + this.gap, widest);
   }
 
-  layout() {
+  override layout(): void {
     const count = this.source()?.list.length ?? 0;
     this.width = Math.max(this.slot, count * this.pitch - this.gap);
   }
 
-  draw() {
+  override draw(): void {
     const abilities = this.source();
     if (!abilities) return;
     const f = this.frame;
@@ -61,7 +75,7 @@ export class UIAbilityBar extends UIElement {
       paint.drawRect({ x, y, width: size, height: size, fillStyle: this.background, strokeStyle: ability.locked ? 'rgba(120, 120, 120, 0.4)' : this.borderColor, lineWidth: 1.5, cornerRadius: 8 });
       const dim = ability.locked ? 0.35 : ability.remaining > 0 ? 0.5 : 1;
       const icon = this.icons[ability.id] ?? ability.icon;
-      if (icon?.width) {
+      if (typeof icon === 'object' && icon.width) {
         paint.drawImage({ image: icon, x: x + 7, y: y + 7, width: size - 14, height: size - 14, globalAlpha: dim });
       } else {
         paint.drawArc({ x: cx, y: cy, radius: size * 0.28, fillStyle: ability.color ?? '$color.text.accent', globalAlpha: dim });

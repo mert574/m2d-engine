@@ -393,19 +393,19 @@ A steppable row keeps faint chevrons either side of its value; they brighten wit
 
 ## UIDialogue
 
-`ui/dialogue.js`. A spoken line typed out, with the speaker's name and an advance hint. `start(speaker, lines, onDone)` opens it; `advance()` finishes the typing, then the next line, then closes and calls `onDone`. `open` says whether it is showing and `canOpen` is false for half a second after closing, so the key that closed one conversation cannot start the next. Options: `charsPerSecond` (46), `advanceHint` (`'E'`), `clock` (none), `width`, `height`, `textColor`, `nameColor`, `background`, `borderColor`. Without a `clock` the typing and the debounce count frame time. A game that calls `advance` from a tick, because a conversation freezes the player or moves a quest, passes `clock: () => game.time.elapsed` so the typing runs on game time and a press does the same thing at any frame rate.
+`ui/dialogue.ts`. A spoken line typed out, with the speaker's name and an advance hint. `start(speaker, lines, onDone)` opens it; `advance()` finishes the typing, then the next line, then closes and calls `onDone`. `open` says whether it is showing and `canOpen` is false for half a second after closing, so the key that closed one conversation cannot start the next. Options: `charsPerSecond` (46), `advanceHint` (`'E'`), `clock` (none), `width`, `height`, `textColor`, `nameColor`, `background`, `borderColor`. Without a `clock` the typing and the debounce count frame time. A game that calls `advance` from a tick, because a conversation freezes the player or moves a quest, passes `clock: () => game.time.elapsed` so the typing runs on game time and a press does the same thing at any frame rate.
 
 ## UIMinimap
 
-`ui/minimap.js`. The world mapped into a box. `new UIMinimap(game, { bounds, size, plot, paths })`: `bounds` is the world size, `size` the width (the height follows the aspect), `plot(entity)` returns `null` or `{ shape, color, size }` with `shape` one of `dot`, `square`, `ring`, `rect` (the entity's own footprint to scale, which is what draws a level's walls as a plan), `area` (a filled circle at the entity's radius), and `paths` are polylines in world units. Draws the player as a heading arrow, the camera's view as a rectangle and `target` (an entity or `{ x, y }`) as a pulsing ring. `map(x, y)` converts world to map coordinates.
+`ui/minimap.ts`. The world mapped into a box. `new UIMinimap(game, { bounds, size, plot, paths })`: `bounds` is the world size, `size` the width (the height follows the aspect), `plot(entity)` returns `null` or `{ shape, color, size }` with `shape` one of `dot`, `square`, `ring`, `rect` (the entity's own footprint to scale, which is what draws a level's walls as a plan), `area` (a filled circle at the entity's radius), and `paths` are polylines in world units. Draws the player as a heading arrow, the camera's view as a rectangle and `target` (an entity or `{ x, y }`) as a pulsing ring. `map(x, y)` converts world to map coordinates.
 
 ## UIAbilityBar
 
-`ui/abilityBar.js`. The slots of an `Abilities` constraint. `new UIAbilityBar(() => abilities, { icons, slot, gap })`: each slot draws its icon (`icons[id]`, or the ability's `icon`, or a disc in its `color`), a cooldown sweep with the seconds left, a `?` while locked, and the key and label underneath. Sizes itself to the count.
+`ui/abilityBar.ts`. The slots of an `Abilities` constraint. `new UIAbilityBar(() => abilities, { icons, slot, gap })`: each slot draws its icon (`icons[id]`, or the ability's `icon`, or a disc in its `color`), a cooldown sweep with the seconds left, a `?` while locked, and the key and label underneath. Sizes itself to the count.
 
 ## UIMeter
 
-`ui/meter.js`. A bar for a fraction. `new UIMeter(() => ({ current, max }) | fraction | null, { color, label })`; `color` may be a function of the fraction.
+`ui/meter.ts`. A bar for a fraction. `new UIMeter(() => ({ current, max }) | fraction | null, { color, label })`; `color` may be a function of the fraction.
 
 ## Container
 

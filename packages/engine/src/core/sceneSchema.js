@@ -22,7 +22,7 @@
  */
 
 import { s } from './schema.ts';
-import { ANCHOR_ORIGINS } from './ui/uiElement.js';
+import { ANCHOR_ORIGINS } from './ui/uiElement.ts';
 import { PROJECTION_TYPES } from './projection.ts';
 import { choiceValue } from './projectSchema.ts';
 
@@ -895,19 +895,19 @@ const ELEMENT_COMMON = {
   })
 };
 
-/** How an element arrives or leaves; see ui/sceneEffects.js. */
+/** How an element arrives or leaves; see ui/sceneEffects.ts. */
 export const ELEMENT_MOTIONS = ['fade', 'slide-up', 'slide-down', 'slide-left', 'slide-right', 'scale', 'drop', 'type'];
 
 /** What a selected element does while selected. */
 export const SELECT_EFFECTS = ['none', 'glow', 'shake', 'pulse', 'lift'];
 
-/** How a whole UI scene arrives and leaves; see ui/transitions.js. */
+/** How a whole UI scene arrives and leaves; see ui/transitions.ts. */
 export const SCENE_TRANSITIONS = ['none', 'fade', 'slide-up', 'slide-down', 'scale'];
 
 /** The edge a backdrop's wash darkens, where a menu's type sits. */
 export const BACKDROP_WASH_SIDES = ['left', 'right', 'top', 'bottom'];
 
-/** How a menu item shows that it is selected; see ui/menuItem.js. */
+/** How a menu item shows that it is selected; see ui/menuItem.ts. */
 export const MENU_ITEM_VARIANTS = ['bar', 'bracket', 'underline', 'block', 'dot'];
 
 const MOTION = s.object({

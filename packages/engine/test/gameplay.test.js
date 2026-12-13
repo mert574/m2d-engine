@@ -10,7 +10,7 @@ import { Attack } from '../src/constraints/attack.ts';
 import { Health } from '../src/constraints/health.ts';
 import { Abilities } from '../src/constraints/abilities.ts';
 import { Footsteps } from '../src/constraints/footsteps.ts';
-import { UIDialogue } from '../src/core/ui/dialogue.js';
+import { UIDialogue } from '../src/core/ui/dialogue.ts';
 
 /**
  * The gameplay layer a 3/4 game stands on: animation playback, eight-way

@@ -1,4 +1,25 @@
-import { UIElement } from './uiElement.js';
+import { UIElement } from './uiElement.ts';
+import type { UIElementOptions } from './uiElement.ts';
+
+export interface UIDialogueOptions extends UIElementOptions {
+  /** Default `46`. */
+  charsPerSecond?: number;
+  /**
+   * Seconds to type and debounce against, read when needed. Without it the
+   * dialogue counts frames.
+   */
+  clock?: () => number;
+  /** Default `720`. */
+  width?: number;
+  /** Default `128`. */
+  height?: number;
+  /** The key named in the hint. Default `'E'`. */
+  advanceHint?: string;
+  textColor?: string;
+  nameColor?: string;
+  background?: string;
+  borderColor?: string;
+}
 
 /**
  * A spoken line, typed out, with the speaker's name and an advance hint.
@@ -14,17 +35,21 @@ import { UIElement } from './uiElement.js';
  * `advance` from a tick and passes `clock: () => game.time.elapsed`, so
  * whether a press finishes the line or moves on is decided by game time
  * and replays the same at any frame rate.
- *
- * @param {Object} [options] - `UIElement` options, plus:
- * @param {number} [options.charsPerSecond=46]
- * @param {() => number} [options.clock] - Seconds to type and debounce
- *   against, read when needed. Without it the dialogue counts frames
- * @param {number} [options.width=720]
- * @param {number} [options.height=128]
- * @param {string} [options.advanceHint='E'] - The key named in the hint
  */
 export class UIDialogue extends UIElement {
-  constructor(options = {}) {
+  charsPerSecond: number;
+  advanceHint: string;
+  clock: (() => number) | null;
+  speaker: string;
+  lines: string[];
+  index: number;
+  onDone: (() => void) | null;
+  textColor: string;
+  nameColor: string;
+  background: string;
+  borderColor: string;
+
+  constructor(options: UIDialogueOptions = {}) {
     super({ anchor: 'bottom', pivot: 'bottom', x: 0, y: -64, width: 720, height: 128, visible: false, ...options });
     this.charsPerSecond = options.charsPerSecond ?? 46;
     this.advanceHint = options.advanceHint ?? 'E';
@@ -41,11 +66,11 @@ export class UIDialogue extends UIElement {
     this.borderColor = options.borderColor ?? '$color.border.subtle';
   }
 
-  get open() { return this.visible; }
-  get canOpen() { return !this.visible && this.sinceClosed > 0.5; }
+  get open(): boolean { return this.visible; }
+  get canOpen(): boolean { return !this.visible && this.sinceClosed > 0.5; }
 
   /** Characters typed on the current line. Infinity once skipped to the end. */
-  get shown() {
+  get shown(): number {
     if (!this.clock) return this.#shown;
     return this.#skipped ? Infinity : (this.clock() - this.#lineStart) * this.charsPerSecond;
   }
@@ -58,7 +83,7 @@ export class UIDialogue extends UIElement {
   }
 
   /** Seconds since the last conversation closed. */
-  get sinceClosed() {
+  get sinceClosed(): number {
     return this.clock ? this.clock() - this.#closedAt : this.#sinceClosed;
   }
 
@@ -73,7 +98,7 @@ export class UIDialogue extends UIElement {
   #sinceClosed = Infinity;
   #closedAt = -Infinity;
 
-  start(speaker, lines, onDone) {
+  start(speaker: string, lines: string | string[], onDone?: (() => void) | null): void {
     this.speaker = speaker;
     this.lines = Array.isArray(lines) ? lines : [lines];
     this.index = 0;
@@ -82,7 +107,7 @@ export class UIDialogue extends UIElement {
     this.visible = true;
   }
 
-  advance() {
+  advance(): void {
     if (!this.visible) return;
     const line = this.lines[this.index] ?? '';
     if (this.shown < line.length) { this.shown = Infinity; return; }
@@ -94,14 +119,14 @@ export class UIDialogue extends UIElement {
     done?.();
   }
 
-  update(deltaTime) {
+  override update(deltaTime: number): void {
     super.update(deltaTime);
     if (this.clock) return;
     if (this.visible) this.shown += deltaTime * this.charsPerSecond;
     else this.sinceClosed += deltaTime;
   }
 
-  draw() {
+  override draw(): void {
     const f = this.frame;
     const paint = this.paint;
     paint.drawRect({ x: f.x, y: f.y, width: f.width, height: f.height, fillStyle: this.background, strokeStyle: this.borderColor, lineWidth: 1.5, cornerRadius: 10 });
@@ -111,7 +136,7 @@ export class UIDialogue extends UIElement {
 
     const line = this.lines[this.index] ?? '';
     const text = line.slice(0, Math.floor(Math.min(this.shown, line.length)));
-    const rows = [];
+    const rows: string[] = [];
     let row = '';
     for (const word of text.split(' ')) {
       const next = row ? `${row} ${word}` : word;

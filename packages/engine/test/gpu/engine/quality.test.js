@@ -4,8 +4,8 @@ import { Quality, qualityVariants, variantFolder, variantUrl } from '../../../sr
 import { projectIssues } from '../../../src/core/projectSchema.ts';
 import { projectOptions } from '../../../src/core/project.js';
 import { M2D } from '../../../src/core/m2d.js';
-import { SettingsMenu } from '../../../src/core/ui/settingsMenu.js';
-import { UIOptionRow } from '../../../src/core/ui/optionRow.js';
+import { SettingsMenu } from '../../../src/core/ui/settingsMenu.ts';
+import { UIOptionRow } from '../../../src/core/ui/optionRow.ts';
 import { Scene } from '../../../src/core/scene.js';
 import { SceneLoader, SCENE_VERSION } from '../../../src/core/sceneLoader.js';
 import { Entity } from '../../../src/core/entity.ts';

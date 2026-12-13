@@ -1,4 +1,24 @@
-import { UIElement, ANCHOR_ORIGINS } from './uiElement.js';
+import { UIElement, ANCHOR_ORIGINS } from './uiElement.ts';
+import type { Box, UIElementOptions } from './uiElement.ts';
+import type { TextureSource } from '../renderers/baseRenderer.ts';
+
+export interface UIImageOptions extends UIElementOptions {
+  image?: TextureSource;
+  /** Defaults to the image's width. */
+  width?: number;
+  /** Defaults to the image's height. */
+  height?: number;
+  /**
+   * Multiplier on the drawn size. Distinct from `UIElement`'s `scale`,
+   * which is a *transform* applied to the element and everything under it.
+   * Default `1`.
+   */
+  imageScale?: number;
+  /** Colour multiplied into every texel. */
+  tint?: string;
+  /** Take part in hit testing. Default `false`. */
+  interactive?: boolean;
+}
 
 /**
  * An image drawn in screen space: a logo, an icon, a portrait.
@@ -8,18 +28,12 @@ import { UIElement, ANCHOR_ORIGINS } from './uiElement.js';
  * measurements from the caller.
  */
 export class UIImage extends UIElement {
-  /**
-   * @param {Object} [options] - `UIElement` options, plus:
-   * @param {CanvasImageSource} options.image
-   * @param {number} [options.width] - Defaults to the image's width
-   * @param {number} [options.height] - Defaults to the image's height
-   * @param {number} [options.imageScale=1] - Multiplier on the drawn size.
-   *   Distinct from `UIElement`'s `scale`, which is a *transform* applied to
-   *   the element and everything under it
-   * @param {string} [options.tint] - Colour multiplied into every texel
-   * @param {boolean} [options.interactive=false] - Take part in hit testing
-   */
-  constructor(options = {}) {
+  image: TextureSource | undefined;
+  imageScale: number;
+  tint: string | null;
+  interactive: boolean;
+
+  constructor(options: UIImageOptions = {}) {
     const image = options.image;
     super({
       pivot: 'center',
@@ -35,14 +49,14 @@ export class UIImage extends UIElement {
   }
 
   /** The drawn box: the frame scaled about the pivot. */
-  get drawnFrame() {
+  get drawnFrame(): Box {
     const width = (this.width ?? 0) * this.imageScale;
     const height = (this.height ?? 0) * this.imageScale;
     const [px, py] = ANCHOR_ORIGINS[this.pivot] ?? ANCHOR_ORIGINS['top-left'];
     return { x: this.x - px * width, y: this.y - py * height, width, height };
   }
 
-  draw() {
+  override draw(): void {
     if (!this.game || !this.image) return;
     this.paint.drawImage({
       image: this.image,
@@ -51,7 +65,7 @@ export class UIImage extends UIElement {
     });
   }
 
-  contains(x, y) {
+  override contains(x: number, y: number): boolean {
     if (!this.interactive) return false;
     return super.contains(x, y);
   }

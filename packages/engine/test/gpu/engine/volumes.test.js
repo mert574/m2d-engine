@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { M2D } from '../../../src/core/m2d.js';
-import { SettingsMenu } from '../../../src/core/ui/settingsMenu.js';
+import { SettingsMenu } from '../../../src/core/ui/settingsMenu.ts';
 import { displayCanvas, installWindowStub, stubDocumentListeners } from '../../../src/testing/environment.js';
 import { initPhysics } from '../../../src/core/physics/index.ts';
 

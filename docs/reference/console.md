@@ -15,7 +15,7 @@ The grammar is Quake's: a known command runs; a bare cvar prints its value; a cv
 
 A cvar is a setting: the engine's, or a knob the game offers the player beside them. What a player picks in the game and the simulation reads (the car, a difficulty) is a project [choice](../guide/editor#the-project-file), which a headless game and a server also hold.
 
-From `core/console/cvars.js`. A cvar is a name, a type, a way to read, a way to write and a description: the wiring every settings surface needs, done once. The settings menu is a view onto this registry.
+From `core/console/cvars.ts`. A cvar is a name, a type, a way to read, a way to write and a description: the wiring every settings surface needs, done once. The settings menu is a view onto this registry.
 
 ```javascript
 game.cvars.register('g_difficulty', {
@@ -79,7 +79,7 @@ Prefixes follow the Quake convention the completion is built around: `r_` render
 
 ## Commands: `game.commands`
 
-From `core/console/commands.js`.
+From `core/console/commands.ts`.
 
 ```javascript
 game.commands.register('give', {
@@ -108,7 +108,7 @@ Built-ins: `help [name]`, `find <text>`, `cvars [filter]`, `set`, `toggle`, `res
 
 ## The console: `game.console`
 
-From `core/console/devConsole.js`. Mounted unless the `devConsole` engine option is `false`; the registries exist either way.
+From `core/console/devConsole.ts`. Mounted unless the `devConsole` engine option is `false`; the registries exist either way.
 
 | Key | Effect |
 | --- | --- |

@@ -1,4 +1,7 @@
-import { UIElement } from './uiElement.js';
+import { UIElement } from './uiElement.ts';
+import type { Box, UIElementOptions } from './uiElement.ts';
+import type { UIPainter } from './painter.ts';
+import type { Style, TextureSource } from '../renderers/baseRenderer.ts';
 
 /**
  * The thing a menu sits on.
@@ -43,49 +46,105 @@ import { UIElement } from './uiElement.js';
  * cover it.
  */
 
-/**
- * @typedef {Object} BackdropLayer
- * @property {(paint: import('./painter.js').UIPainter, frame: BackdropFrame) => void} [draw]
- * @property {(deltaTime: number, frame: BackdropFrame) => void} [update]
- */
+/** What a custom layer is told about the frame it draws into. */
+export interface BackdropFrame {
+  /** Live UI width, in UI units. */
+  width: number;
+  /** Live UI height, in UI units. */
+  height: number;
+  /** Seconds since the backdrop appeared. */
+  elapsed: number;
+}
 
-/**
- * @typedef {Object} BackdropFrame
- * @property {number} width - Live UI width, in UI units
- * @property {number} height - Live UI height, in UI units
- * @property {number} elapsed - Seconds since the backdrop appeared
- */
+/** Something a game draws behind its menu. */
+export interface BackdropLayer {
+  draw?(paint: UIPainter, frame: BackdropFrame): void;
+  update?(deltaTime: number, frame: BackdropFrame): void;
+}
+
+/** A two-colour wash across the display; 90 degrees runs top to bottom. */
+export interface GradientWash {
+  from?: string;
+  to?: string;
+  angle?: number;
+}
+
+/** Darkness against one edge of the display. */
+export interface EdgeWash {
+  side: 'left' | 'right' | 'top' | 'bottom';
+  strength: number;
+}
+
+/** One drifting particle, in normalized coordinates. */
+interface Mote {
+  x: number;
+  y: number;
+  radius: number;
+  speed: number;
+  drift: number;
+  alpha: number;
+  phase: number;
+}
 
 /** Motes are decorative; past this many the menu is paying for nothing. */
 const MAX_MOTES = 240;
 
-export class UIBackdrop extends UIElement {
+export interface UIBackdropOptions extends UIElementOptions {
   /**
-   * @param {Object} [options] - `UIElement` options, plus:
-   * @param {Object|string|null} [options.gradient] - A gradient descriptor,
-   *   a flat colour, or `{from, to, angle}` as a shorthand. Defaults to a
-   *   wash from `$color.bg.base`
-   * @param {CanvasImageSource|null} [options.image] - A still behind the
-   *   gradient's transparency
-   * @param {number} [options.imageOpacity=1]
-   * @param {boolean} [options.drift=true] - Slowly pan and zoom the image
-   * @param {number} [options.driftScale=1.08] - How far the zoom reaches
-   * @param {number} [options.driftPeriod=24] - Seconds for one full cycle
-   * @param {Array<BackdropLayer|Function>} [options.layers=[]] - Custom
-   *   layers drawn between the gradient and the motes, in order. A function
-   *   is treated as a `draw`
-   * @param {number} [options.motes=0] - How many drifting particles
-   * @param {string} [options.moteColor='$color.text.accent']
-   * @param {number} [options.scanlines=0] - Opacity of the grille, 0 for none
-   * @param {number} [options.vignette=0] - Strength of the edge darkening
-   * @param {number} [options.seed=1] - Fixes the mote layout, so a menu looks
-   *   the same every time it is opened
-   * @param {{side?: 'left'|'right'|'top'|'bottom', strength?: number}|null} [options.wash]
-   *   - Darkness against one edge, fading out across most of the frame,
-   *   drawn over the layers and under the motes: the type set against that
-   *   edge stays legible over a busy picture
+   * A gradient descriptor, a flat colour, or `{from, to, angle}` as a
+   * shorthand. Defaults to a wash from `$color.bg.base`.
    */
-  constructor(options = {}) {
+  gradient?: Style | GradientWash | null;
+  /** A still behind the gradient's transparency. */
+  image?: TextureSource | null;
+  /** Default `1`. */
+  imageOpacity?: number;
+  /** Slowly pan and zoom the image. Default `true`. */
+  drift?: boolean;
+  /** How far the zoom reaches. Default `1.08`. */
+  driftScale?: number;
+  /** Seconds for one full cycle. Default `24`. */
+  driftPeriod?: number;
+  /**
+   * Custom layers drawn between the gradient and the motes, in order. A
+   * function is treated as a `draw`.
+   */
+  layers?: Array<BackdropLayer | NonNullable<BackdropLayer['draw']>>;
+  /** How many drifting particles. Default `0`. */
+  motes?: number;
+  /** Default `'$color.text.accent'`. */
+  moteColor?: string;
+  /** Opacity of the grille, 0 for none. Default `0`. */
+  scanlines?: number;
+  /** Strength of the edge darkening. Default `0`. */
+  vignette?: number;
+  /** Fixes the mote layout, so a menu looks the same every time it is opened. Default `1`. */
+  seed?: number;
+  /**
+   * Darkness against one edge, fading out across most of the frame, drawn
+   * over the layers and under the motes: the type set against that edge
+   * stays legible over a busy picture.
+   */
+  wash?: Partial<EdgeWash> | null;
+}
+
+export class UIBackdrop extends UIElement {
+  gradient: Style | GradientWash | null;
+  image: TextureSource | null;
+  imageOpacity: number;
+  drift: boolean;
+  driftScale: number;
+  driftPeriod: number;
+  moteColor: string;
+  scanlines: number;
+  vignette: number;
+  wash: EdgeWash | null;
+  layers: BackdropLayer[];
+  /** Seconds since the backdrop appeared, driving the drift and the motes. */
+  elapsed: number;
+  motes: Mote[];
+
+  constructor(options: UIBackdropOptions = {}) {
     super({ pivot: 'top-left', ...options });
 
     this.gradient = options.gradient === undefined
@@ -104,7 +163,6 @@ export class UIBackdrop extends UIElement {
       typeof layer === 'function' ? { draw: layer } : layer
     );
 
-    /** Seconds since the backdrop appeared, driving the drift and the motes. */
     this.elapsed = 0;
 
     this.motes = [];
@@ -112,14 +170,14 @@ export class UIBackdrop extends UIElement {
   }
 
   /** A backdrop is the whole display, whatever the aspect ratio. */
-  get frame() {
+  override get frame(): Box {
     const ui = this.game?.uiRenderer;
     if (!ui) return { x: 0, y: 0, width: 0, height: 0 };
     return { x: 0, y: 0, width: ui.width, height: ui.height };
   }
 
   /** Decorative, and behind everything: never a hit target. */
-  contains() {
+  override contains(): boolean {
     return false;
   }
 
@@ -127,7 +185,7 @@ export class UIBackdrop extends UIElement {
    * Lay the motes out once from a fixed seed, in normalized coordinates so
    * the field survives a resize without reshuffling.
    */
-  #seedMotes(count, seed) {
+  #seedMotes(count: number, seed: number): void {
     // A small deterministic generator: a menu that reshuffles its motes
     // every time it opens looks like a glitch rather than a place.
     let state = seed >>> 0 || 1;
@@ -147,7 +205,7 @@ export class UIBackdrop extends UIElement {
     }));
   }
 
-  update(deltaTime) {
+  override update(deltaTime: number): void {
     this.elapsed += deltaTime;
     if (this.layers.length > 0) {
       const frame = this.#layerFrame();
@@ -163,7 +221,7 @@ export class UIBackdrop extends UIElement {
     }
   }
 
-  draw() {
+  override draw(): void {
     if (!this.game) return;
     const { width, height } = this.frame;
     if (!(width > 0) || !(height > 0)) return;
@@ -181,28 +239,29 @@ export class UIBackdrop extends UIElement {
    * What a custom layer is told about the frame it draws into. Built once
    * per call so a layer can hold on to it without seeing it change.
    */
-  #layerFrame() {
+  #layerFrame(): BackdropFrame {
     const { width, height } = this.frame;
     return { width, height, elapsed: this.elapsed };
   }
 
-  #drawLayers() {
+  #drawLayers(): void {
     if (this.layers.length === 0) return;
     const frame = this.#layerFrame();
     for (const layer of this.layers) layer.draw?.(this.paint, frame);
   }
 
-  #drawWash(width, height) {
+  #drawWash(width: number, height: number): void {
     if (!this.wash || !(this.wash.strength > 0)) return;
     const { side, strength } = this.wash;
     const across = side === 'left' || side === 'right' ? width : height;
     const reach = across * 0.62;
-    const [x0, y0, x1, y1] = {
+    const edges: Record<EdgeWash['side'], [number, number, number, number]> = {
       left: [0, 0, reach, 0],
       right: [width, 0, width - reach, 0],
       top: [0, 0, 0, reach],
       bottom: [0, height, 0, height - reach]
-    }[side];
+    };
+    const [x0, y0, x1, y1] = edges[side];
     this.paint.drawRect({
       x: 0, y: 0, width, height,
       fillStyle: {
@@ -216,18 +275,18 @@ export class UIBackdrop extends UIElement {
     });
   }
 
-  #drawGradient(width, height) {
+  #drawGradient(width: number, height: number): void {
     const style = this.#gradientStyle(width, height);
     if (!style) return;
     this.paint.drawRect({ x: 0, y: 0, width, height, fillStyle: style });
   }
 
   /** Expand the `{from, to, angle}` shorthand into a gradient descriptor. */
-  #gradientStyle(width, height) {
+  #gradientStyle(width: number, height: number): Style | null {
     const value = this.gradient;
     if (!value) return null;
     if (typeof value === 'string') return value;
-    if (value.type) return value;
+    if ('type' in value) return value;
     if (!value.from && !value.to) return null;
 
     const radians = ((value.angle ?? 90) * Math.PI) / 180;
@@ -250,7 +309,7 @@ export class UIBackdrop extends UIElement {
    * The still, oversized and slowly moving. The overscan is what lets it
    * pan without ever revealing an edge.
    */
-  #drawImage(width, height) {
+  #drawImage(width: number, height: number): void {
     if (!this.image) return;
 
     // Always oversized by `driftScale`, with a gentle zoom on top of that.
@@ -289,7 +348,7 @@ export class UIBackdrop extends UIElement {
     });
   }
 
-  #drawMotes(width, height) {
+  #drawMotes(width: number, height: number): void {
     if (this.motes.length === 0) return;
     for (const mote of this.motes) {
       // A slow sine on the alpha, so the field breathes instead of sitting
@@ -305,7 +364,7 @@ export class UIBackdrop extends UIElement {
     }
   }
 
-  #drawScanlines(width, height) {
+  #drawScanlines(width: number, height: number): void {
     if (!(this.scanlines > 0)) return;
     // Every third row: dense enough to read as a grille, sparse enough that
     // it is a few dozen lines rather than a few hundred.
@@ -319,7 +378,7 @@ export class UIBackdrop extends UIElement {
     }
   }
 
-  #drawVignette(width, height) {
+  #drawVignette(width: number, height: number): void {
     if (!(this.vignette > 0)) return;
     const radius = Math.max(width, height) * 0.75;
     this.paint.drawRect({

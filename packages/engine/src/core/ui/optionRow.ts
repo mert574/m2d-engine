@@ -1,4 +1,36 @@
-import { UIElement } from './uiElement.js';
+import { UIElement } from './uiElement.ts';
+import type { UIElementOptions } from './uiElement.ts';
+import type { Token } from './theme.ts';
+import type { RoutedEvent } from '../input/router.ts';
+
+/** Where a value sits in the cycle of its choices. */
+export interface OptionChoices {
+  index: number;
+  count: number;
+}
+
+export interface UIOptionRowOptions extends UIElementOptions {
+  label?: string;
+  /** Reads the current value. */
+  value?: () => string;
+  /** Change the value: `-1` for Left, `+1` for Right, a click or Enter. */
+  onStep?: (step: number) => void;
+  /** For an action row with nothing to step. Clicking, or Enter while focused. */
+  onActivate?: (event: RoutedEvent) => void;
+  /**
+   * Where the value sits in its cycle, for the tick track. Omit for a row
+   * with no natural order.
+   */
+  choices?: () => OptionChoices;
+  /** One line about what the setting does, for a screen to show for the focused row. */
+  description?: string;
+  /** Default `40`. */
+  height?: number;
+  /** Padding at each end. Default `'$space.md'`. */
+  inset?: number | Token;
+  /** Width of the selection bar. Default `3`. */
+  barWidth?: number;
+}
 
 /**
  * A settings row: a label on the left, its current value on the right, and
@@ -29,23 +61,18 @@ import { UIElement } from './uiElement.js';
  * selection but never appear or move, so nothing in the row ever shifts.
  */
 export class UIOptionRow extends UIElement {
-  /**
-   * @param {Object} [options] - `UIElement` options, plus:
-   * @param {string} options.label
-   * @param {() => string} [options.value] - Reads the current value
-   * @param {(step: number) => void} [options.onStep] - Change the value:
-   *   `-1` for Left, `+1` for Right, a click or Enter
-   * @param {(event: object) => void} [options.onActivate] - For an action
-   *   row with nothing to step. Clicking, or Enter while focused
-   * @param {() => {index: number, count: number}} [options.choices] - Where
-   *   the value sits in its cycle, for the tick track. Omit for a row with
-   *   no natural order
-   * @param {string} [options.description] - One line about what the setting
-   *   does, for a screen to show for the focused row
-   * @param {number} [options.height=40]
-   * @param {number|string} [options.inset='$space.md'] - Padding at each end
-   */
-  constructor(options = {}) {
+  label: string;
+  readValue: (() => string) | null;
+  onStep: ((step: number) => void) | null;
+  onActivate: ((event: RoutedEvent) => void) | null;
+  readChoices: (() => OptionChoices) | null;
+  description: string;
+  inset: number | Token;
+  barWidth: number;
+  /** Eased selection amount, as in `UIMenuItem`. */
+  selectedAmount: number;
+
+  constructor(options: UIOptionRowOptions = {}) {
     super({ pivot: 'top-left', height: 40, focusable: true, ...options });
     this.label = options.label ?? '';
     this.readValue = options.value ?? null;
@@ -55,16 +82,15 @@ export class UIOptionRow extends UIElement {
     this.description = options.description ?? '';
     this.inset = options.inset ?? '$space.md';
     this.barWidth = options.barWidth ?? 3;
-    /** Eased selection amount, as in `UIMenuItem`. */
     this.selectedAmount = 0;
   }
 
   /** Whether this is the row that Enter or a click would take. */
-  get isSelected() {
+  get isSelected(): boolean {
     return (this.isHovered || this.isFocused) && this.enabled;
   }
 
-  update(deltaTime) {
+  override update(deltaTime: number): void {
     const target = this.isSelected ? 1 : 0;
     const rate = 1 - Math.pow(0.0015, deltaTime);
     this.selectedAmount += (target - this.selectedAmount) * rate;
@@ -72,25 +98,25 @@ export class UIOptionRow extends UIElement {
   }
 
   /** The current value as text, or null when the row is just a label. */
-  get valueText() {
+  get valueText(): string | null {
     return this.readValue ? this.readValue() : null;
   }
 
   /** Whether Left and Right do anything here. */
-  get steppable() {
+  get steppable(): boolean {
     return this.onStep != null;
   }
 
   /** Step the value: `-1` back, `+1` forward. Used by Left and Right. */
-  adjust(step) {
+  adjust(step: number): void {
     if (!this.enabled) return;
     this.onStep?.(step);
   }
 
-  draw() {
+  override draw(): void {
     if (!this.game) return;
     const frame = this.frame;
-    const inset = this.theme?.resolve(this.inset) ?? 12;
+    const inset = (this.theme?.resolve(this.inset) as number | null | undefined) ?? 12;
     const amount = this.selectedAmount;
     const midY = frame.y + frame.height / 2;
 
@@ -196,15 +222,15 @@ export class UIOptionRow extends UIElement {
     }
   }
 
-  onHover() {
+  override onHover(): void {
     this.paint.setCursor('pointer');
   }
 
-  onHoverEnd() {
+  override onHoverEnd(): void {
     this.paint.setCursor('default');
   }
 
-  onClick(event) {
+  override onClick(event: RoutedEvent): void {
     if (this.onActivate) this.onActivate(event);
     else this.adjust(1);
   }

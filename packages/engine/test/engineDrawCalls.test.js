@@ -10,8 +10,8 @@ import { Health } from '../src/constraints/health.ts';
 import { Debug } from '../src/constraints/debug.ts';
 import { Trigger } from '../src/actors/trigger.ts';
 import { drawToolVolumes2D } from '../src/core/toolVolumes.ts';
-import { UIRectangle } from '../src/core/ui/Rectangle.js';
-import { PerformanceStats } from '../src/core/ui/performanceStats.js';
+import { UIRectangle } from '../src/core/ui/Rectangle.ts';
+import { PerformanceStats } from '../src/core/ui/performanceStats.ts';
 import { makeTestGame, makeBody, expectBalancedStacks } from '../src/testing/testGame.js';
 
 /**

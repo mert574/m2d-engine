@@ -20,14 +20,14 @@ import { createRenderer, UIRenderer, DEFAULT_RENDERER, DEFAULT_RENDERER_3D } fro
 import { computeViewport, sameViewport, viewToUI } from './viewport.ts';
 import { showUnsupported } from './unsupported.ts';
 import { WorldOverlay } from './ui/worldOverlay.ts';
-import { Theme, createTheme } from './ui/theme.js';
-import { loadUIFonts } from './ui/fonts.js';
-import { ScreenStack } from './ui/screenStack.js';
-import { MotionManager } from './ui/motion.js';
-import { CVarRegistry } from './console/cvars.js';
-import { CommandRegistry, registerBuiltins } from './console/commands.js';
-import { DevConsole } from './console/devConsole.js';
-import { PerformanceStats } from './ui/performanceStats.js';
+import { Theme, createTheme } from './ui/theme.ts';
+import { loadUIFonts } from './ui/fonts.ts';
+import { ScreenStack } from './ui/screenStack.ts';
+import { MotionManager } from './ui/motion.ts';
+import { CVarRegistry } from './console/cvars.ts';
+import { CommandRegistry, registerBuiltins } from './console/commands.ts';
+import { DevConsole } from './console/devConsole.ts';
+import { PerformanceStats } from './ui/performanceStats.ts';
 import { presentationGuard, createHeadlessInput, SilentSound } from './headless.ts';
 import { WorldEvents } from './events.ts';
 import { baselineOf } from '../net/replication.ts';
@@ -176,7 +176,7 @@ const defaultOptions = {
    * motion. A partial token tree is merged over the engine's default, so
    * `{ color: { accent: { default: '#f60' } } }` restyles every button,
    * panel and readout without touching a component. Pass a `Theme` to
-   * share one instance across games. See `ui/theme.js`.
+   * share one instance across games. See `ui/theme.ts`.
    */
   theme: null,
   sounds: {},
@@ -286,6 +286,7 @@ export class M2D {
     // A 3D frame is many passes over many pixels; half of native is the
     // sane default and the menu is right there for more. 2D keeps native.
     if (!('resolution' in options) && (this.options.dimensions ?? 2) === 3) this.options.resolution = 0.5;
+    /** What the world is rendered at. @type {import('./viewport.ts').Resolution} */
     this.resolution = this.options.resolution;
     this.aspectMode = this.options.aspectMode;
     /** Listeners registered on window/document, torn down by destroy(). */
@@ -295,7 +296,7 @@ export class M2D {
     /**
      * Scene-independent UI drawn above everything: the screen stack and the
      * debug layer. Set up after the renderer, since it needs UI sizes.
-     * @type {ScreenStack|null}
+     * @type {ScreenStack}
      */
     this.ui = null;
     /** Set by a resize event, applied at the top of the next frame. */
@@ -328,7 +329,8 @@ export class M2D {
     /**
      * UI tweens: screen transitions, staggered menus, per-state micro
      * animation. Ticked outside the pause gate, so a menu over a frozen
-     * game still animates. See `ui/motion.js`.
+     * game still animates. See `ui/motion.ts`.
+     * @type {MotionManager}
      */
     this.motion = new MotionManager(this);
 
@@ -336,7 +338,7 @@ export class M2D {
      * Engine-level UI above the scene: a stack of screens (pause, settings,
      * dialogs) plus a debug layer that outlives scene switches. Push a
      * screen over a live game rather than switching to a menu scene, which
-     * would unload it. See `ui/screenStack.js`.
+     * would unload it. See `ui/screenStack.ts`.
      */
     this.ui = new ScreenStack(this);
 
@@ -373,7 +375,7 @@ export class M2D {
      * (ranges, target dots, facing vectors) and world-anchored readouts.
      * Submitted in world coordinates, rasterized in the overlay pass at
      * display resolution, so they stay sharp however coarse the world's
-     * render resolution is. See ui/worldOverlay.js.
+     * render resolution is. See ui/worldOverlay.ts.
      */
     /** @type {WorldOverlay} */
     this.worldOverlay = new WorldOverlay(this);
@@ -406,7 +408,8 @@ export class M2D {
     /**
      * Console variables: every engine knob with a name, a type and a
      * description, plus whatever the game registers. The settings menu reads
-     * and writes these; so does the developer console. See console/cvars.js.
+     * and writes these; so does the developer console. See console/cvars.ts.
+     * @type {CVarRegistry}
      */
     this.cvars = new CVarRegistry({
       saveId: this.options.saveId ?? defaultSaveId(),
@@ -414,7 +417,7 @@ export class M2D {
       // the session and never reach the player's persisted settings.
       ...(this.editMode && { storage: null })
     });
-    /** Console commands over those cvars and the engine. */
+    /** Console commands over those cvars and the engine. @type {CommandRegistry} */
     this.commands = new CommandRegistry(this.cvars);
     registerBuiltins(this.commands, this);
     this.#registerEngineCvars();
@@ -622,13 +625,13 @@ export class M2D {
     /**
      * The mounted settings menu, if the game created one. Set by the menu's
      * constructor; scene UI reaches it through the 'settings' button action.
-     * @type {import('./ui/settingsMenu.js').SettingsMenu|null}
+     * @type {import('./ui/settingsMenu.ts').SettingsMenu|null}
      */
     this.settings = null;
     /**
      * The scene's ground-to-render projection, or null for a view straight
      * down at the plane. Set from `world.projection` when a scene loads.
-     * @type {import('./projection.js').Projection|null}
+     * @type {import('./projection.ts').Projection|null}
      */
     this.projection = null;
     /** @type {SceneManager} */
@@ -1171,7 +1174,7 @@ export class M2D {
    * in `element`). Presentation: a headless game never calls it. A scene
    * naming a component nobody registered is refused at load.
    * @param {string} name
-   * @param {(scene: import('./scene.js').Scene, element: object) => import('./ui/uiElement.js').UIElement} make
+   * @param {(scene: import('./scene.js').Scene, element: object) => import('./ui/uiElement.ts').UIElement} make
    */
   registerUIComponent(name, make) {
     this.uiComponents.set(name, make);
@@ -1193,7 +1196,7 @@ export class M2D {
    * by name in `properties.layers`, drawn between the gradient and the
    * motes, in the editor too. `make()` returns a fresh layer,
    * `{ draw(paint, frame), update?(deltaTime, frame) }` (see
-   * `ui/backdrop.js`), so two scenes never share one's state. A scene
+   * `ui/backdrop.ts`), so two scenes never share one's state. A scene
    * naming a layer nobody registered is refused at load.
    * @param {string} name
    * @param {() => {draw: Function, update?: Function}} make
@@ -2003,7 +2006,7 @@ export class M2D {
     // Before the first label is drawn, not alongside it. Text is rasterized
     // through the browser and cached as a texture keyed by text and style,
     // so a label drawn in the fallback face stays in the fallback face. See
-    // ui/fonts.js.
+    // ui/fonts.ts.
     this.fonts = await loadUIFonts();
 
     this.drawLoading();

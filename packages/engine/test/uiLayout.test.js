@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { Stack, Spacer } from '../src/core/ui/layout/stack.js';
-import { Grid } from '../src/core/ui/layout/grid.js';
-import { UIElement } from '../src/core/ui/uiElement.js';
-import { UIText } from '../src/core/ui/text.js';
-import { Container } from '../src/core/ui/container.js';
+import { Stack, Spacer } from '../src/core/ui/layout/stack.ts';
+import { Grid } from '../src/core/ui/layout/grid.ts';
+import { UIElement } from '../src/core/ui/uiElement.ts';
+import { UIText } from '../src/core/ui/text.ts';
+import { Container } from '../src/core/ui/container.ts';
 import { makeTestGame } from '../src/testing/testGame.js';
 
 /**

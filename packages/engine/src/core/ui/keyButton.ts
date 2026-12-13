@@ -1,4 +1,24 @@
-import { UIElement } from './uiElement.js';
+import { UIElement } from './uiElement.ts';
+import type { UIElementOptions } from './uiElement.ts';
+import type { RoutedEvent } from '../input/router.ts';
+
+export interface UIKeyButtonOptions extends UIElementOptions {
+  /** The physical key code it stands for (`'ArrowLeft'`, `'Space'`). */
+  code: string;
+  /** Drawn on the button. */
+  label?: string;
+  /** Draw nothing at rest, a faint wash while held. Default `false`. */
+  zone?: boolean;
+  /** Default `'round'`. */
+  shape?: 'round' | 'rect';
+  /** Resting fill; a theme token or a colour. */
+  background?: string;
+  /** Fill while held. */
+  heldBackground?: string;
+  /** The label's colour. */
+  color?: string;
+  fontSize?: string | number;
+}
 
 /**
  * An on-screen control that acts as a key.
@@ -16,19 +36,23 @@ import { UIElement } from './uiElement.js';
  * runs: the button remembers which pointer pressed it and listens to the
  * input for that pointer's release, cancelled or not. Several buttons may
  * be held by several fingers at once, each by its own.
- *
- * @param {object} options - `UIElement`'s, plus:
- * @param {string} options.code - The physical key code it stands for (`'ArrowLeft'`, `'Space'`)
- * @param {string} [options.label] - Drawn on the button
- * @param {boolean} [options.zone=false] - Draw nothing at rest, a faint wash while held
- * @param {'round'|'rect'} [options.shape='round']
- * @param {string} [options.background] - Resting fill; a theme token or a colour
- * @param {string} [options.heldBackground] - Fill while held
- * @param {string} [options.color] - The label's colour
- * @param {string} [options.fontSize]
  */
 export class UIKeyButton extends UIElement {
-  constructor(options = {}) {
+  code: string;
+  label: string;
+  zone: boolean;
+  shape: 'round' | 'rect';
+  background: string;
+  heldBackground: string;
+  color: string;
+  fontSize: string | number;
+  /** Whether the key is down because of this button. */
+  held: boolean;
+  /** The pointer holding it, or null. */
+  pointerId: number | null;
+  off: (() => void) | null;
+
+  constructor(options = {} as UIKeyButtonOptions) {
     super({ width: 72, height: 72, ...options });
     if (!options.code) throw new Error('UIKeyButton needs the key code it stands for');
     this.code = options.code;
@@ -39,59 +63,57 @@ export class UIKeyButton extends UIElement {
     this.heldBackground = options.heldBackground ?? '$color.accent.default';
     this.color = options.color ?? '$color.text.primary';
     this.fontSize = options.fontSize ?? '$font.size.subheading';
-    /** Whether the key is down because of this button. */
     this.held = false;
-    /** The pointer holding it, or null. */
     this.pointerId = null;
     this.off = null;
   }
 
-  onMount() {
-    this.off = this.game.input.on('pointerup', (event) => {
+  override onMount(): void {
+    this.off = this.game!.input!.on('pointerup', (event) => {
       if (event.pointerId === this.pointerId) this.release();
     });
   }
 
-  onUnmount() {
+  override onUnmount(): void {
     this.off?.();
     this.off = null;
     this.release();
   }
 
   /** The first finger owns the button; a second one tapping it changes nothing. */
-  onPointerDown(event) {
+  override onPointerDown(event: RoutedEvent): void {
     if (this.held) return;
     this.pointerId = event.pointerId ?? -1;
     this.press();
   }
 
-  onPointerUp(event) {
+  override onPointerUp(event: RoutedEvent): void {
     if ((event.pointerId ?? -1) === this.pointerId) this.release();
   }
 
   /** Put the key down, as the keyboard would. */
-  press() {
+  press(): void {
     if (this.held) return;
     this.held = true;
     this.#push('keydown');
   }
 
   /** Let the key up. Safe to call when it is not held. */
-  release() {
+  release(): void {
     this.pointerId = null;
     if (!this.held) return;
     this.held = false;
     this.#push('keyup');
   }
 
-  #push(kind) {
+  #push(kind: 'keydown' | 'keyup'): void {
     const input = this.game?.input;
     if (!input) return;
     input.push({ kind, code: this.code, key: this.code, time: performance.now() });
     input.flush();
   }
 
-  draw() {
+  override draw(): void {
     const { x, y, width, height } = this.frame;
     const paint = this.paint;
     if (this.zone) {

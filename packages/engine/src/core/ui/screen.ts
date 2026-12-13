@@ -1,6 +1,45 @@
-import { UIElement } from './uiElement.js';
-import { FocusManager } from './focus.js';
-import { resolveTransition, transitionTiming } from './transitions.js';
+import { UIElement } from './uiElement.ts';
+import { FocusManager } from './focus.ts';
+import type { FocusDirection } from './focus.ts';
+import { resolveTransition, transitionTiming } from './transitions.ts';
+import type { TransitionInput } from './transitions.ts';
+import type { Box, UIElementOptions } from './uiElement.ts';
+import type { MotionManager, Tween } from './motion.ts';
+import type { ScreenStack } from './screenStack.ts';
+import type { RoutedEvent } from '../input/router.ts';
+
+export interface UIScreenOptions extends UIElementOptions {
+  /** Identifier for `popTo` and `has`. */
+  name?: string;
+  /** Consume input rather than letting it reach the scene and world below. Default `true`. */
+  blocking?: boolean;
+  /** Dim what is behind. Default `false`. */
+  scrim?: boolean;
+  /** Default `'$color.bg.scrim'`. */
+  scrimColor?: string;
+  /** Freeze the simulation while this screen is on the stack. Default `false`. */
+  pauseGame?: boolean;
+  /** Escape pops this screen. Default `true`. */
+  closeOnEscape?: boolean;
+  /**
+   * Focus the first control on entry, so the screen is usable from a
+   * controller immediately. Default `true`.
+   */
+  autoFocus?: boolean;
+  /**
+   * How the screen arrives and leaves. A name from `TRANSITIONS`, a custom
+   * `{enter, exit}` pair, or `null` for an instant change. Default
+   * `'fade'`.
+   */
+  transition?: TransitionInput;
+  /** Overrides the theme. */
+  transitionDuration?: number;
+  /**
+   * Blur the world behind this screen by this many units. In 3D the scrim
+   * alone separates them. Default `0`.
+   */
+  blurBehind?: number;
+}
 
 /**
  * A named, self-contained piece of UI that sits above the game: a pause
@@ -38,26 +77,35 @@ import { resolveTransition, transitionTiming } from './transitions.js';
  * focus the one underneath had.
  */
 export class UIScreen extends UIElement {
+  name: string;
+  blocking: boolean;
+  scrim: boolean;
+  scrimColor: string;
+  pauseGame: boolean;
+  closeOnEscape: boolean;
+  autoFocus: boolean;
+  transition: TransitionInput;
+  transitionDuration: number | undefined;
+  blurBehind: number;
   /**
-   * @param {Object} [options] - `UIElement` options, plus:
-   * @param {string} options.name - Identifier for `popTo` and `has`
-   * @param {boolean} [options.blocking=true] - Consume input rather than
-   *   letting it reach the scene and world below
-   * @param {boolean} [options.scrim=false] - Dim what is behind
-   * @param {string} [options.scrimColor='$color.bg.scrim']
-   * @param {boolean} [options.pauseGame=false] - Freeze the simulation while
-   *   this screen is on the stack
-   * @param {boolean} [options.closeOnEscape=true] - Escape pops this screen
-   * @param {boolean} [options.autoFocus=true] - Focus the first control on
-   *   entry, so the screen is usable from a controller immediately
-   * @param {string|Object|null} [options.transition='fade'] - How the screen
-   *   arrives and leaves. A name from `TRANSITIONS`, a custom
-   *   `{enter, exit}` pair, or `null` for an instant change
-   * @param {number} [options.transitionDuration] - Overrides the theme
-   * @param {number} [options.blurBehind=0] - Blur the world behind this
-   *   screen by this many units. In 3D the scrim alone separates them
+   * Where the screen is in its own lifecycle: `'entering'`, `'open'` or
+   * `'exiting'`. An exiting screen still draws — that is the point of an
+   * exit animation — but takes no input and is no longer the top of the
+   * stack. Distinct from `UIElement.state`, which is the *interaction*
+   * state of a control.
    */
-  constructor(options = {}) {
+  phase: 'entering' | 'open' | 'exiting';
+  /**
+   * The stack holding this screen, or null while detached. Named `owner`
+   * rather than `stack` so it cannot be confused with a layout `Stack`,
+   * which is the thing a screen's contents are usually built from.
+   */
+  owner: ScreenStack | null;
+  focus: FocusManager;
+  /** Whether closing should resume the game; captured when entering paused it. */
+  resumeOnExit: boolean;
+
+  constructor(options: UIScreenOptions = {}) {
     super({ pivot: 'top-left', ...options });
     this.name = options.name ?? 'screen';
     this.blocking = options.blocking ?? true;
@@ -71,30 +119,15 @@ export class UIScreen extends UIElement {
     this.transitionDuration = options.transitionDuration;
     this.blurBehind = options.blurBehind ?? 0;
 
-    /**
-     * Where the screen is in its own lifecycle: `'entering'`, `'open'` or
-     * `'exiting'`. An exiting screen still draws — that is the point of an
-     * exit animation — but takes no input and is no longer the top of the
-     * stack. Distinct from `UIElement.state`, which is the *interaction*
-     * state of a control.
-     * @type {'entering'|'open'|'exiting'}
-     */
     this.phase = 'open';
 
-    /**
-     * The stack holding this screen, or null while detached. Named `owner`
-     * rather than `stack` so it cannot be confused with a layout `Stack`,
-     * which is the thing a screen's contents are usually built from.
-     * @type {import('./screenStack.js').ScreenStack|null}
-     */
     this.owner = null;
     this.focus = new FocusManager(this);
-    /** Whether closing should resume the game; captured when entering paused it. */
     this.resumeOnExit = false;
   }
 
   /** A screen fills the display, so children anchor against the whole of it. */
-  get frame() {
+  override get frame(): Box {
     const ui = this.game?.uiRenderer;
     if (!ui) return { x: 0, y: 0, width: 0, height: 0 };
     return { x: 0, y: 0, width: ui.width, height: ui.height };
@@ -105,25 +138,22 @@ export class UIScreen extends UIElement {
    * stack's dispatch rather than by covering the display with a hit box,
    * which would also make every click look like a click on the screen.
    */
-  contains() {
+  override contains(): boolean {
     return false;
   }
 
   /** Whether this screen is on its way out and should be ignored by input. */
-  get isExiting() {
+  get isExiting(): boolean {
     return this.phase === 'exiting';
   }
 
   /** Remove this screen from whatever stack holds it. */
-  close() {
+  close(): UIScreen | null | undefined {
     return this.owner?.remove(this);
   }
 
-  /**
-   * Run the entrance. Called by the stack after `onEnter`.
-   * @returns {import('./motion.js').Tween|null}
-   */
-  playEnter(motion) {
+  /** Run the entrance. Called by the stack after `onEnter`. */
+  playEnter(motion: MotionManager): Tween | null {
     const timing = transitionTiming(this.theme, {
       duration: this.transitionDuration
     });
@@ -141,9 +171,8 @@ export class UIScreen extends UIElement {
   /**
    * Run the exit. Called by the stack, which detaches the screen when the
    * returned tween completes.
-   * @returns {import('./motion.js').Tween|null}
    */
-  playExit(motion) {
+  playExit(motion: MotionManager): Tween | null {
     const timing = transitionTiming(this.theme, {
       duration: this.transitionDuration
     });
@@ -156,7 +185,7 @@ export class UIScreen extends UIElement {
    * reused — the settings menu is built once — so a screen that faded out
    * would otherwise still be transparent the next time it is pushed.
    */
-  resetTransform() {
+  resetTransform(): void {
     this.opacity = 1;
     this.scaleX = 1;
     this.scaleY = 1;
@@ -166,18 +195,17 @@ export class UIScreen extends UIElement {
   }
 
   /** Called when the screen is pushed. Build the UI here or in the constructor. */
-  onEnter() {}
+  onEnter(): void {}
 
   /** Called when the screen is popped, before it is detached. */
-  onExit() {}
+  onExit(): void {}
 
   /**
    * Input routed from the stack. The default walks the element tree the way
    * the scene's UI band does, then handles the keys every screen shares.
    * Override for a screen that wants the raw stream.
-   * @param {object} event
    */
-  handleInput(event) {
+  override handleInput(event: RoutedEvent): void {
     // On the way out it is scenery, not a target.
     if (this.isExiting) return;
 
@@ -208,7 +236,7 @@ export class UIScreen extends UIElement {
    * A non-blocking screen with nothing to focus (a HUD, a toast) takes no
    * keys at all: the arrows, Space and Escape belong to the game under it.
    */
-  #handleKey(event) {
+  #handleKey(event: RoutedEvent): boolean {
     if (!this.blocking && this.focus.candidates().length === 0) return false;
     switch (event.code) {
       case 'Tab':
@@ -218,12 +246,12 @@ export class UIScreen extends UIElement {
       case 'ArrowDown':
       case 'ArrowLeft':
       case 'ArrowRight':
-        this.focus.move(event.code.replace('Arrow', '').toLowerCase());
+        this.focus.move(event.code.replace('Arrow', '').toLowerCase() as FocusDirection);
         return true;
       case 'Enter':
       case 'Space':
         return this.focus.activate((type, extra) =>
-          this.game.input.makeSyntheticEvent(type, extra));
+          this.game!.input!.makeSyntheticEvent(type, extra));
       case 'Escape':
         if (!this.closeOnEscape) return false;
         this.close();
@@ -233,12 +261,12 @@ export class UIScreen extends UIElement {
     }
   }
 
-  updateTree(deltaTime) {
+  override updateTree(deltaTime: number): void {
     super.updateTree(deltaTime);
     this.focus.prune();
   }
 
-  draw(deltaTime) {
+  override draw(deltaTime: number): void {
     if (!this.scrim) return;
     const ui = this.paint;
     this.paint.drawRect({

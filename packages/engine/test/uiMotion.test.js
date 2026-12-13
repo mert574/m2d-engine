@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { MotionManager } from '../src/core/ui/motion.js';
-import { UIScreen } from '../src/core/ui/screen.js';
-import { UIElement } from '../src/core/ui/uiElement.js';
-import { UIBackdrop } from '../src/core/ui/backdrop.js';
-import { Container } from '../src/core/ui/container.js';
+import { MotionManager } from '../src/core/ui/motion.ts';
+import { UIScreen } from '../src/core/ui/screen.ts';
+import { UIElement } from '../src/core/ui/uiElement.ts';
+import { UIBackdrop } from '../src/core/ui/backdrop.ts';
+import { Container } from '../src/core/ui/container.ts';
 import { makeTestGame } from '../src/testing/testGame.js';
 
 /**

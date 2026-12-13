@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { createTheme, DEFAULT_THEME, resolveStateStyle } from '../src/core/ui/theme.js';
+import { createTheme, DEFAULT_THEME, resolveStateStyle } from '../src/core/ui/theme.ts';
 
 /**
  * Design tokens. The point of the theme is that a component never names a

@@ -14,7 +14,7 @@
  *
  * Text is rasterized through the browser, and the WebGL backend
  * caches the result as a texture keyed by the text and its style
- * (`renderers/webgl/textLabels.js`). A label drawn before the font arrives is
+ * (`renderers/webgl/textLabels.ts`). A label drawn before the font arrives is
  * rasterized in the fallback face *and cached that way*, so it never
  * corrects itself — the menu stays in the wrong font until the cache is
  * evicted. `M2D.start()` therefore awaits `loadUIFonts()` before the first
@@ -78,8 +78,14 @@ const SUBSETS = [
   }
 ];
 
-/** Memoized result, so repeated calls share one fetch. @type {Promise|null} */
-let pending = null;
+/** Whether the UI typeface arrived, and why not. */
+export interface UIFontsResult {
+  loaded: boolean;
+  reason?: string;
+}
+
+/** Memoized result, so repeated calls share one fetch. */
+let pending: Promise<UIFontsResult> | null = null;
 
 /**
  * Load the UI typeface, once per page.
@@ -88,10 +94,8 @@ let pending = null;
  * failure: a missing font is a cosmetic problem, and a game that refuses to
  * start because a woff2 404'd is a worse one. Check the resolved value when
  * the distinction matters.
- *
- * @returns {Promise<{loaded: boolean, reason?: string}>}
  */
-export function loadUIFonts() {
+export function loadUIFonts(): Promise<UIFontsResult> {
   if (pending) return pending;
 
   if (typeof document === 'undefined' || typeof FontFace === 'undefined') {
@@ -125,11 +129,8 @@ export function loadUIFonts() {
   return pending;
 }
 
-/**
- * Whether the face is available right now, without waiting.
- * @returns {boolean}
- */
-export function uiFontsReady() {
+/** Whether the face is available right now, without waiting. */
+export function uiFontsReady(): boolean {
   if (typeof document === 'undefined' || !document.fonts?.check) return false;
   return document.fonts.check('16px Exo');
 }

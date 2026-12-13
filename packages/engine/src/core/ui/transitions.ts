@@ -22,6 +22,30 @@
  * never shift where a screen ends up.
  */
 
+import type { MotionManager, Tween } from './motion.ts';
+import type { Easing, Theme } from './theme.ts';
+import type { UIElement } from './uiElement.ts';
+
+/** How long and along which curve each half of a transition runs. */
+export interface TransitionTiming {
+  duration: number;
+  exitDuration: number;
+  enterEasing?: Easing;
+  exitEasing?: Easing;
+}
+
+/** One half of a transition: animates the screen, or returns null for an instant change. */
+export type TransitionStep = (screen: UIElement, motion: MotionManager, timing: TransitionTiming) => Tween | null;
+
+/** How a screen arrives and leaves. */
+export interface Transition {
+  enter: TransitionStep;
+  exit: TransitionStep;
+}
+
+/** A transition as a screen names it: a built-in, a pair of its own, or none. */
+export type TransitionInput = string | Partial<Transition> | null | undefined;
+
 /** Distance a sliding screen travels, in UI units. */
 const SLIDE_DISTANCE = 48;
 
@@ -75,17 +99,18 @@ export const TRANSITIONS = Object.freeze({
       opacity: 0, scaleX: SCALE_AMOUNT, scaleY: SCALE_AMOUNT
     }, { duration: o.exitDuration, easing: o.exitEasing })
   }
-});
+} satisfies Record<string, Transition>);
 
 /**
  * Resolve a transition to run.
- * @param {string|Object|null} transition - A name from `TRANSITIONS`, a
- *   custom `{enter, exit}` pair, or null for none
- * @returns {{enter: Function, exit: Function}}
+ *
+ * @param transition - A name from `TRANSITIONS`, a custom `{enter, exit}` pair, or null for none
  */
-export function resolveTransition(transition) {
+export function resolveTransition(transition: TransitionInput): Transition {
   if (!transition) return TRANSITIONS.none;
-  if (typeof transition === 'string') return TRANSITIONS[transition] ?? TRANSITIONS.none;
+  if (typeof transition === 'string') {
+    return (TRANSITIONS as Readonly<Record<string, Transition | undefined>>)[transition] ?? TRANSITIONS.none;
+  }
   return {
     enter: transition.enter ?? TRANSITIONS.none.enter,
     exit: transition.exit ?? TRANSITIONS.none.exit
@@ -100,12 +125,14 @@ export function resolveTransition(transition) {
  * things get out of the way. Exits are shorter than entrances for the same
  * reason — waiting for a menu you have already dismissed feels broken.
  */
-export function transitionTiming(theme, options = {}) {
+export function transitionTiming(theme: Theme | null, options: Partial<TransitionTiming> = {}): TransitionTiming {
+  const seconds = (path: string) => theme?.get(path) as number | undefined;
+  const easing = (path: string) => theme?.get(path) as Easing | undefined;
   return {
-    duration: options.duration ?? theme?.get('motion.duration.normal') ?? 0.22,
+    duration: options.duration ?? seconds('motion.duration.normal') ?? 0.22,
     exitDuration: options.exitDuration ?? options.duration
-      ?? theme?.get('motion.duration.fast') ?? 0.12,
-    enterEasing: options.enterEasing ?? theme?.get('motion.easing.decelerate'),
-    exitEasing: options.exitEasing ?? theme?.get('motion.easing.accelerate')
+      ?? seconds('motion.duration.fast') ?? 0.12,
+    enterEasing: options.enterEasing ?? easing('motion.easing.decelerate'),
+    exitEasing: options.exitEasing ?? easing('motion.easing.accelerate')
   };
 }

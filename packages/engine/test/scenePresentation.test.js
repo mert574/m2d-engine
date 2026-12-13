@@ -430,7 +430,7 @@ describe('a level\'s own HUD widgets', () => {
     const renderer = new RecordingRenderer();
     const game = new M2D(displayCanvas(320, 180), { width: 320, height: 180, renderer, devConsole: false, performanceStats: false });
     game.registerActor('Dot', Dot);
-    const { UIText } = await import('../src/core/ui/text.js');
+    const { UIText } = await import('../src/core/ui/text.ts');
     game.registerHudComponent('purse', (scene, element) => { made.push(element); return new UIText({ ...element, text: `${element.properties.label} 3` }); });
     game.sceneManager.addScene('look', { fetch: async () => level({}, { hud: [{ type: 'component', id: 'purse', component: 'purse', x: 20, y: -40, anchor: 'bottom-left', properties: { label: 'EMBERS' } }] }) });
     await game.sceneManager.switchTo('look');

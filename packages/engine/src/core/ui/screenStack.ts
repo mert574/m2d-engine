@@ -1,4 +1,8 @@
-import { UIElement } from './uiElement.js';
+import { UIElement } from './uiElement.ts';
+import type { UIScreen } from './screen.ts';
+import type { PostEffects } from '../renderers/baseRenderer.ts';
+import type { RoutedEvent } from '../input/router.ts';
+import type { M2D } from '../m2d.js';
 
 /**
  * The engine's UI above the scene: a stack of screens, plus a debug layer
@@ -28,26 +32,39 @@ import { UIElement } from './uiElement.js';
 
 /** Pause states are refcounted, so two paused screens do not fight over one flag. */
 export class ScreenStack {
+  game: M2D;
   /**
-   * @param {import('../m2d.js').M2D} game
+   * Screens, bottom first. Not a `UIElement` tree, because a screen's
+   * frame is the whole display and nesting them would make each one's
+   * box depend on the one below.
    */
-  constructor(game) {
+  screens: UIScreen[];
+  /**
+   * Always-on UI above every screen: the performance readout, and the
+   * developer console once it exists. Lives outside the scene's container
+   * so switching scenes does not clear it and scene hit testing never
+   * sees it.
+   */
+  debug: UIElement;
+  /**
+   * Screens animating out. They still draw — that is what an exit
+   * animation is — but are not on `screens`, so they are not the top, take
+   * no input and hold no pause.
+   */
+  exiting: UIScreen[];
+  /** What the pointer is over in the debug layer or the top screen. */
+  hovered: UIElement | null;
+  /** Pause state to restore when the last pausing screen leaves. */
+  resumeOnEmpty: boolean;
+  pauseDepth: number;
+  /** The world blur last pushed into the renderer. */
+  appliedBlur?: number;
+
+  constructor(game: M2D) {
     this.game = game;
 
-    /**
-     * Screens, bottom first. Not a `UIElement` tree, because a screen's
-     * frame is the whole display and nesting them would make each one's
-     * box depend on the one below.
-     * @type {import('./screen.js').UIScreen[]}
-     */
     this.screens = [];
 
-    /**
-     * Always-on UI above every screen: the performance readout, and the
-     * developer console once it exists. Lives outside the scene's container
-     * so switching scenes does not clear it and scene hit testing never
-     * sees it.
-     */
     this.debug = new UIElement({ pivot: 'top-left' });
     this.debug.game = game;
     this.debug.mounted = true;
@@ -60,48 +77,35 @@ export class ScreenStack {
     });
     this.debug.contains = () => false;
 
-    /**
-     * Screens animating out. They still draw — that is what an exit
-     * animation is — but are not on `screens`, so they are not the top, take
-     * no input and hold no pause.
-     * @type {import('./screen.js').UIScreen[]}
-     */
     this.exiting = [];
 
-    /** What the pointer is over in the debug layer or the top screen. */
     this.hovered = null;
-    /** Pause state to restore when the last pausing screen leaves. */
     this.resumeOnEmpty = false;
     this.pauseDepth = 0;
   }
 
   /** The topmost screen, or null. */
-  get top() {
+  get top(): UIScreen | null {
     return this.screens[this.screens.length - 1] ?? null;
   }
 
   /** Whether any screen blocks input, which is what "a menu is open" means. */
-  get capturesInput() {
+  get capturesInput(): boolean {
     return this.screens.some((screen) => screen.blocking);
   }
 
   /** Whether a screen with this name is on the stack. */
-  has(name) {
+  has(name: string): boolean {
     return this.screens.some((screen) => screen.name === name);
   }
 
   /** The screen with this name, if any. */
-  get(name) {
+  get(name: string): UIScreen | null {
     return this.screens.find((screen) => screen.name === name) ?? null;
   }
 
-  /**
-   * Push a screen on top of whatever is showing.
-   * @template {import('./screen.js').UIScreen} T
-   * @param {T} screen
-   * @returns {T}
-   */
-  push(screen) {
+  /** Push a screen on top of whatever is showing. */
+  push<T extends UIScreen>(screen: T): T {
     if (this.screens.includes(screen)) return screen;
     // Pushing something that is still animating out cancels the exit: the
     // player changed their mind, and it should come back rather than
@@ -133,19 +137,17 @@ export class ScreenStack {
 
   /**
    * Pop the top screen.
-   * @returns {import('./screen.js').UIScreen|null} The screen that left
+   *
+   * @returns The screen that left
    */
-  pop() {
+  pop(): UIScreen | null {
     return this.remove(this.top);
   }
 
-  /**
-   * Remove a specific screen, wherever it sits.
-   * @param {import('./screen.js').UIScreen|null} screen
-   */
-  remove(screen, { animate = true } = {}) {
+  /** Remove a specific screen, wherever it sits. */
+  remove(screen: UIScreen | null, { animate = true }: { animate?: boolean } = {}): UIScreen | null {
     const index = screen ? this.screens.indexOf(screen) : -1;
-    if (index < 0) return null;
+    if (!screen || index < 0) return null;
 
     screen.onExit();
     this.screens.splice(index, 1);
@@ -184,7 +186,7 @@ export class ScreenStack {
   }
 
   /** Final teardown once nothing is animating it. */
-  #detach(screen) {
+  #detach(screen: UIScreen): void {
     screen.owner = null;
     screen.mounted = false;
     screen.phase = 'open';
@@ -192,7 +194,7 @@ export class ScreenStack {
   }
 
   /** Stop animating a screen out, because it is being pushed again. */
-  #dropExiting(screen) {
+  #dropExiting(screen: UIScreen): void {
     const index = this.exiting.indexOf(screen);
     if (index < 0) return;
     this.exiting.splice(index, 1);
@@ -200,13 +202,13 @@ export class ScreenStack {
   }
 
   /** Replace the top screen, for a sideways move that should not deepen the stack. */
-  replace(screen) {
+  replace<T extends UIScreen>(screen: T): T {
     this.pop();
     return this.push(screen);
   }
 
   /** Pop until the named screen is on top. Does nothing if it is not on the stack. */
-  popTo(name) {
+  popTo(name: string): UIScreen | null {
     if (!this.has(name)) return null;
     while (this.top && this.top.name !== name) this.pop();
     return this.top;
@@ -216,7 +218,7 @@ export class ScreenStack {
    * Pop everything, without animating. Used by teardown, where there is no
    * next frame for an exit to play in.
    */
-  clear() {
+  clear(): void {
     while (this.screens.length) this.remove(this.top, { animate: false });
     for (const screen of [...this.exiting]) {
       this.game.motion.cancel(screen);
@@ -227,14 +229,14 @@ export class ScreenStack {
 
   // === Per-frame ===
 
-  update(deltaTime) {
+  update(deltaTime: number): void {
     // A copy, because a screen's update may push or pop.
     for (const screen of [...this.exiting]) screen.updateTree(deltaTime);
     for (const screen of [...this.screens]) screen.updateTree(deltaTime);
     this.debug.updateTree(deltaTime);
   }
 
-  draw(deltaTime) {
+  draw(deltaTime: number): void {
     // Leaving screens draw beneath the live ones, so a replacement arrives
     // over the thing it replaced rather than under it.
     for (const screen of this.exiting) screen.drawTree(deltaTime);
@@ -243,7 +245,7 @@ export class ScreenStack {
   }
 
   /** Whether there is anything at all to draw. */
-  get isEmpty() {
+  get isEmpty(): boolean {
     return this.screens.length === 0 && this.exiting.length === 0 &&
       this.debug.children.length === 0;
   }
@@ -256,7 +258,7 @@ export class ScreenStack {
    * drawn over it. A 3D world has its own post stack and no screen blur
    * yet; there the scrim carries the separation alone.
    */
-  #applyWorldEffects() {
+  #applyWorldEffects(): void {
     const renderer = this.game.renderer;
     if (renderer.dimensions === 3) return;
 
@@ -265,7 +267,8 @@ export class ScreenStack {
     if (blur === this.appliedBlur) return;
     this.appliedBlur = blur;
 
-    const existing = renderer.postEffects ?? null;
+    // Only a 2D backend keeps a post pass to read back.
+    const existing = (renderer as { postEffects?: PostEffects | null }).postEffects ?? null;
     if (blur > 0) {
       renderer.setPostEffects({ ...existing, blur: { strength: blur } });
     } else if (existing) {
@@ -281,9 +284,8 @@ export class ScreenStack {
    *
    * Called by the input router's overlay band, before the scene's UI and the
    * world see anything.
-   * @param {object} event
    */
-  handleInput(event) {
+  handleInput(event: RoutedEvent): void {
     // Debug children holding `captureAll` — the developer console, a menu's
     // hotkey — see every event before anything else, position
     // notwithstanding: a console that cannot take keys away from the game is
@@ -303,7 +305,7 @@ export class ScreenStack {
     }
 
     for (let i = this.screens.length - 1; i >= 0; i--) {
-      this.screens[i].handleInput(event);
+      this.screens[i]!.handleInput(event);
       if (event.consumed) return;
     }
   }
@@ -313,12 +315,12 @@ export class ScreenStack {
    * gated on `visible`: the console is hidden while closed but still owns
    * its own hotkey, which otherwise a blocking screen would eat first.
    */
-  #captureAllTargets() {
+  #captureAllTargets(): UIElement[] {
     return this.debug.children.filter((child) => child.captureAll);
   }
 
   /** Whether any screen is still animating in or out. */
-  get isTransitioning() {
+  get isTransitioning(): boolean {
     return this.exiting.length > 0 ||
       this.screens.some((screen) => screen.phase === 'entering');
   }
@@ -326,36 +328,36 @@ export class ScreenStack {
   /**
    * Recompute what the pointer is over, across the debug layer and the top
    * screen. Mirrors the router's own hover pass, but inside this band.
-   * @param {object} event
    */
-  updateHover(event) {
+  updateHover(event: RoutedEvent): UIElement | null {
     const target = this.#debugTarget(event) ?? this.#screenTarget(event);
     this.#setHovered(target);
     return target;
   }
 
   /** Whether this band owns the pointer, so nothing below shows hover. */
-  ownsPointer(event) {
+  ownsPointer(event: RoutedEvent): boolean {
     if (this.#debugTarget(event)) return true;
     return this.capturesInput;
   }
 
-  #debugTarget(event) {
+  #debugTarget(event: RoutedEvent): UIElement | null {
     if (!event.ui) return null;
     return this.debug.hitTest(event.ui.x, event.ui.y);
   }
 
-  #screenTarget(event) {
+  #screenTarget(event: RoutedEvent): UIElement | null {
     if (!event.ui) return null;
     for (let i = this.screens.length - 1; i >= 0; i--) {
-      const hit = this.screens[i].hitTest(event.ui.x, event.ui.y);
+      const screen = this.screens[i]!;
+      const hit = screen.hitTest(event.ui.x, event.ui.y);
       if (hit) return hit;
-      if (this.screens[i].blocking) return null;
+      if (screen.blocking) return null;
     }
     return null;
   }
 
-  #setHovered(target) {
+  #setHovered(target: UIElement | null): void {
     if (target === this.hovered) return;
     const previous = this.hovered;
     this.hovered = target;
@@ -383,15 +385,15 @@ export class ScreenStack {
     }
   }
 
-  destroy() {
+  destroy(): void {
     this.clear();
     this.debug.destroy();
     this.hovered = null;
   }
 }
 
-function isUnder(root, element) {
-  for (let node = element; node; node = node.parent) {
+function isUnder(root: UIElement, element: UIElement): boolean {
+  for (let node: UIElement | null = element; node; node = node.parent) {
     if (node === root) return true;
   }
   return false;

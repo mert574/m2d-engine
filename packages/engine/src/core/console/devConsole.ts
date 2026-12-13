@@ -1,4 +1,8 @@
-import { UIElement } from '../ui/uiElement.js';
+import { UIElement } from '../ui/uiElement.ts';
+import type { TextStyle } from '../renderers/baseRenderer.ts';
+import type { RoutedEvent } from '../input/router.ts';
+import type { M2D } from '../m2d.js';
+import type { CommandIO } from './commands.ts';
 
 /**
  * The drop-down developer console.
@@ -36,8 +40,25 @@ const MAX_LINES = 400;
 /** Input history kept. */
 const MAX_HISTORY = 64;
 
+/** What a line of scrollback is, which decides its colour. */
+export type LineKind = 'input' | 'print' | 'warn' | 'error' | 'debug';
+
+/** One line of scrollback. */
+export interface ConsoleLine {
+  text: string;
+  kind: LineKind;
+}
+
+/** A `console` method, marked while a dev console is wrapping it. */
+type ConsoleMethod = ((...args: unknown[]) => void) & { __m2dConsole?: boolean };
+
+/** The `console` methods mirrored into the scrollback. */
+const CAPTURED = Object.freeze({
+  log: 'print', info: 'print', debug: 'debug', warn: 'warn', error: 'error'
+} satisfies Partial<Record<keyof Console, LineKind>>);
+
 /** Colour per line kind. */
-const LINE_COLORS = Object.freeze({
+const LINE_COLORS: Readonly<Record<LineKind, string>> = Object.freeze({
   input: '$color.text.accent',
   print: '$color.text.secondary',
   warn: '$color.status.warning',
@@ -45,15 +66,44 @@ const LINE_COLORS = Object.freeze({
   debug: '$color.text.muted'
 });
 
+export interface DevConsoleOptions {
+  /** Physical key that toggles. Default `'Backquote'`. */
+  hotkey?: string;
+  /** Share of the screen it drops over. Default `0.45`. */
+  coverage?: number;
+  /** Mirror `console.*` here. Default `true`. */
+  captureConsole?: boolean;
+}
+
 export class DevConsole extends UIElement {
-  /**
-   * @param {import('../m2d.js').M2D} game
-   * @param {Object} [options]
-   * @param {string} [options.hotkey='Backquote'] - Physical key that toggles
-   * @param {number} [options.coverage=0.45] - Share of the screen it drops over
-   * @param {boolean} [options.captureConsole=true] - Mirror `console.*` here
-   */
-  constructor(game, options = {}) {
+  declare game: M2D;
+  hotkey: string;
+  coverage: number;
+  isOpen: boolean;
+  lines: ConsoleLine[];
+  /** Wrapped lines, rebuilt when the width or the content changes. */
+  wrapped: ConsoleLine[];
+  wrappedWidth: number;
+  wrappedCount: number;
+  /** How many wrapped lines up from the bottom the view is scrolled. */
+  scroll: number;
+  input: string;
+  caret: number;
+  history: string[];
+  historyIndex: number;
+  /** The line being typed when history browsing began. */
+  pendingInput: string;
+  blinkClock: number;
+  /** Fixed metrics; the console is a terminal, not a themed component. */
+  lineHeight: number;
+  fontSize: number;
+  pad: number;
+  /** How a command talks back, without knowing about wrapping or kinds. */
+  io: CommandIO;
+  /** Restorers for the wrapped console.* methods. */
+  restores: Array<() => void>;
+
+  constructor(game: M2D, options: DevConsoleOptions = {}) {
     super({ pivot: 'top-left' });
     this.game = game;
     this.hotkey = options.hotkey ?? 'Backquote';
@@ -68,25 +118,19 @@ export class DevConsole extends UIElement {
      */
     this.captureAll = true;
 
-    /** @type {Array<{text: string, kind: string}>} */
     this.lines = [];
-    /** Wrapped lines, rebuilt when the width or the content changes. */
     this.wrapped = [];
     this.wrappedWidth = 0;
     this.wrappedCount = 0;
-    /** How many wrapped lines up from the bottom the view is scrolled. */
     this.scroll = 0;
 
     this.input = '';
     this.caret = 0;
-    /** @type {string[]} */
     this.history = [];
     this.historyIndex = -1;
-    /** The line being typed when history browsing began. */
     this.pendingInput = '';
     this.blinkClock = 0;
 
-    /** Fixed metrics; the console is a terminal, not a themed component. */
     this.lineHeight = 16;
     this.fontSize = 12;
     this.pad = 10;
@@ -102,19 +146,18 @@ export class DevConsole extends UIElement {
       clear: () => this.clearLines()
     };
 
-    /** Restorers for the wrapped console.* methods. @type {Function[]} */
     this.restores = [];
     if (options.captureConsole ?? true) this.#captureConsole();
 
     game.ui.debug.add(this);
     this.visible = false;
 
-    this.append(`m2d console — 'help' lists commands, Tab completes, ${game.input.keyLabel(this.hotkey)} closes`, 'debug');
+    this.append(`m2d console — 'help' lists commands, Tab completes, ${game.input!.keyLabel(this.hotkey)} closes`, 'debug');
   }
 
   // === Lifecycle ===
 
-  open() {
+  open(): void {
     if (this.isOpen) return;
     this.isOpen = true;
     this.visible = true;
@@ -127,7 +170,7 @@ export class DevConsole extends UIElement {
     });
   }
 
-  close() {
+  close(): void {
     if (!this.isOpen) return;
     this.isOpen = false;
     // `captureAll` stays: it is how the hotkey reaches a closed console at
@@ -143,12 +186,12 @@ export class DevConsole extends UIElement {
     });
   }
 
-  toggle() {
+  toggle(): void {
     if (this.isOpen) this.close();
     else this.open();
   }
 
-  destroy() {
+  override destroy(): void {
     this.captureAll = false;
     for (const restore of this.restores) restore();
     this.restores = [];
@@ -158,16 +201,12 @@ export class DevConsole extends UIElement {
   // === Output ===
 
   /** Panel height at the current coverage, in UI units. */
-  get panelHeight() {
+  get panelHeight(): number {
     return Math.round((this.game.uiRenderer?.height ?? 0) * this.coverage);
   }
 
-  /**
-   * Add one line to the scrollback.
-   * @param {string} text
-   * @param {'input'|'print'|'warn'|'error'|'debug'} [kind='print']
-   */
-  append(text, kind = 'print') {
+  /** Add one line to the scrollback. */
+  append(text: string, kind: LineKind = 'print'): void {
     // Multi-line payloads (a stack trace) become one scrollback line each.
     for (const part of String(text).split('\n')) {
       this.lines.push({ text: part, kind });
@@ -180,7 +219,7 @@ export class DevConsole extends UIElement {
     this.wrappedCount = -1;
   }
 
-  clearLines() {
+  clearLines(): void {
     this.lines = [];
     this.wrapped = [];
     this.wrappedCount = 0;
@@ -188,7 +227,7 @@ export class DevConsole extends UIElement {
   }
 
   /** Run one line as if typed. Public so games and tests can script it. */
-  execute(line) {
+  execute(line: string): void {
     const text = line.trim();
     if (!text) return;
     this.append(`> ${text}`, 'input');
@@ -202,7 +241,7 @@ export class DevConsole extends UIElement {
 
   // === Input ===
 
-  handleInput(event) {
+  override handleInput(event: RoutedEvent): void {
     // The one thing a closed console reacts to.
     if (!this.isOpen) {
       if (event.type === 'keydown' && event.code === this.hotkey) {
@@ -224,7 +263,7 @@ export class DevConsole extends UIElement {
 
     if (event.type === 'scroll') {
       if (this.#inPanel(event.ui)) {
-        this.#scrollBy(event.scroll.y > 0 ? -3 : 3);
+        this.#scrollBy(event.scroll!.y > 0 ? -3 : 3);
         event.consume();
       }
       return;
@@ -238,11 +277,11 @@ export class DevConsole extends UIElement {
     }
   }
 
-  #inPanel(point) {
+  #inPanel(point: { y: number }): boolean {
     return point.y <= this.offsetY + this.panelHeight;
   }
 
-  #onKey(event) {
+  #onKey(event: RoutedEvent): void {
     this.blinkClock = 0;
 
     switch (event.code) {
@@ -308,7 +347,7 @@ export class DevConsole extends UIElement {
     }
   }
 
-  #browseHistory(direction) {
+  #browseHistory(direction: -1 | 1): void {
     if (this.history.length === 0) return;
 
     if (this.historyIndex === -1) {
@@ -325,12 +364,12 @@ export class DevConsole extends UIElement {
       this.input = this.pendingInput;
     } else {
       this.historyIndex = Math.max(0, this.historyIndex);
-      this.input = this.history[this.historyIndex];
+      this.input = this.history[this.historyIndex]!;
     }
     this.caret = this.input.length;
   }
 
-  #complete() {
+  #complete(): void {
     const head = this.input.slice(0, this.caret);
     const tail = this.input.slice(this.caret);
     const { completions, prefix } = this.game.commands.complete(head);
@@ -355,23 +394,23 @@ export class DevConsole extends UIElement {
     this.append(completions.join('   '), 'debug');
   }
 
-  #scrollBy(lines) {
+  #scrollBy(lines: number): void {
     const max = Math.max(0, this.#wrappedLines().length - this.#visibleLines());
     this.scroll = Math.max(0, Math.min(max, this.scroll + lines));
   }
 
   // === console.* capture ===
 
-  #captureConsole() {
+  #captureConsole(): void {
     if (typeof console === 'undefined') return;
-    const kinds = { log: 'print', info: 'print', debug: 'debug', warn: 'warn', error: 'error' };
-    for (const [method, kind] of Object.entries(kinds)) {
-      const original = console[method];
+    for (const method of Object.keys(CAPTURED) as Array<keyof typeof CAPTURED>) {
+      const kind = CAPTURED[method];
+      const original: ConsoleMethod = console[method];
       // The first mounted console wins. Without this, every engine
       // constructed on one page (or in one test file) would add another
       // layer of wrapping to the same global functions.
       if (typeof original !== 'function' || original.__m2dConsole) continue;
-      const wrapped = (...args) => {
+      const wrapped: ConsoleMethod = (...args) => {
         original.apply(console, args);
         this.append(args.map(stringify).join(' '), kind);
       };
@@ -383,7 +422,7 @@ export class DevConsole extends UIElement {
 
   // === Rendering ===
 
-  update(deltaTime) {
+  override update(deltaTime: number): void {
     if (this.visible) this.blinkClock += deltaTime;
     // A real frame, so the stack's hover pass sees the panel and nothing
     // underneath shows a hover state through it.
@@ -391,21 +430,26 @@ export class DevConsole extends UIElement {
     this.height = this.panelHeight;
   }
 
-  #visibleLines() {
+  /** The face its columns line up in. */
+  get #mono(): string | undefined {
+    return this.theme?.get('font.mono') as string | undefined;
+  }
+
+  #visibleLines(): number {
     const logHeight = this.panelHeight - this.pad * 2 - this.lineHeight - 8;
     return Math.max(1, Math.floor(logHeight / this.lineHeight));
   }
 
   /** Scrollback wrapped to the current width, cached until either changes. */
-  #wrappedLines() {
+  #wrappedLines(): ConsoleLine[] {
     const width = (this.game.uiRenderer?.width ?? 0) - this.pad * 2;
     if (this.wrappedWidth === width && this.wrappedCount === this.lines.length &&
         this.wrappedCount !== -1) {
       return this.wrapped;
     }
 
-    const style = { fontSize: this.fontSize, fontFamily: this.theme?.get('font.mono') };
-    const out = [];
+    const style = { fontSize: this.fontSize, fontFamily: this.#mono };
+    const out: ConsoleLine[] = [];
     for (const line of this.lines) {
       if (line.text === '') {
         out.push({ text: '', kind: line.kind });
@@ -430,7 +474,7 @@ export class DevConsole extends UIElement {
    * string's measure and refined, rather than measured per character — the
    * console can hold hundreds of lines and this runs on every re-wrap.
    */
-  #fit(text, width, style) {
+  #fit(text: string, width: number, style: TextStyle): number {
     const total = this.paint.measureText(text, style).width;
     if (total <= width) return text.length;
     let take = Math.max(1, Math.floor((text.length * width) / total));
@@ -440,13 +484,13 @@ export class DevConsole extends UIElement {
     return take;
   }
 
-  draw() {
+  override draw(): void {
     if (!this.game || !this.visible) return;
     const ui = this.paint;
     const width = ui.width;
     const height = this.panelHeight;
     const top = this.offsetY;
-    const mono = this.theme?.get('font.mono');
+    const mono = this.#mono;
 
     ui.drawRect({
       x: 0, y: top, width, height,
@@ -464,7 +508,7 @@ export class DevConsole extends UIElement {
     const end = wrapped.length - this.scroll;
     const start = Math.max(0, end - visible);
     for (let i = start; i < end; i++) {
-      const line = wrapped[i];
+      const line = wrapped[i]!;
       ui.drawText({
         text: line.text,
         x: this.pad,
@@ -517,7 +561,7 @@ export class DevConsole extends UIElement {
   }
 }
 
-function commonPrefix(items) {
+function commonPrefix(items: string[]): string {
   let prefix = items[0] ?? '';
   for (const item of items) {
     let length = 0;
@@ -527,7 +571,7 @@ function commonPrefix(items) {
   return prefix;
 }
 
-function stringify(value) {
+function stringify(value: unknown): string {
   if (typeof value === 'string') return value;
   if (value instanceof Error) return value.message;
   try {

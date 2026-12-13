@@ -1,4 +1,42 @@
-import { UIElement } from './uiElement.js';
+import { UIElement } from './uiElement.ts';
+import type { Box, UIElementOptions } from './uiElement.ts';
+import type { TextAlign } from './text.ts';
+import type { RoutedEvent } from '../input/router.ts';
+
+/** How a menu item shows that it is selected. */
+export type MenuItemVariant = 'bar' | 'bracket' | 'underline' | 'block' | 'dot';
+
+export interface UIMenuItemOptions extends UIElementOptions {
+  /** Default `''`. */
+  text?: string;
+  onSelect?: (event: RoutedEvent) => void;
+  /** Default `44`. */
+  height?: number;
+  /** Default `true`. */
+  uppercase?: boolean;
+  /** How far the line steps right when selected, in UI units. Default `14`. */
+  indent?: number;
+  /** Width of the selection bar. Default `3`. */
+  barWidth?: number;
+  /** `'left'` or `'center'`. Default `'left'`. */
+  align?: TextAlign;
+  /** Default `'$font.size.subheading'`. */
+  fontSize?: string | number;
+  /** Default `'$font.weight.medium'`. */
+  fontWeight?: string;
+  /** Default `'$font.tracking.wide'`. */
+  letterSpacing?: number | string;
+  /** Resting label colour. */
+  color?: string;
+  /** Selected label colour. */
+  selectedColor?: string;
+  /** The accent: the bar, the brackets, the rule, the block. */
+  barColor?: string;
+  /** Default `'bar'`. */
+  variant?: MenuItemVariant;
+  /** Defaults to the theme's UI face. */
+  fontFamily?: string;
+}
 
 /**
  * One line in a game menu.
@@ -38,25 +76,30 @@ import { UIElement } from './uiElement.js';
  * d-pad light up the same line in the same way.
  */
 export class UIMenuItem extends UIElement {
+  text: string;
+  onSelect: ((event: RoutedEvent) => void) | null;
+  uppercase: boolean;
+  indent: number;
+  barWidth: number;
+  align: TextAlign;
+  fontSize: string | number;
+  fontWeight: string;
+  letterSpacing: number | string;
+  color: string;
+  selectedColor: string;
+  barColor: string;
+  variant: MenuItemVariant;
+  /** A halo around the label, 0..1; a scene's `glow` select effect drives it. */
+  glow: number;
   /**
-   * @param {Object} [options] - `UIElement` options, plus:
-   * @param {string} [options.text='']
-   * @param {(event: object) => void} [options.onSelect]
-   * @param {number} [options.height=44]
-   * @param {boolean} [options.uppercase=true]
-   * @param {number} [options.indent=14] - How far the line steps right when
-   *   selected, in UI units
-   * @param {number} [options.barWidth=3] - Width of the selection bar
-   * @param {string} [options.align='left'] - `'left'` or `'center'`
-   * @param {string|number} [options.fontSize='$font.size.subheading']
-   * @param {string} [options.fontWeight='$font.weight.medium']
-   * @param {number|string} [options.letterSpacing='$font.tracking.wide']
-   * @param {string} [options.color] - Resting label colour
-   * @param {string} [options.selectedColor] - Selected label colour
-   * @param {string} [options.barColor] - The accent: the bar, the brackets, the rule, the block
-   * @param {'bar'|'bracket'|'underline'|'block'|'dot'} [options.variant='bar']
+   * How far along the selection animation this item is, 0..1. Driven here
+   * rather than by the motion manager because it is a continuous response
+   * to a state that can flip back at any moment, not a one-shot.
    */
-  constructor(options = {}) {
+  selectedAmount: number;
+  fontFamily?: string;
+
+  constructor(options: UIMenuItemOptions = {}) {
     super({ pivot: 'top-left', height: 44, focusable: true, ...options });
 
     this.text = options.text ?? '';
@@ -74,23 +117,17 @@ export class UIMenuItem extends UIElement {
     this.barColor = options.barColor ?? '$color.accent.default';
     this.variant = options.variant ?? 'bar';
     if (options.fontFamily) this.fontFamily = options.fontFamily;
-    /** A halo around the label, 0..1; a scene's `glow` select effect drives it. */
     this.glow = 0;
 
-    /**
-     * How far along the selection animation this item is, 0..1. Driven here
-     * rather than by the motion manager because it is a continuous response
-     * to a state that can flip back at any moment, not a one-shot.
-     */
     this.selectedAmount = 0;
   }
 
   /** Whether this is the line that Enter or a click would take. */
-  get isSelected() {
+  get isSelected(): boolean {
     return (this.isHovered || this.isFocused) && this.enabled;
   }
 
-  update(deltaTime) {
+  override update(deltaTime: number): void {
     // Eased by approach rather than linearly, so reversing mid-slide does
     // not visibly kink.
     const target = this.isSelected ? 1 : 0;
@@ -99,7 +136,7 @@ export class UIMenuItem extends UIElement {
     if (Math.abs(target - this.selectedAmount) < 0.005) this.selectedAmount = target;
   }
 
-  draw() {
+  override draw(): void {
     if (!this.game) return;
     const frame = this.frame;
     const amount = this.selectedAmount;
@@ -132,12 +169,15 @@ export class UIMenuItem extends UIElement {
   }
 
   /** The variant's mark of selection, eased in by `amount`. */
-  #drawSelection(frame, { textLeft, width, middle, amount }) {
+  #drawSelection(
+    frame: Box,
+    { textLeft, width, middle, amount }: { textLeft: number; width: number; middle: number; amount: number }
+  ): void {
     const paint = this.paint;
     switch (this.variant) {
       case 'bracket': {
         const gap = 10 + 8 * (1 - amount);
-        const style = { fontSize: this.fontSize, fontWeight: this.fontWeight, fillStyle: this.barColor, textBaseline: 'middle', globalAlpha: amount };
+        const style = { fontSize: this.fontSize, fontWeight: this.fontWeight, fillStyle: this.barColor, textBaseline: 'middle' as const, globalAlpha: amount };
         paint.drawText({ ...style, text: '›', x: textLeft - gap, y: middle, textAlign: 'right' });
         paint.drawText({ ...style, text: '‹', x: textLeft + width + gap, y: middle, textAlign: 'left' });
         break;
@@ -163,15 +203,15 @@ export class UIMenuItem extends UIElement {
     }
   }
 
-  onHover() {
+  override onHover(): void {
     this.paint.setCursor('pointer');
   }
 
-  onHoverEnd() {
+  override onHoverEnd(): void {
     this.paint.setCursor('default');
   }
 
-  onClick(event) {
+  override onClick(event: RoutedEvent): void {
     this.onSelect?.(event);
   }
 }

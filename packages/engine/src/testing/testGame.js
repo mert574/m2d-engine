@@ -7,12 +7,12 @@ import { WorldEvents } from '../core/events.ts';
 import { Camera } from '../core/camera.ts';
 import { InputManager } from '../core/input/index.ts';
 import { viewToUI } from '../core/viewport.ts';
-import { createTheme } from '../core/ui/theme.js';
-import { ScreenStack } from '../core/ui/screenStack.js';
-import { MotionManager } from '../core/ui/motion.js';
-import { CVarRegistry } from '../core/console/cvars.js';
+import { createTheme } from '../core/ui/theme.ts';
+import { ScreenStack } from '../core/ui/screenStack.ts';
+import { MotionManager } from '../core/ui/motion.ts';
+import { CVarRegistry } from '../core/console/cvars.ts';
 import { CollisionLayers } from '../core/collisionLayers.ts';
-import { CommandRegistry } from '../core/console/commands.js';
+import { CommandRegistry } from '../core/console/commands.ts';
 import { Time } from '../core/time.ts';
 import { Rng } from '../core/rng.ts';
 

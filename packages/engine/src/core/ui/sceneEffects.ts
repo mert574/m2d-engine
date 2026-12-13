@@ -1,4 +1,54 @@
-import { resolveTransition, transitionTiming } from './transitions.js';
+import { resolveTransition, transitionTiming } from './transitions.ts';
+import type { MotionManager, MotionValues, Tween } from './motion.ts';
+import type { Easing } from './theme.ts';
+import type { UIElement } from './uiElement.ts';
+import type { M2D } from '../m2d.js';
+
+/** One motion of an element, as its document gives it. */
+interface ElementMotion {
+  motion?: string;
+  duration?: number;
+  delay?: number;
+}
+
+/** An element's `effects` block. */
+interface ElementEffects {
+  enter?: ElementMotion;
+  exit?: ElementMotion;
+  select?: string;
+}
+
+/** What this reads of a UI scene's document; sceneSchema.js describes all of it. */
+interface UISceneMotion {
+  elements?: Array<{ id: string; x?: number; y?: number; effects?: ElementEffects }>;
+  stagger?: number;
+  transition?: { enter?: string; exit?: string; duration?: number };
+}
+
+/** Any element, with the members only some kinds have. */
+type AnimatedElement = UIElement & {
+  text?: string;
+  /** The whole text, while some of it is typed out. */
+  typedText?: string;
+  glow?: number;
+  readonly isSelected?: boolean;
+};
+
+/** Where the document puts an element. */
+interface Rest {
+  x: number;
+  y: number;
+}
+
+/** An element with effects, and where its select effect is. */
+interface EffectEntry {
+  element: AnimatedElement;
+  effects: ElementEffects;
+  rest: Rest;
+  amount: number;
+  shake: number;
+  time: number;
+}
 
 /**
  * A UI scene's motion from its data: each element's `effects` (how it
@@ -25,7 +75,7 @@ const SLIDE = 56;
 const DROP = 90;
 
 /** A little past the end and back: an element that drops in and settles. */
-const settle = (t) => 1 + 2.70158 * Math.pow(t - 1, 3) + 1.70158 * Math.pow(t - 1, 2);
+const settle: Easing = (t) => 1 + 2.70158 * Math.pow(t - 1, 3) + 1.70158 * Math.pow(t - 1, 2);
 
 /** Where each motion starts an entering element (or ends a leaving one), from its resting values. */
 const MOTION_OFFSETS = {
@@ -36,28 +86,27 @@ const MOTION_OFFSETS = {
   'slide-right': (rest) => ({ opacity: 0, offsetX: rest.x - SLIDE }),
   scale: () => ({ opacity: 0, scaleX: 0.85, scaleY: 0.85 }),
   drop: (rest) => ({ opacity: 0, offsetY: rest.y - DROP })
-};
+} satisfies Record<string, (rest: Rest) => MotionValues>;
 
 /** Longest a scene waits for its exits before switching anyway. */
 const MAX_EXIT = 1.5;
 
 export class SceneEffects {
-  /**
-   * @param {import('../m2d.js').M2D} game
-   * @param {object} config - The UI scene document, loaded
-   * @param {Map<string, import('./uiElement.js').UIElement>} built - Element by id
-   * @param {import('./uiElement.js').UIElement} root - The scene's container
-   */
-  constructor(game, config, built, root) {
+  game: M2D;
+  config: UISceneMotion;
+  root: UIElement;
+  /** Each element with effects, with its resting position and its select state. */
+  entries: EffectEntry[];
+
+  constructor(game: M2D, config: UISceneMotion, built: Map<string, UIElement>, root: UIElement) {
     this.game = game;
     this.config = config;
     this.root = root;
-    /** Each element with effects, with its resting position and its select state. */
     this.entries = (config.elements ?? [])
       .filter((element) => element.effects && built.has(element.id))
       .map((element) => ({
-        element: built.get(element.id),
-        effects: element.effects,
+        element: built.get(element.id)!,
+        effects: element.effects!,
         rest: { x: element.x ?? 0, y: element.y ?? 0 },
         amount: 0,
         shake: 0,
@@ -65,12 +114,12 @@ export class SceneEffects {
       }));
   }
 
-  get #motion() {
+  get #motion(): MotionManager {
     return this.game.motion;
   }
 
   /** Play the scene's transition and every element's entrance, staggered in document order. */
-  enter() {
+  enter(): void {
     const timing = transitionTiming(this.game.theme, { duration: this.config.transition?.duration });
     resolveTransition(this.config.transition?.enter ?? 'none').enter(this.root, this.#motion, timing);
     const stagger = this.config.stagger ?? 0;
@@ -87,10 +136,9 @@ export class SceneEffects {
    * Play every exit and the scene's leaving transition; resolves when
    * they are done (or after a moment, whatever happens), so the switch
    * that asked can go on. Null when nothing leaves.
-   * @returns {Promise<void>|null}
    */
-  exit() {
-    const waits = [];
+  exit(): Promise<void> | null {
+    const waits: Array<Tween | null> = [];
     const timing = transitionTiming(this.game.theme, { duration: this.config.transition?.duration });
     const leaving = resolveTransition(this.config.transition?.exit ?? 'none').exit(this.root, this.#motion, timing);
     if (leaving) waits.push(leaving);
@@ -99,20 +147,22 @@ export class SceneEffects {
       if (exit) waits.push(this.#play(entry, exit, { delay: exit.delay ?? 0, entering: false }));
     }
     // A motion with nothing to animate (typing out an element with no text) gives no tween.
-    const tweens = waits.filter(Boolean);
+    const tweens = waits.filter((tween) => tween !== null);
     if (!tweens.length) return null;
     return Promise.race([
-      Promise.all(tweens.map((tween) => new Promise((resolve) => tween.whenComplete(resolve)))),
-      new Promise((resolve) => this.game.time?.after?.(MAX_EXIT, resolve, { unscaled: true }) ?? setTimeout(resolve, MAX_EXIT * 1000))
+      Promise.all(tweens.map((tween) => new Promise<void>((resolve) => { tween.whenComplete(() => resolve()); }))),
+      new Promise<void>((resolve) => this.game.time?.after?.(MAX_EXIT, resolve, { unscaled: true }) ?? setTimeout(resolve, MAX_EXIT * 1000))
     ]).then(() => undefined);
   }
 
   /** One motion on one element; returns the tween to wait on. */
-  #play(entry, { motion, duration }, { delay, entering }) {
+  #play(
+    entry: EffectEntry, { motion, duration }: ElementMotion, { delay, entering }: { delay: number; entering: boolean }
+  ): Tween | null {
     const element = entry.element;
     const seconds = duration ?? 0.32;
     if (motion === 'type') return this.#type(element, seconds, delay, entering);
-    const offsets = (MOTION_OFFSETS[motion] ?? MOTION_OFFSETS.fade)(entry.rest);
+    const offsets = ((MOTION_OFFSETS as Record<string, ((rest: Rest) => MotionValues) | undefined>)[String(motion)] ?? MOTION_OFFSETS.fade)(entry.rest);
     const easing = motion === 'drop' && entering ? settle : undefined;
     return entering
       ? this.#motion.from(element, offsets, { duration: seconds, delay, ...(easing && { easing }) })
@@ -120,7 +170,7 @@ export class SceneEffects {
   }
 
   /** Type an element's text out (or erase it), a character at a time. */
-  #type(element, seconds, delay, entering) {
+  #type(element: AnimatedElement, seconds: number, delay: number, entering: boolean): Tween | null {
     if (typeof element.text !== 'string') return null;
     const full = element.typedText ?? element.text;
     element.typedText = full;
@@ -133,7 +183,7 @@ export class SceneEffects {
   }
 
   /** One frame: each element's select effect follows whether it is selected. */
-  update(deltaTime) {
+  update(deltaTime: number): void {
     for (const entry of this.entries) {
       const effect = entry.effects.select;
       if (!effect || effect === 'none') continue;
@@ -150,7 +200,7 @@ export class SceneEffects {
     }
   }
 
-  #apply(entry, effect) {
+  #apply(entry: EffectEntry, effect: string): void {
     const element = entry.element;
     const { amount, rest } = entry;
     switch (effect) {

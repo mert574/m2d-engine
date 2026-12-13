@@ -1,4 +1,27 @@
-import { UIElement } from '../uiElement.js';
+import { UIElement } from '../uiElement.ts';
+import type { UIElementOptions } from '../uiElement.ts';
+import type { Token } from '../theme.ts';
+
+/** How a child sits inside its cell. */
+export type CellAlign = 'start' | 'center' | 'end' | 'stretch';
+
+export interface GridOptions extends UIElementOptions {
+  /** Cells per row. Default `2`. */
+  columns?: number;
+  /**
+   * Space between cells, both directions unless `rowGap`/`columnGap`
+   * override it. Default `'$space.md'`.
+   */
+  gap?: number | Token;
+  rowGap?: number | Token;
+  columnGap?: number | Token;
+  /** Fixed cell width; defaults to the widest child. */
+  cellWidth?: number;
+  /** Fixed cell height; defaults to the tallest child. */
+  cellHeight?: number;
+  /** How a child sits inside its cell. Default `'stretch'`. */
+  align?: CellAlign;
+}
 
 /**
  * Lay children out on a fixed column grid, wrapping to new rows.
@@ -16,21 +39,15 @@ import { UIElement } from '../uiElement.js';
  * after they have had a chance to measure themselves.
  */
 export class Grid extends UIElement {
-  /**
-   * @param {Object} [options] - `UIElement` options, plus:
-   * @param {number} [options.columns=2] - Cells per row
-   * @param {number|string} [options.gap='$space.md'] - Space between cells,
-   *   both directions unless `rowGap`/`columnGap` override it
-   * @param {number|string} [options.rowGap]
-   * @param {number|string} [options.columnGap]
-   * @param {number} [options.cellWidth] - Fixed cell width; defaults to the
-   *   widest child
-   * @param {number} [options.cellHeight] - Fixed cell height; defaults to the
-   *   tallest child
-   * @param {'start'|'center'|'end'|'stretch'} [options.align='stretch'] -
-   *   How a child sits inside its cell
-   */
-  constructor(options = {}) {
+  columns: number;
+  gap: number | Token;
+  rowGap: number | Token | null;
+  columnGap: number | Token | null;
+  cellWidth: number | null;
+  cellHeight: number | null;
+  align: CellAlign;
+
+  constructor(options: GridOptions = {}) {
     super({ pivot: 'top-left', ...options });
     this.columns = Math.max(1, options.columns ?? 2);
     this.gap = options.gap ?? '$space.md';
@@ -42,17 +59,17 @@ export class Grid extends UIElement {
   }
 
   /** Children that take part in layout. */
-  get laidOut() {
+  get laidOut(): UIElement[] {
     return this.children.filter((child) => child.visible);
   }
 
-  #resolve(value, fallback) {
+  #resolve(value: number | Token | null, fallback: number): number {
     const resolved = this.theme?.resolve(value ?? fallback) ?? (value ?? fallback);
     return typeof resolved === 'number' ? resolved : 0;
   }
 
   /** Resolved cell geometry and the gaps between cells. */
-  metrics() {
+  metrics(): { width: number; height: number; columnGap: number; rowGap: number; rows: number; columns: number } {
     const children = this.laidOut;
     const columnGap = this.#resolve(this.columnGap ?? this.gap, 0);
     const rowGap = this.#resolve(this.rowGap ?? this.gap, 0);
@@ -70,7 +87,7 @@ export class Grid extends UIElement {
     return { width, height, columnGap, rowGap, rows, columns: this.columns };
   }
 
-  layout() {
+  override layout(): void {
     const children = this.laidOut;
     const m = this.metrics();
     const pad = this.padding;
@@ -103,12 +120,12 @@ export class Grid extends UIElement {
   }
 }
 
-function sizeOf(child, key) {
+function sizeOf(child: UIElement, key: 'width' | 'height'): number {
   const value = child[key];
-  return Number.isFinite(value) ? value : 0;
+  return Number.isFinite(value) ? value! : 0;
 }
 
-function offsetIn(align, cell, child) {
+function offsetIn(align: CellAlign, cell: number, child: number): number {
   switch (align) {
     case 'center': return (cell - child) / 2;
     case 'end': return cell - child;

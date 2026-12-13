@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import { createCanvasElement, installWindowStub, displayCanvas, setDisplaySize, stubDocumentListeners } from '../../../src/testing/environment.js';
 import { M2D } from '../../../src/core/m2d.js';
-import { UIElement } from '../../../src/core/ui/uiElement.js';
+import { UIElement } from '../../../src/core/ui/uiElement.ts';
 import { pointerAtClient } from '../../../src/testing/input.js';
 
 /**

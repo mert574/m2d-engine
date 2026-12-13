@@ -1,4 +1,26 @@
-import { UIElement } from './uiElement.js';
+import { UIElement } from './uiElement.ts';
+import type { UIElementOptions } from './uiElement.ts';
+import type { Token } from './theme.ts';
+import type { Style } from '../renderers/baseRenderer.ts';
+
+export interface UIRectangleOptions extends UIElementOptions {
+  /** Fill colour, token, or gradient descriptor. Default `'$color.surface.default'`. */
+  color?: Style;
+  /**
+   * Stretch over the whole UI space every draw, ignoring position and size.
+   * For backgrounds: UI space grows with the display's aspect ratio, so no
+   * fixed design-sized rect can be relied on to cover it. Default `false`.
+   */
+  fill?: boolean;
+  /** Take part in hit testing. Default `false`. */
+  interactive?: boolean;
+  /** Default `null`. */
+  borderColor?: string | null;
+  /** Default `'$border.hairline'`. */
+  borderWidth?: number | Token;
+  /** Default `0`. */
+  cornerRadius?: number | Token;
+}
 
 /**
  * A plain rectangle: a backdrop, a divider, a bar.
@@ -9,20 +31,14 @@ import { UIElement } from './uiElement.js';
  * genuinely all that is wanted.
  */
 export class UIRectangle extends UIElement {
-  /**
-   * @param {Object} [options] - `UIElement` options, plus:
-   * @param {string|Object} [options.color='$color.surface.default'] - Fill
-   *   colour, token, or gradient descriptor
-   * @param {boolean} [options.fill=false] - Stretch over the whole UI space
-   *   every draw, ignoring position and size. For backgrounds: UI space
-   *   grows with the display's aspect ratio, so no fixed design-sized rect
-   *   can be relied on to cover it
-   * @param {boolean} [options.interactive=false] - Take part in hit testing
-   * @param {string|null} [options.borderColor=null]
-   * @param {number|string} [options.borderWidth='$border.hairline']
-   * @param {number|string} [options.cornerRadius=0]
-   */
-  constructor(options = {}) {
+  color: Style;
+  fill: boolean;
+  interactive: boolean;
+  borderColor: string | null;
+  borderWidth: number | Token;
+  cornerRadius: number | Token;
+
+  constructor(options: UIRectangleOptions = {}) {
     super({ pivot: 'center', ...options });
     this.color = options.color ?? '$color.surface.default';
     this.fill = options.fill ?? false;
@@ -32,7 +48,7 @@ export class UIRectangle extends UIElement {
     this.cornerRadius = options.cornerRadius ?? 0;
   }
 
-  draw() {
+  override draw(): void {
     if (!this.game) return;
 
     const border = this.borderColor
@@ -55,7 +71,7 @@ export class UIRectangle extends UIElement {
     });
   }
 
-  contains(x, y) {
+  override contains(x: number, y: number): boolean {
     if (!this.interactive) return false;
     // A full-bleed rectangle covers the display however big it is, so its
     // own frame is not what it occupies.

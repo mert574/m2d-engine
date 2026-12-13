@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import { createCanvasElement, installWindowStub, displayCanvas, stubDocumentListeners } from '../src/testing/environment.js';
 import { RecordingRenderer } from '../src/testing/recordingRenderer.js';
 import { M2D } from '../src/core/m2d.js';
-import { UIElement } from '../src/core/ui/uiElement.js';
+import { UIElement } from '../src/core/ui/uiElement.ts';
 
 /**
  * The world overlay (`game.worldOverlay`): annotations drawn *on* the world.

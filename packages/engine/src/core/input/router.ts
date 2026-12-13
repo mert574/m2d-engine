@@ -43,9 +43,9 @@ export interface InputTarget {
 }
 
 /**
- * A built input event as the router sees it. The input manager builds the
- * full shape (core/input/inputManager, JavaScript until later this phase);
- * these are the members routing itself reads and writes.
+ * A built input event as everything it reaches sees it: what routing reads
+ * and writes, and what each kind of event carries. The input manager builds
+ * the full shape (core/input/inputManager).
  */
 export interface RoutedEvent {
   type: string;
@@ -59,6 +59,15 @@ export interface RoutedEvent {
   target?: InputTarget | null;
   dropTarget?: InputTarget | null;
   handledByUI?: boolean;
+  /** The physical key, on a key event. */
+  code?: string;
+  /** The character the player's layout produced, on a key event. */
+  key?: string;
+  /** Which pointer, on a pointer event or a gesture. */
+  pointerId?: number;
+  modifiers?: { shift: boolean; ctrl: boolean; alt: boolean; meta: boolean };
+  /** The wheel's travel, on a `scroll`. */
+  scroll?: { x: number; y: number };
   [key: string]: unknown;
 }
 
@@ -189,7 +198,7 @@ export class InputRouter {
     // any target gets a chance at it, which is the whole of "the menu blocks
     // the game". The stack decides which of its layers that is; the router
     // no longer asks each one in turn.
-    (this.game.ui as { handleInput(event: RoutedEvent): void } | null)?.handleInput(event);
+    this.game.ui?.handleInput(event);
     if (event.consumed) {
       // Tells the input manager to keep this press out of the simulation.
       event.handledByUI = true;
@@ -288,7 +297,7 @@ export class InputRouter {
     // The engine's UI resolves its own hover first. When it owns the
     // pointer — a control under it, or any blocking screen — nothing in the
     // scene or the world may show a hover state.
-    const ui = this.game.ui as { updateHover(event: RoutedEvent): void; ownsPointer(event: RoutedEvent): boolean } | null;
+    const ui = this.game.ui;
     if (ui) {
       ui.updateHover(event);
       if (ui.ownsPointer(event)) {

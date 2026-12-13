@@ -369,7 +369,7 @@ export class InputManager {
     // A blocking screen (an inventory, a dialog, the console) owns the
     // keyboard and the pointer while it is up: typing in it or holding an
     // arrow over it must not move the avatar. The tick sees nothing held.
-    if ((this.game.ui as { capturesInput?: boolean } | null)?.capturesInput) {
+    if (this.game.ui?.capturesInput) {
       this.edgesSampled = true;
       // Nothing that happened under the screen survives it.
       this.carriedPressed.clear();

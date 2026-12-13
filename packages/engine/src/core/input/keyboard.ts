@@ -52,7 +52,8 @@ export interface KeyRecord {
   kind: 'keydown' | 'keyup';
   code: string;
   key: string;
-  modifiers: { shift: boolean; ctrl: boolean; alt: boolean; meta: boolean };
+  /** None held, when omitted: an on-screen key has no modifiers. */
+  modifiers?: { shift: boolean; ctrl: boolean; alt: boolean; meta: boolean };
   time: number;
   consumed?: boolean;
 }

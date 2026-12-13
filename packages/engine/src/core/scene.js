@@ -20,19 +20,19 @@ import { Animator3D } from './animator3d.ts';
 import { Quat } from './math.ts';
 import * as mat4 from './renderers/geometry/mat4.ts';
 import { presentationGuard } from './headless.ts';
-import { Container } from './ui/container.js';
-import { FocusManager } from './ui/focus.js';
-import { UIText } from './ui/text.js';
-import { UIImage } from './ui/Image.js';
-import { UIRectangle } from './ui/Rectangle.js';
-import { UIMenuItem } from './ui/menuItem.js';
-import { UIBackdrop } from './ui/backdrop.js';
+import { Container } from './ui/container.ts';
+import { FocusManager } from './ui/focus.ts';
+import { UIText } from './ui/text.ts';
+import { UIImage } from './ui/Image.ts';
+import { UIRectangle } from './ui/Rectangle.ts';
+import { UIMenuItem } from './ui/menuItem.ts';
+import { UIBackdrop } from './ui/backdrop.ts';
 import { SpawnPoint } from '../actors/spawnPoint.ts';
 import { drawToolVolumes2D, addToolVolumes3D } from './toolVolumes.ts';
 import { drawNavMesh2D, addNavMesh3D } from './nav/navOverlay.ts';
 import { entityInView, lightInView } from './viewCull.ts';
 import { SceneValidationError } from './sceneLoader.js';
-import { SceneEffects } from './ui/sceneEffects.js';
+import { SceneEffects } from './ui/sceneEffects.ts';
 
 const ZERO = { x: 0, y: 0, z: 0 };
 
@@ -1195,7 +1195,7 @@ export class Scene {
   #buildUIElements() {
     /**
      * The built element per document id — how an editor's pick and gizmo
-     * find what a JSON element became. @type {Map<string, import('./ui/uiElement.js').UIElement>}
+     * find what a JSON element became. @type {Map<string, import('./ui/uiElement.ts').UIElement>}
      */
     this.uiById = new Map();
     if (!this.config.elements) return;

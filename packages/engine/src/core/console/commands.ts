@@ -19,44 +19,61 @@
  * while both follow the naming conventions.
  */
 
-import { positionText } from '../ui/performanceStats.js';
+import { positionText } from '../ui/performanceStats.ts';
+import type { CVarEntry, CVarRegistry, CVarValue } from './cvars.ts';
+import type { Entity } from '../entity.ts';
+import type { M2D } from '../m2d.js';
+
+/** Where a command's output goes. */
+export interface CommandIO {
+  print(text: string): void;
+  warn(text: string): void;
+  error(text: string): void;
+  /** Empties the scrollback, where there is one. */
+  clear?(): void;
+}
+
+/** What a command does, and how `help` describes it. */
+export interface CommandDefinition {
+  description?: string;
+  /** Shown by `help <name>`; the name by default. */
+  usage?: string;
+  run(args: string[], io: CommandIO): void;
+}
+
+/** A registered command. */
+export interface Command extends Required<CommandDefinition> {
+  name: string;
+}
+
+/** What `noclip` keeps on the player. */
+type NoclipEntity = Entity & { noclip?: boolean; noclipMask?: number };
 
 /**
  * Split a line into arguments, honouring double quotes, so
  * `echo "two words"` is two tokens: `echo` and `two words`.
- * @param {string} line
- * @returns {string[]}
  */
-export function tokenize(line) {
-  const out = [];
+export function tokenize(line: string): string[] {
+  const out: string[] = [];
   const pattern = /"([^"]*)"|(\S+)/g;
-  let match;
+  let match: RegExpExecArray | null;
   while ((match = pattern.exec(line)) !== null) {
-    out.push(match[1] ?? match[2]);
+    out.push(match[1] ?? match[2]!);
   }
   return out;
 }
 
 export class CommandRegistry {
-  /**
-   * @param {import('./cvars.js').CVarRegistry} cvars - For the cvar half of
-   *   the grammar, and for `set`/`toggle`/`reset`/`find`
-   */
-  constructor(cvars) {
+  cvars: CVarRegistry;
+  commands: Map<string, Command>;
+
+  constructor(cvars: CVarRegistry) {
     this.cvars = cvars;
-    /** @type {Map<string, {name: string, description: string, usage: string, run: Function}>} */
     this.commands = new Map();
   }
 
-  /**
-   * Register a command.
-   * @param {string} name
-   * @param {Object} definition
-   * @param {string} [definition.description]
-   * @param {string} [definition.usage] - Shown by `help <name>`
-   * @param {(args: string[], io: object) => void} definition.run
-   */
-  register(name, definition) {
+  /** Register a command. */
+  register(name: string, definition: CommandDefinition): void {
     if (this.commands.has(name)) throw new Error(`command '${name}' is already registered`);
     this.commands.set(name, {
       name,
@@ -66,29 +83,25 @@ export class CommandRegistry {
     });
   }
 
-  has(name) {
+  has(name: string): boolean {
     return this.commands.has(name);
   }
 
   /** Names, sorted, optionally filtered like `CVarRegistry.list`. */
-  list(filter = '') {
+  list(filter = ''): string[] {
     const needle = filter.toLowerCase();
     return [...this.commands.keys()]
       .filter((name) => {
         if (!needle) return true;
-        const entry = this.commands.get(name);
+        const entry = this.commands.get(name)!;
         return name.toLowerCase().includes(needle) ||
           entry.description.toLowerCase().includes(needle);
       })
       .sort();
   }
 
-  /**
-   * Run one input line.
-   * @param {string} line
-   * @param {{print: Function, warn: Function, error: Function}} io
-   */
-  execute(line, io) {
+  /** Run one input line. */
+  execute(line: string, io: CommandIO): void {
     const [name, ...args] = tokenize(line);
     if (!name) return;
 
@@ -97,7 +110,7 @@ export class CommandRegistry {
       try {
         command.run(args, io);
       } catch (error) {
-        io.error(String(error?.message ?? error));
+        io.error(messageOf(error));
       }
       return;
     }
@@ -105,7 +118,7 @@ export class CommandRegistry {
     if (this.cvars.has(name)) {
       try {
         if (args.length === 0) {
-          const entry = this.cvars.describe(name);
+          const entry = this.cvars.describe(name)!;
           io.print(`${name} = ${format(this.cvars.get(name))}` +
             (entry.description ? `  — ${entry.description}` : ''));
         } else {
@@ -113,7 +126,7 @@ export class CommandRegistry {
           io.print(`${name} = ${format(value)}`);
         }
       } catch (error) {
-        io.error(String(error?.message ?? error));
+        io.error(messageOf(error));
       }
       return;
     }
@@ -124,10 +137,8 @@ export class CommandRegistry {
   /**
    * Completions for a partial first token: commands and cvars that extend
    * it, sorted. For a later token there is nothing general to offer.
-   * @param {string} line
-   * @returns {{completions: string[], prefix: string}}
    */
-  complete(line) {
+  complete(line: string): { completions: string[]; prefix: string } {
     const tokens = tokenize(line);
     const atFirstWord = tokens.length <= 1 && !line.endsWith(' ');
     if (!atFirstWord) {
@@ -153,12 +164,8 @@ export class CommandRegistry {
   }
 }
 
-/**
- * Register the commands every game gets.
- * @param {CommandRegistry} commands
- * @param {import('../m2d.js').M2D} game
- */
-export function registerBuiltins(commands, game) {
+/** Register the commands every game gets. */
+export function registerBuiltins(commands: CommandRegistry, game: M2D): void {
   const cvars = commands.cvars;
 
   commands.register('help', {
@@ -190,7 +197,7 @@ export function registerBuiltins(commands, game) {
       const stats = net.stats;
       const view = net.view;
       const predictor = net.predictor;
-      const kb = (bytes) => `${(bytes / 1024).toFixed(1)} KB`;
+      const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`;
       io.print(`player      ${net.you}`);
       io.print(`state       ${net.closed ? `closed (${net.closed.code} ${net.closed.reason || ''})` : net.open ? 'open' : 'closing'}`);
       io.print(`tick        server ${net.serverTick} · ${net.tickRate} Hz · state every ${net.sendEvery} tick(s)`);
@@ -216,8 +223,8 @@ export function registerBuiltins(commands, game) {
       const needle = args.join(' ');
       if (!needle) return io.error('find what?');
       const hits = [
-        ...commands.list(needle).map((name) => `${name}  — ${commands.commands.get(name).description}`),
-        ...cvars.list(needle).map((name) => describeCvar(cvars.describe(name), cvars))
+        ...commands.list(needle).map((name) => `${name}  — ${commands.commands.get(name)!.description}`),
+        ...cvars.list(needle).map((name) => describeCvar(cvars.describe(name)!, cvars))
       ];
       if (hits.length === 0) return io.print(`nothing matches '${needle}'`);
       for (const hit of hits) io.print(hit);
@@ -229,7 +236,7 @@ export function registerBuiltins(commands, game) {
     usage: 'cvars [filter]',
     run(args, io) {
       for (const name of cvars.list(args.join(' '))) {
-        io.print(describeCvar(cvars.describe(name), cvars));
+        io.print(describeCvar(cvars.describe(name)!, cvars));
       }
     }
   });
@@ -239,7 +246,7 @@ export function registerBuiltins(commands, game) {
     usage: 'set <cvar> <value>',
     run(args, io) {
       if (args.length < 2) return io.error('usage: set <cvar> <value>');
-      const value = cvars.set(args[0], args.slice(1).join(' '));
+      const value = cvars.set(args[0]!, args.slice(1).join(' '));
       io.print(`${args[0]} = ${format(value)}`);
     }
   });
@@ -281,7 +288,7 @@ export function registerBuiltins(commands, game) {
     description: "Toggle the player's collisions off, so it walks through walls (and, in a game that honours entity.noclip, flies)",
     usage: 'noclip',
     run(_args, io) {
-      const player = game.player;
+      const player = game.player as NoclipEntity | null;
       if (!player) return io.error('no player entity');
       const on = !player.noclip;
       player.noclip = on;
@@ -306,7 +313,7 @@ export function registerBuiltins(commands, game) {
       if (values.length !== axes.length || values.some((value) => !Number.isFinite(value))) {
         return io.error(`usage: teleport ${axes.map((axis) => `<${axis}>`).join(' ')}`);
       }
-      const point = Object.fromEntries(axes.map((axis, i) => [axis, values[i]]));
+      const point = Object.fromEntries(axes.map((axis, i) => [axis, values[i]!])) as { x: number; y: number; z?: number };
       body.setPosition(point);
       body.setVelocity(Object.fromEntries(axes.map((axis) => [axis, 0])));
       io.print(`teleported to ${positionText(point)}`);
@@ -331,16 +338,16 @@ export function registerBuiltins(commands, game) {
     usage: 'scene <name>',
     run(args, io) {
       if (!args[0]) return io.error('usage: scene <name>');
-      game.sceneManager.switchTo(args[0])
+      game.sceneManager.switchTo(args[0])!
         .then(() => io.print(`switched to '${args[0]}'`))
-        .catch((error) => io.error(String(error?.message ?? error)));
+        .catch((error) => io.error(messageOf(error)));
     }
   });
 
   commands.register('entities', {
     description: 'Count the live entities, by actor',
     run(_args, io) {
-      const counts = new Map();
+      const counts = new Map<string, number>();
       for (const entity of game.entities) {
         const key = entity.constructor?.name ?? 'Entity';
         counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -351,7 +358,12 @@ export function registerBuiltins(commands, game) {
   });
 }
 
-function describeCvar(entry, cvars) {
+/** A thrown value, as a line of output. */
+function messageOf(error: unknown): string {
+  return String((error as Error | undefined)?.message ?? error);
+}
+
+function describeCvar(entry: CVarEntry, cvars: CVarRegistry): string {
   const range = entry.type === 'number' && (entry.min !== undefined || entry.max !== undefined)
     ? ` [${entry.min ?? ''}..${entry.max ?? ''}]`
     : entry.choices ? ` (${entry.choices.join('|')})` : '';
@@ -359,7 +371,7 @@ function describeCvar(entry, cvars) {
     (entry.description ? `  — ${entry.description}` : '');
 }
 
-function format(value) {
+function format(value: CVarValue): string {
   if (typeof value === 'boolean') return value ? '1' : '0';
   return String(value);
 }

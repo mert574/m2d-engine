@@ -30,9 +30,47 @@
  * `opacity` has no quarrel with one on `offsetY`.
  */
 
+import type { Easing } from './theme.ts';
+import type { M2D } from '../m2d.js';
+
+/** Properties by name, to where they start or end. */
+export type MotionValues = Record<string, number>;
+
+/** How an animation runs. A duration may be seconds or a motion token. */
+export interface MotionOptions<T extends object = object> {
+  /** Default `'$motion.duration.normal'`. */
+  duration?: number | string;
+  /** Default `0`. */
+  delay?: number | string;
+  /** A curve, or a motion token naming one. Default `'$motion.easing.standard'`. */
+  easing?: Easing | string;
+  /** Starting values; the target's current ones by default. */
+  from?: MotionValues;
+  onUpdate?: (progress: number, target: T) => void;
+  onComplete?: (target: T) => void;
+}
+
+/** `MotionOptions` for the same animation across several targets. */
+export interface StaggerOptions<T extends object = object> extends MotionOptions<T> {
+  /** Delay added per target. Default `'$motion.duration.fast'`. */
+  stagger?: number | string;
+  /** Default `'forward'`. */
+  order?: 'forward' | 'reverse';
+}
+
+/** A tween's options once the manager has resolved every token. */
+interface TweenOptions extends MotionOptions {
+  duration?: number;
+  delay?: number;
+  easing?: Easing;
+}
+
+/** An object whose numeric properties are animated by name. */
+const valuesOf = (target: object) => target as Record<string, unknown>;
+
 /** Tweening a property that is not a finite number is a no-op, loudly. */
-function readNumber(target, property) {
-  const value = target[property];
+function readNumber(target: object, property: string): number | null {
+  const value = valuesOf(target)[property];
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
@@ -41,11 +79,30 @@ function readNumber(target, property) {
  *
  * Created by `MotionManager`; not constructed directly.
  */
-export class Tween {
-  constructor(manager, target, properties, options = {}) {
+export class Tween implements PromiseLike<void> {
+  manager: MotionManager;
+  target: object;
+  tracks: Array<{ property: string; from: number; to: number }>;
+  duration: number;
+  delay: number;
+  easing: Easing;
+  onUpdate: ((progress: number, target: object) => void) | null;
+  onComplete: ((target: object) => void) | null;
+  elapsed: number;
+  done: boolean;
+  cancelled: boolean;
+  /**
+   * Resolves when the tween finishes or is cancelled.
+   *
+   * Deliberately resolved with nothing. A tween is itself *thenable*, so
+   * resolving this with `this` would make the promise adopt the tween's
+   * own `then`, which returns this same promise — it would never settle.
+   */
+  finished: Promise<void>;
+
+  constructor(manager: MotionManager, target: object, properties: MotionValues, options: TweenOptions = {}) {
     this.manager = manager;
     this.target = target;
-    /** @type {Array<{property: string, from: number, to: number}>} */
     this.tracks = [];
     this.duration = options.duration ?? 0;
     this.delay = options.delay ?? 0;
@@ -67,32 +124,26 @@ export class Tween {
       // Applied now, not on the first update. An entrance that waited a
       // frame would show one frame of the final state before jumping back
       // to the start of its own animation.
-      target[property] = from;
+      valuesOf(target)[property] = from;
     }
 
-    /**
-     * Resolves when the tween finishes or is cancelled.
-     *
-     * Deliberately resolved with nothing. A tween is itself *thenable*, so
-     * resolving this with `this` would make the promise adopt the tween's
-     * own `then`, which returns this same promise — it would never settle.
-     */
-    this.finished = new Promise((resolve) => { this.#settle = resolve; });
+    this.finished = new Promise<void>((resolve) => { this.#settle = resolve; });
   }
 
-  #settle;
+  #settle!: () => void;
 
   /** Property names this tween writes. */
-  get properties() {
+  get properties(): string[] {
     return this.tracks.map((track) => track.property);
   }
 
   /**
    * Advance by one frame.
-   * @param {number} deltaTime - Seconds
-   * @returns {boolean} Whether the tween is still running
+   *
+   * @param deltaTime - Seconds
+   * @returns Whether the tween is still running
    */
-  update(deltaTime) {
+  update(deltaTime: number): boolean {
     if (this.done) return false;
 
     if (this.delay > 0) {
@@ -109,7 +160,7 @@ export class Tween {
     const eased = this.easing(linear);
 
     for (const { property, from, to } of this.tracks) {
-      this.target[property] = from + (to - from) * eased;
+      valuesOf(this.target)[property] = from + (to - from) * eased;
     }
     this.onUpdate?.(eased, this.target);
 
@@ -119,15 +170,15 @@ export class Tween {
   }
 
   /** Jump to the end and run the completion callback. */
-  finish() {
+  finish(): this {
     if (this.done) return this;
-    for (const { property, to } of this.tracks) this.target[property] = to;
+    for (const { property, to } of this.tracks) valuesOf(this.target)[property] = to;
     this.#complete();
     return this;
   }
 
   /** Stop where it is. The completion callback does not run. */
-  cancel() {
+  cancel(): this {
     if (this.done) return this;
     this.done = true;
     this.cancelled = true;
@@ -136,7 +187,7 @@ export class Tween {
     return this;
   }
 
-  #complete() {
+  #complete(): void {
     this.done = true;
     this.manager?.forget(this);
     this.onComplete?.(this.target);
@@ -149,9 +200,8 @@ export class Tween {
    * Synchronous, unlike `then`: anything that has to be true before the
    * next line of the same frame — a screen marking itself open, a stack
    * detaching it — cannot wait for a microtask.
-   * @param {(target: object) => void} callback
    */
-  whenComplete(callback) {
+  whenComplete(callback: (target: object) => void): this {
     const prior = this.onComplete;
     this.onComplete = (target) => {
       prior?.(target);
@@ -161,46 +211,37 @@ export class Tween {
   }
 
   /** Thenable, so a sequence of transitions can be awaited. */
-  then(onFulfilled, onRejected) {
+  then<Fulfilled = void, Rejected = never>(
+    onFulfilled?: ((value: void) => Fulfilled | PromiseLike<Fulfilled>) | null,
+    onRejected?: ((reason: unknown) => Rejected | PromiseLike<Rejected>) | null
+  ): Promise<Fulfilled | Rejected> {
     return this.finished.then(onFulfilled, onRejected);
   }
 }
 
 export class MotionManager {
-  /**
-   * @param {import('../m2d.js').M2D} game
-   */
-  constructor(game) {
+  game: M2D;
+  tweens: Set<Tween>;
+
+  constructor(game: M2D) {
     this.game = game;
-    /** @type {Set<Tween>} */
     this.tweens = new Set();
   }
 
   /** How many tweens are running. */
-  get activeCount() {
+  get activeCount(): number {
     return this.tweens.size;
   }
 
   /**
    * Animate properties to new values.
    *
-   * @param {object} target - Any object with numeric properties
-   * @param {Record<string, number>} properties - Final values
-   * @param {Object} [options]
-   * @param {number|string} [options.duration='$motion.duration.normal'] -
-   *   Seconds, or a motion token
-   * @param {number|string} [options.delay=0] - Seconds, or a motion token
-   * @param {Function|string} [options.easing='$motion.easing.standard'] -
-   *   An easing function, or a motion token naming one
-   * @param {Record<string, number>} [options.from] - Starting values;
-   *   defaults to the target's current ones
-   * @param {(progress: number, target: object) => void} [options.onUpdate]
-   * @param {(target: object) => void} [options.onComplete]
-   * @returns {Tween}
+   * @param target - Any object with numeric properties
+   * @param properties - Final values
    */
-  to(target, properties, options = {}) {
+  to<T extends object>(target: T, properties: MotionValues, options: MotionOptions<T> = {}): Tween {
     const tween = new Tween(this, target, properties, {
-      ...options,
+      ...(options as MotionOptions),
       duration: this.#seconds(options.duration, '$motion.duration.normal'),
       delay: this.#seconds(options.delay, 0),
       easing: this.#easing(options.easing)
@@ -222,8 +263,8 @@ export class MotionManager {
    * shape of an entrance: the final layout is the truth, and the animation
    * is an offset from it that disappears.
    */
-  from(target, properties, options = {}) {
-    const to = {};
+  from<T extends object>(target: T, properties: MotionValues, options: MotionOptions<T> = {}): Tween {
+    const to: MotionValues = {};
     for (const property of Object.keys(properties)) {
       to[property] = readNumber(target, property) ?? 0;
     }
@@ -231,7 +272,7 @@ export class MotionManager {
   }
 
   /** Explicit both ends, for when the target is not already where it should end. */
-  fromTo(target, from, to, options = {}) {
+  fromTo<T extends object>(target: T, from: MotionValues, to: MotionValues, options: MotionOptions<T> = {}): Tween {
     return this.to(target, to, { ...options, from });
   }
 
@@ -239,16 +280,8 @@ export class MotionManager {
    * The same animation across many targets, each starting a little after the
    * last. A menu whose items arrive in sequence rather than all at once is
    * the cheapest thing that makes it feel considered.
-   *
-   * @param {Iterable<object>} targets
-   * @param {Record<string, number>} properties
-   * @param {Object} [options] - `to` options, plus:
-   * @param {number|string} [options.stagger='$motion.duration.fast'] - Delay
-   *   added per target
-   * @param {'forward'|'reverse'} [options.order='forward']
-   * @returns {Tween[]}
    */
-  stagger(targets, properties, options = {}) {
+  stagger<T extends object>(targets: Iterable<T>, properties: MotionValues, options: StaggerOptions<T> = {}): Tween[] {
     const list = [...targets];
     if (options.order === 'reverse') list.reverse();
     const step = this.#seconds(options.stagger, '$motion.duration.fast');
@@ -260,10 +293,10 @@ export class MotionManager {
 
   /**
    * Stop tweens on a target.
-   * @param {object} target
-   * @param {string[]} [properties] - Only these; all of them if omitted
+   *
+   * @param properties - Only these; all of them if omitted
    */
-  cancel(target, properties = null) {
+  cancel(target: object, properties: string[] | null = null): void {
     for (const tween of [...this.tweens]) {
       if (tween.target !== target) continue;
       if (!properties) {
@@ -278,14 +311,14 @@ export class MotionManager {
   }
 
   /** Jump every tween on a target to its end. */
-  finish(target) {
+  finish(target: object): void {
     for (const tween of [...this.tweens]) {
       if (tween.target === target) tween.finish();
     }
   }
 
   /** Whether anything is animating this target. */
-  isAnimating(target) {
+  isAnimating(target: object): boolean {
     for (const tween of this.tweens) {
       if (tween.target === target) return true;
     }
@@ -293,36 +326,37 @@ export class MotionManager {
   }
 
   /** Internal: a tween reporting that it is over. */
-  forget(tween) {
+  forget(tween: Tween): void {
     this.tweens.delete(tween);
   }
 
   /**
    * Advance every tween.
-   * @param {number} deltaTime - Seconds
+   *
+   * @param deltaTime - Seconds
    */
-  update(deltaTime) {
+  update(deltaTime: number): void {
     if (this.tweens.size === 0) return;
     // A snapshot: a completion callback is allowed to start the next tween.
     for (const tween of [...this.tweens]) tween.update(deltaTime);
   }
 
   /** Cancel everything. */
-  destroy() {
+  destroy(): void {
     for (const tween of [...this.tweens]) tween.cancel();
     this.tweens.clear();
   }
 
   /** Resolve a duration that may be a token. */
-  #seconds(value, fallback) {
+  #seconds(value: number | string | undefined, fallback: number | string): number {
     const resolved = this.game?.theme?.resolve(value ?? fallback) ?? (value ?? fallback);
     return typeof resolved === 'number' ? resolved : 0;
   }
 
   /** Resolve an easing that may be a token or a function. */
-  #easing(value) {
+  #easing(value: Easing | string | undefined): Easing {
     if (typeof value === 'function') return value;
     const resolved = this.game?.theme?.resolve(value ?? '$motion.easing.standard');
-    return typeof resolved === 'function' ? resolved : ((t) => t);
+    return typeof resolved === 'function' ? resolved as Easing : ((t) => t);
   }
 }

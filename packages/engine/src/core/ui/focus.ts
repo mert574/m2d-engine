@@ -28,11 +28,17 @@
  * in the next column over, which feels broken even though it is nearer.
  */
 
+import type { RoutedEvent } from '../input/router.ts';
+import type { UIElement } from './uiElement.ts';
+
+/** A way to move focus with the arrows or a d-pad. */
+export type FocusDirection = 'up' | 'down' | 'left' | 'right';
+
 /** Perpendicular misalignment counts this much more than distance along the axis. */
 const MISALIGNMENT_WEIGHT = 2;
 
 /** Direction vectors, as [axis, sign]. */
-const DIRECTIONS = Object.freeze({
+const DIRECTIONS: Readonly<Record<FocusDirection, readonly ['x' | 'y', 1 | -1]>> = Object.freeze({
   up: ['y', -1],
   down: ['y', 1],
   left: ['x', -1],
@@ -40,38 +46,30 @@ const DIRECTIONS = Object.freeze({
 });
 
 export class FocusManager {
+  root: UIElement;
+  focused: UIElement | null;
   /**
-   * @param {import('./uiElement.js').UIElement} root - Subtree focus is
-   *   scoped to. A modal screen owns its own manager, so Tab cannot walk out
-   *   of a dialog into the game behind it
+   * Whether focus is being driven by the keyboard. Hovering with a mouse
+   * should not paint focus rings everywhere, and tabbing should not be
+   * invisible; this is the flag that tells them apart.
    */
-  constructor(root) {
+  keyboardMode: boolean;
+
+  constructor(root: UIElement) {
     this.root = root;
-    /** @type {import('./uiElement.js').UIElement|null} */
     this.focused = null;
-    /**
-     * Whether focus is being driven by the keyboard. Hovering with a mouse
-     * should not paint focus rings everywhere, and tabbing should not be
-     * invisible; this is the flag that tells them apart.
-     */
     this.keyboardMode = false;
   }
 
-  /**
-   * Every focusable element under the root, in draw order.
-   * @returns {import('./uiElement.js').UIElement[]}
-   */
-  candidates() {
-    const out = [];
+  /** Every focusable element under the root, in draw order. */
+  candidates(): UIElement[] {
+    const out: UIElement[] = [];
     collect(this.root, out);
     return out;
   }
 
-  /**
-   * Give focus to an element, or clear it with `null`.
-   * @param {import('./uiElement.js').UIElement|null} element
-   */
-  focus(element) {
+  /** Give focus to an element, or clear it with `null`. */
+  focus(element: UIElement | null): UIElement | null {
     if (element === this.focused) return element;
     if (this.focused) {
       this.focused.isFocused = false;
@@ -86,7 +84,7 @@ export class FocusManager {
   }
 
   /** Drop focus. */
-  blur() {
+  blur(): UIElement | null {
     return this.focus(null);
   }
 
@@ -95,7 +93,7 @@ export class FocusManager {
    * that opens with nothing selected cannot be used without first pressing
    * a direction, which is a dead end on a controller.
    */
-  focusFirst() {
+  focusFirst(): UIElement | null {
     const [first] = this.candidates();
     return this.focus(first ?? null);
   }
@@ -105,7 +103,7 @@ export class FocusManager {
    * removed from the tree. Called each frame by the owning screen, because
    * a focus ring left on a vanished element is a stuck highlight.
    */
-  prune() {
+  prune(): void {
     const element = this.focused;
     if (!element) return;
     if (!isFocusable(element) || !isUnder(this.root, element)) this.blur();
@@ -113,25 +111,23 @@ export class FocusManager {
 
   /**
    * Move to the next or previous candidate in draw order, wrapping.
-   * @param {number} [step=1] - `-1` for Shift+Tab
+   *
+   * @param step - `-1` for Shift+Tab
    */
-  advance(step = 1) {
+  advance(step = 1): UIElement | null {
     const items = this.candidates();
     if (items.length === 0) return this.blur();
-    const current = items.indexOf(this.focused);
+    const current = this.focused ? items.indexOf(this.focused) : -1;
     // Nothing focused yet: Tab enters at the first item, Shift+Tab at the last.
     const next = current < 0
       ? (step > 0 ? 0 : items.length - 1)
       : (current + step + items.length) % items.length;
     this.keyboardMode = true;
-    return this.focus(items[next]);
+    return this.focus(items[next]!);
   }
 
-  /**
-   * Move geometrically.
-   * @param {'up'|'down'|'left'|'right'} direction
-   */
-  move(direction) {
+  /** Move geometrically. */
+  move(direction: FocusDirection): UIElement | null {
     const vector = DIRECTIONS[direction];
     if (!vector) return this.focused;
 
@@ -139,7 +135,7 @@ export class FocusManager {
     if (items.length === 0) return this.blur();
     if (!this.focused) {
       this.keyboardMode = true;
-      return this.focus(items[0]);
+      return this.focus(items[0]!);
     }
 
     const [axis, sign] = vector;
@@ -147,7 +143,7 @@ export class FocusManager {
     const cross = axis === 'y' ? 'x' : 'y';
     const crossSize = axis === 'y' ? 'width' : 'height';
 
-    let best = null;
+    let best: UIElement | null = null;
     let bestScore = Infinity;
     for (const item of items) {
       if (item === this.focused) continue;
@@ -184,11 +180,10 @@ export class FocusManager {
    * directly, so a control that tracks `isPressed`, or that only implements
    * `onPointerUp`, behaves the same under the keyboard as under a pointer.
    *
-   * @param {(type: string, extra?: object) => object} makeEvent - Builds an
-   *   input event; supplied by the screen, which has the input manager
-   * @returns {boolean} Whether anything was activated
+   * @param makeEvent - Builds an input event; supplied by the screen, which has the input manager
+   * @returns Whether anything was activated
    */
-  activate(makeEvent) {
+  activate(makeEvent: (type: string, extra?: Record<string, unknown>) => RoutedEvent): boolean {
     const element = this.focused;
     if (!element || !isFocusable(element)) return false;
     for (const type of ['pointerdown', 'pointerup', 'click']) {
@@ -199,7 +194,7 @@ export class FocusManager {
 }
 
 /** Depth-first in draw order, skipping hidden subtrees. */
-function collect(element, out) {
+function collect(element: UIElement, out: UIElement[]): void {
   for (const child of element.children) {
     if (!child.visible) continue;
     if (isFocusable(child)) out.push(child);
@@ -207,24 +202,24 @@ function collect(element, out) {
   }
 }
 
-function isFocusable(element) {
+function isFocusable(element: UIElement): boolean {
   return element.focusable && element.visible && element.enabled;
 }
 
 /** Whether `element` is still somewhere under `root`. */
-function isUnder(root, element) {
-  for (let node = element; node; node = node.parent) {
+function isUnder(root: UIElement, element: UIElement): boolean {
+  for (let node: UIElement | null = element; node; node = node.parent) {
     if (node === root) return true;
   }
   return false;
 }
 
-function centreOf(element) {
+function centreOf(element: UIElement): { x: number; y: number } {
   const frame = element.frame;
   return { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
 }
 
-function sizeOf(element, key) {
+function sizeOf(element: UIElement, key: 'width' | 'height'): number {
   const value = element[key];
-  return Number.isFinite(value) ? value : 0;
+  return Number.isFinite(value) ? value! : 0;
 }

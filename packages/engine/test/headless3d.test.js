@@ -163,7 +163,7 @@ describe('a 3D level, headless', () => {
     game.player = hero;
     // The console is presentation and a headless game has none; the command
     // registry itself is plain code, so build one here as the console would.
-    const { CommandRegistry, registerBuiltins } = await import('../src/core/console/commands.js');
+    const { CommandRegistry, registerBuiltins } = await import('../src/core/console/commands.ts');
     const commands = new CommandRegistry({});
     registerBuiltins(commands, game);
     const io = { lines: [], print(l) { this.lines.push(l); }, error(l) { this.lines.push(`! ${l}`); } };

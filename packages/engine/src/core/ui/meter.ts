@@ -1,17 +1,30 @@
-import { UIElement } from './uiElement.js';
+import { UIElement } from './uiElement.ts';
+import type { UIElementOptions } from './uiElement.ts';
+
+/** What a meter shows: a fraction, or a level of a maximum. Null draws nothing. */
+export type MeterValue = { current: number; max: number } | number | null;
+
+export interface UIMeterOptions extends UIElementOptions {
+  /** Fill, or a function of the fraction. */
+  color?: string | ((k: number) => string);
+  background?: string;
+  /** Drawn to the left of the bar. */
+  label?: string;
+  borderColor?: string;
+}
 
 /**
  * A bar that shows a fraction: health, stamina, a timer. `value()` returns
  * `{ current, max }` or a 0..1 number each frame.
- *
- * @param {() => ({current: number, max: number}|number|null)} value
- * @param {Object} [options] - `UIElement` options, plus:
- * @param {string|((k: number) => string)} [options.color] - Fill, or a function of the fraction
- * @param {string} [options.background]
- * @param {string} [options.label] - Drawn to the left of the bar
  */
 export class UIMeter extends UIElement {
-  constructor(value, options = {}) {
+  value: () => MeterValue;
+  color: string | ((k: number) => string);
+  background: string;
+  borderColor: string;
+  label: string | null;
+
+  constructor(value: () => MeterValue, options: UIMeterOptions = {}) {
     super({ anchor: 'top-left', pivot: 'top-left', width: 180, height: 10, ...options });
     this.value = value;
     this.color = options.color ?? '$color.text.accent';
@@ -20,7 +33,7 @@ export class UIMeter extends UIElement {
     this.label = options.label ?? null;
   }
 
-  draw() {
+  override draw(): void {
     const v = this.value();
     if (v == null) return;
     const k = typeof v === 'number' ? v : (v.max ? v.current / v.max : 0);

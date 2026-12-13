@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 
 import { M2D } from '../../src/core/m2d.js';
-import { SettingsMenu } from '../../src/core/ui/settingsMenu.js';
+import { SettingsMenu } from '../../src/core/ui/settingsMenu.ts';
 
 /**
  * The parts of the input system that only a real browser can answer for:

@@ -1,12 +1,12 @@
 import { describe, it, expect, beforeEach, beforeAll, vi } from 'vitest';
-import { CVarRegistry } from '../../../src/core/console/cvars.js';
-import { CommandRegistry, tokenize, registerBuiltins } from '../../../src/core/console/commands.js';
-import { positionText } from '../../../src/core/ui/performanceStats.js';
+import { CVarRegistry } from '../../../src/core/console/cvars.ts';
+import { CommandRegistry, tokenize, registerBuiltins } from '../../../src/core/console/commands.ts';
+import { positionText } from '../../../src/core/ui/performanceStats.ts';
 import { initPhysics, createPhysicsWorld } from '../../../src/core/physics/index.ts';
 import { M2D } from '../../../src/core/m2d.js';
 import { createCanvasElement, displayCanvas, installWindowStub, stubDocumentListeners } from '../../../src/testing/environment.js';
 import { keyDown, keyUp } from '../../../src/testing/input.js';
-import { SettingsMenu } from '../../../src/core/ui/settingsMenu.js';
+import { SettingsMenu } from '../../../src/core/ui/settingsMenu.ts';
 
 /**
  * The developer console: cvars, commands, and the drop-down itself.

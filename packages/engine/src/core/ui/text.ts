@@ -1,4 +1,46 @@
-import { UIElement, ANCHOR_ORIGINS } from './uiElement.js';
+import { UIElement, ANCHOR_ORIGINS } from './uiElement.ts';
+import type { AnchorName, UIElementOptions } from './uiElement.ts';
+import type { Tokened } from './painter.ts';
+import type { Elevation } from './theme.ts';
+import type { TextStyle } from '../renderers/baseRenderer.ts';
+
+/** Where a label's position sits across its glyphs. */
+export type TextAlign = 'left' | 'center' | 'right';
+
+/** Where a label's position sits down its glyphs. */
+export type TextBaseline = 'top' | 'middle' | 'bottom';
+
+export interface UITextOptions extends UIElementOptions {
+  /** Default `''`. */
+  text?: string;
+  /** Default `'$color.text.primary'`. */
+  color?: string;
+  /** Default `'$font.size.body'`. */
+  fontSize?: string | number;
+  /** Defaults to the theme's UI face. */
+  fontFamily?: string;
+  /** Default `'$font.weight.regular'`. */
+  fontWeight?: string;
+  /** Default `'normal'`. */
+  fontStyle?: 'normal' | 'italic';
+  /** Tracking, in units or a token. Counted in the measured width. */
+  letterSpacing?: number | string;
+  /** Default `'left'`. */
+  align?: TextAlign;
+  /** Default `'top'`. */
+  baseline?: TextBaseline;
+  /** Drawn behind the fill, for text over busy art. */
+  outlineColor?: string;
+  /** Default `3`. */
+  outlineWidth?: number;
+  /** Default `'none'`. */
+  elevation?: Elevation;
+  /**
+   * Take part in hit testing. Off by default: a caption that swallowed
+   * clicks would be a bug. Default `false`.
+   */
+  interactive?: boolean;
+}
 
 /**
  * A line of text.
@@ -24,26 +66,27 @@ import { UIElement, ANCHOR_ORIGINS } from './uiElement.js';
  * caller pinned a pivot explicitly.
  */
 export class UIText extends UIElement {
-  /**
-   * @param {Object} [options] - `UIElement` options, plus:
-   * @param {string} [options.text='']
-   * @param {string} [options.color='$color.text.primary']
-   * @param {string|number} [options.fontSize='$font.size.body']
-   * @param {string} [options.fontFamily] - Defaults to the theme's UI face
-   * @param {string} [options.fontWeight='$font.weight.regular']
-   * @param {'normal'|'italic'} [options.fontStyle='normal']
-   * @param {number|string} [options.letterSpacing] - Tracking, in units or
-   *   a token. Counted in the measured width
-   * @param {'left'|'center'|'right'} [options.align='left']
-   * @param {'top'|'middle'|'bottom'} [options.baseline='top']
-   * @param {string} [options.outlineColor] - Drawn behind the fill, for text
-   *   over busy art
-   * @param {number} [options.outlineWidth=3]
-   * @param {'none'|'low'|'medium'|'high'} [options.elevation='none']
-   * @param {boolean} [options.interactive=false] - Take part in hit testing.
-   *   Off by default: a caption that swallowed clicks would be a bug
-   */
-  constructor(options = {}) {
+  text: string;
+  color: string;
+  fontSize: string | number;
+  fontFamily: string | undefined;
+  fontWeight: string;
+  fontStyle: 'normal' | 'italic';
+  letterSpacing: number | string | undefined;
+  outlineColor: string | null;
+  outlineWidth: number;
+  elevation: Elevation;
+  interactive: boolean;
+  /** Whether the caller pinned a pivot, in which case alignment leaves it alone. */
+  pivotLocked: boolean;
+  _align: TextAlign;
+  _baseline: TextBaseline;
+  /** Cache key the current measurement was taken under. */
+  measuredKey: string | null;
+  /** A halo in the text's own colour, 0..1; a scene's `glow` select effect drives it. */
+  glow?: number;
+
+  constructor(options: UITextOptions = {}) {
     super(options);
 
     this.text = options.text ?? '';
@@ -58,26 +101,22 @@ export class UIText extends UIElement {
     this.elevation = options.elevation ?? 'none';
     this.interactive = options.interactive ?? false;
 
-    /** Whether the caller pinned a pivot, in which case alignment leaves it alone. */
     this.pivotLocked = options.pivot != null;
     this._align = options.align ?? 'left';
     this._baseline = options.baseline ?? 'top';
     if (!this.pivotLocked) this.pivot = pivotFor(this._align, this._baseline);
 
-    /** Cache key the current measurement was taken under. @type {string|null} */
     this.measuredKey = null;
   }
 
-  /** @type {'left'|'center'|'right'} */
-  get align() { return this._align; }
+  get align(): TextAlign { return this._align; }
 
   set align(value) {
     this._align = value;
     if (!this.pivotLocked) this.pivot = pivotFor(this._align, this._baseline);
   }
 
-  /** @type {'top'|'middle'|'bottom'} */
-  get baseline() { return this._baseline; }
+  get baseline(): TextBaseline { return this._baseline; }
 
   set baseline(value) {
     this._baseline = value;
@@ -89,7 +128,7 @@ export class UIText extends UIElement {
    * Tracking belongs here too: it changes how wide the label is, so a
    * measurement taken without it would lay the text out short.
    */
-  get fontStyleOptions() {
+  get fontStyleOptions(): Tokened<TextStyle> {
     return {
       fontSize: this.fontSize,
       fontFamily: this.fontFamily,
@@ -107,7 +146,7 @@ export class UIText extends UIElement {
    * frame, and again at the top of `draw` for elements drawn without an
    * update pass (an overlay, a one-off draw in a test).
    */
-  measure() {
+  measure(): void {
     if (!this.game) return;
     const key = `${this.text}\u0001${this.fontSize}\u0001${this.fontFamily}` +
       `\u0001${this.fontWeight}\u0001${this.fontStyle}\u0001${this.letterSpacing}`;
@@ -119,11 +158,11 @@ export class UIText extends UIElement {
     this.measuredKey = key;
   }
 
-  update() {
+  override update(): void {
     this.measure();
   }
 
-  draw() {
+  override draw(): void {
     if (!this.game) return;
     this.measure();
 
@@ -147,13 +186,13 @@ export class UIText extends UIElement {
       ...(this.outlineColor
         ? { strokeStyle: this.outlineColor, lineWidth: this.outlineWidth }
         : {}),
-      ...(this.elevation !== 'none' ? { shadow: `$elevation.${this.elevation}` } : {}),
+      ...(this.elevation !== 'none' ? { shadow: `$elevation.${this.elevation}` as const } : {}),
       // A scene's glow effect: a halo in the text's own colour.
-      ...(this.glow > 0.01 ? { shadow: { color: this.color, blur: 18 * this.glow, offsetX: 0, offsetY: 0 } } : {})
+      ...(this.glow && this.glow > 0.01 ? { shadow: { color: this.color, blur: 18 * this.glow, offsetX: 0, offsetY: 0 } } : {})
     });
   }
 
-  contains(x, y) {
+  override contains(x: number, y: number): boolean {
     if (!this.interactive) return false;
     return super.contains(x, y);
   }
@@ -168,10 +207,10 @@ const BASELINE_FRACTIONS = Object.freeze({ top: 0, middle: 0.5, bottom: 1 });
  * glyphs. Falls back to the top-left for anything unrecognized, which is
  * also what the renderer's text defaults do.
  */
-function pivotFor(align, baseline) {
-  const horizontal = { left: 'left', center: 'center', right: 'right' }[align] ?? 'left';
-  const vertical = { top: 'top', middle: 'middle', bottom: 'bottom' }[baseline] ?? 'top';
+function pivotFor(align: TextAlign, baseline: TextBaseline): AnchorName {
+  const horizontal = ({ left: 'left', center: 'center', right: 'right' } as const)[align] ?? 'left';
+  const vertical = ({ top: 'top', middle: 'middle', bottom: 'bottom' } as const)[baseline] ?? 'top';
   if (vertical === 'middle') return horizontal === 'center' ? 'center' : horizontal;
   const name = horizontal === 'center' ? vertical : `${vertical}-${horizontal}`;
-  return name in ANCHOR_ORIGINS ? name : 'top-left';
+  return name in ANCHOR_ORIGINS ? name as AnchorName : 'top-left';
 }

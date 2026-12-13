@@ -26,3 +26,5 @@ export { Path } from './core/path.ts';
 export { lineOfSight, canSee } from './core/senses.ts';
 export { PARTICLE_KINDS, PARTICLE_DEFAULTS } from './core/particles.ts';
 export { Animator3D } from './core/animator3d.ts';
+export type { Command, CommandDefinition, CommandIO } from './core/console/commands.ts';
+export type { CVarDefinition, CVarEntry, CVarValue } from './core/console/cvars.ts';

@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { UIScreen } from '../src/core/ui/screen.js';
-import { UIElement } from '../src/core/ui/uiElement.js';
-import { UIButton } from '../src/core/ui/button.js';
-import { UIPanel } from '../src/core/ui/panel.js';
-import { Stack } from '../src/core/ui/layout/stack.js';
-import { Grid } from '../src/core/ui/layout/grid.js';
+import { UIScreen } from '../src/core/ui/screen.ts';
+import { UIElement } from '../src/core/ui/uiElement.ts';
+import { UIButton } from '../src/core/ui/button.ts';
+import { UIPanel } from '../src/core/ui/panel.ts';
+import { Stack } from '../src/core/ui/layout/stack.ts';
+import { Grid } from '../src/core/ui/layout/grid.ts';
 import { makeTestGame } from '../src/testing/testGame.js';
 import { click, pointerMove } from '../src/testing/input.js';
 

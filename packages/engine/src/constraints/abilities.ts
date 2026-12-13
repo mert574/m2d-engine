@@ -1,5 +1,6 @@
 import { Constraint } from '../core/constraint.ts';
 import type { Entity } from '../core/entity.ts';
+import type { TextureSource } from '../core/renderers/baseRenderer.ts';
 
 /** One ability on a key; see the class doc. */
 export interface Ability {
@@ -14,7 +15,8 @@ export interface Ability {
   /** Seconds of cooldown left. */
   remaining: number;
   label?: string;
-  icon?: string;
+  /** Drawn by `UIAbilityBar` when it is an image. */
+  icon?: string | TextureSource;
   color?: string;
 }
 

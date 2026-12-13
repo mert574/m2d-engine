@@ -1,4 +1,6 @@
-import { UIElement } from './uiElement.js';
+import { UIElement } from './uiElement.ts';
+import type { Box, UIElementOptions } from './uiElement.ts';
+import type { M2D } from '../m2d.js';
 
 /**
  * The root of a scene's screen-space UI.
@@ -20,12 +22,7 @@ import { UIElement } from './uiElement.js';
  * bands together rather than one band at a time.
  */
 export class Container extends UIElement {
-  /**
-   * @param {import('../m2d.js').M2D} game
-   * @param {Object} [options] - `padding` insets the whole UI from the
-   *   display edge, which is how a game keeps clear of a TV's overscan
-   */
-  constructor(game, options = {}) {
+  constructor(game: M2D, options: UIElementOptions = {}) {
     super(options);
     this.game = game;
     // The root is attached by definition, so children added to it mount
@@ -38,7 +35,7 @@ export class Container extends UIElement {
    * derives a frame from `width`, `height` and the pivot, and the root has
    * no size of its own — it *is* the size of the display.
    */
-  get frame() {
+  override get frame(): Box {
     const ui = this.game?.uiRenderer;
     if (!ui) return { x: 0, y: 0, width: 0, height: 0 };
     return { x: 0, y: 0, width: ui.width, height: ui.height };
@@ -49,7 +46,7 @@ export class Container extends UIElement {
    * answer a hit test would mean every click anywhere landed on the UI band
    * and nothing in the world could ever be clicked.
    */
-  contains() {
+  override contains(): boolean {
     return false;
   }
 }

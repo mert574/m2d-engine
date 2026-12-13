@@ -4,10 +4,10 @@ import { InputSnapshot } from '../src/core/input/inputManager.ts';
 import { makeTestGame, makeBody } from '../src/testing/testGame.js';
 import { Entity } from '../src/core/entity.ts';
 import { Interactive } from '../src/constraints/interactive.ts';
-import { Container } from '../src/core/ui/container.js';
-import { UIElement } from '../src/core/ui/uiElement.js';
-import { UIScreen } from '../src/core/ui/screen.js';
-import { UIRectangle } from '../src/core/ui/Rectangle.js';
+import { Container } from '../src/core/ui/container.ts';
+import { UIElement } from '../src/core/ui/uiElement.ts';
+import { UIScreen } from '../src/core/ui/screen.ts';
+import { UIRectangle } from '../src/core/ui/Rectangle.ts';
 import {
   advanceInputClock, click, drag, holdKeys, keyDown, keyUp, pointerDown, pointerMove, releaseKeys,
   pointerUp, resetInputClock, scroll

@@ -1,18 +1,48 @@
 import { sameResolution } from '../viewport.ts';
-import { UIScreen } from './screen.js';
-import { UIPanel } from './panel.js';
-import { UIText } from './text.js';
-import { UIElement } from './uiElement.js';
-import { UIOptionRow } from './optionRow.js';
-import { Stack, Spacer } from './layout/stack.js';
-import { UIRectangle } from './Rectangle.js';
+import { UIScreen } from './screen.ts';
+import { UIPanel } from './panel.ts';
+import { UIText } from './text.ts';
+import { UIElement } from './uiElement.ts';
+import { UIOptionRow } from './optionRow.ts';
+import { Stack, Spacer } from './layout/stack.ts';
 import { keyLabel } from '../input/actions.ts';
+import type { OptionChoices } from './optionRow.ts';
+import type { UIElementOptions } from './uiElement.ts';
+import type { RoutedEvent } from '../input/router.ts';
+import type { QualityAxis } from '../quality.ts';
+import type { Style } from '../renderers/baseRenderer.ts';
+import type { Resolution } from '../viewport.ts';
+import type { M2D } from '../m2d.js';
+
+/** A row of the menu: a value to change, or an action to take. */
+export interface SettingsOption {
+  label: string;
+  /** Caption to file the row under. Default `'Game'`. */
+  section?: string;
+  /** Reads the current value. */
+  value?: () => string;
+  /** Change the value; `-1` for Left, `+1` for Right, a click or Enter. */
+  step?: (step: number) => void;
+  /** For an action row with nothing to step. */
+  activate?: (event: RoutedEvent) => void;
+  /** Where the value sits in its cycle, for the row's tick track. */
+  choices?: () => OptionChoices;
+  /** One line for the footer. */
+  description?: string;
+  /** Space above the row, in UI units. */
+  gap?: number;
+}
 
 /**
  * Scale presets offered as resolutions, besides 'native'. A scale is a
  * fraction of native, so 1 is not listed: it *is* 'native'.
  */
 const DEFAULT_SCALES = [0.75, 0.5, 0.25];
+
+const SHADOW_LABELS: Readonly<Record<string, string>> = { off: 'Off', low: 'Low', medium: 'Medium', high: 'High' };
+
+/** A quality level as a row shows it: the project's name for it, capitalised. */
+const levelLabel = (level: string) => (level ? level.charAt(0).toUpperCase() + level.slice(1) : '');
 
 /**
  * The plate the settings sit on.
@@ -23,13 +53,8 @@ const DEFAULT_SCALES = [0.75, 0.5, 0.25];
  * dialog box. The grade is built from the live frame, because gradient
  * coordinates are absolute and the panel is centred at open time.
  */
-const SHADOW_LABELS = { off: 'Off', low: 'Low', medium: 'Medium', high: 'High' };
-
-/** A quality level as a row shows it: the project's name for it, capitalised. */
-const levelLabel = (level) => (level ? level.charAt(0).toUpperCase() + level.slice(1) : '');
-
 class SettingsPlate extends UIPanel {
-  get fillStyle() {
+  override get fillStyle(): Style {
     const f = this.frame;
     return {
       type: 'linear', x0: 0, y0: f.y, x1: 0, y1: f.y + f.height,
@@ -41,10 +66,10 @@ class SettingsPlate extends UIPanel {
     };
   }
 
-  draw() {
+  override draw(): void {
     super.draw();
     const f = this.frame;
-    const radius = this.theme?.resolve(this.cornerRadius) ?? 4;
+    const radius = (this.theme?.resolve(this.cornerRadius) as number | null | undefined) ?? 4;
     // Light along the top edge, strongest in the middle.
     this.paint.drawRect({
       x: f.x + radius, y: f.y, width: f.width - radius * 2, height: 1,
@@ -73,17 +98,19 @@ class SettingsPlate extends UIPanel {
 
 /** A section caption between groups of rows: small, tracked, muted. */
 class SectionCaption extends UIElement {
-  constructor(text) {
+  text: string;
+
+  constructor(text: string) {
     super({ pivot: 'top-left', height: 22 });
     this.text = text;
   }
 
   /** Smaller type on a small screen. */
-  get compact() {
-    return this.height < 20;
+  get compact(): boolean {
+    return this.height! < 20;
   }
 
-  draw() {
+  override draw(): void {
     const f = this.frame;
     this.paint.drawText({
       text: this.text.toUpperCase(),
@@ -107,19 +134,19 @@ class SectionCaption extends UIElement {
  * focus, so it follows the selection without being told.
  */
 class SettingsFooter extends UIElement {
-  /**
-   * @param {SettingsScreen} screen
-   * @param {Array<[string, string]>} hints - `[key, meaning]` pairs
-   */
-  constructor(screen, hints) {
+  screen: SettingsScreen;
+  hints: Array<[string, string]>;
+  /** Two stacked lines — description over keys — instead of one. */
+  stacked: boolean;
+
+  constructor(screen: SettingsScreen, hints: Array<[string, string]>) {
     super({ pivot: 'top-left', height: 54 });
     this.screen = screen;
     this.hints = hints;
-    /** Two stacked lines — description over keys — instead of one. */
     this.stacked = false;
   }
 
-  draw() {
+  override draw(): void {
     const f = this.frame;
     const focused = this.screen.focus.focused;
     const description = focused instanceof UIOptionRow ? focused.description : '';
@@ -144,7 +171,7 @@ class SettingsFooter extends UIElement {
     const y = this.stacked ? f.y + f.height - 14 : f.y + 20;
     let x = f.x + f.width;
     for (let i = this.hints.length - 1; i >= 0; i--) {
-      const [key, meaning] = this.hints[i];
+      const [key, meaning] = this.hints[i]!;
       const meaningWidth = this.paint.measureText(meaning.toUpperCase(), meaningStyle).width;
       const keyWidth = this.paint.measureText(key, capStyle).width;
       const capWidth = keyWidth + 14;
@@ -192,18 +219,20 @@ class SettingsFooter extends UIElement {
  * work mid-game. Invisible and sizeless; it consumes exactly one key.
  */
 class HotkeyCatcher extends UIElement {
-  constructor(menu) {
+  menu: SettingsMenu;
+
+  constructor(menu: SettingsMenu) {
     super({ pivot: 'top-left', width: 0, height: 0, visible: false });
     this.menu = menu;
     this.captureAll = true;
   }
 
-  handleInput(event) {
+  override handleInput(event: RoutedEvent): void {
     if (event.type !== 'keydown') return;
     // A Controls row waiting for its new key takes the next press, whatever it is.
     const actions = this.menu.game.actions;
     if (actions?.listening) {
-      if (event.code !== 'Escape') actions.rebind(actions.listening, [event.code]);
+      if (event.code !== 'Escape') actions.rebind(actions.listening, [event.code!]);
       actions.listening = null;
       event.consume();
       return;
@@ -220,22 +249,42 @@ class HotkeyCatcher extends UIElement {
  * the plate has not yet sized itself to this.
  */
 class ScrollViewport extends UIElement {
-  constructor(screen, options) {
+  screen: SettingsScreen;
+
+  constructor(screen: SettingsScreen, options: UIElementOptions) {
     super(options);
     this.screen = screen;
   }
 
-  layout() {
+  override layout(): void {
     this.screen.fitViewport();
   }
 }
 
 /** The settings panel. Built once and reused across openings. */
 class SettingsScreen extends UIScreen {
+  declare game: M2D;
+  menu: SettingsMenu;
   /**
-   * @param {import('./settingsMenu.js').SettingsMenu} menu
+   * The rows scroll inside this when the plate would be taller than the
+   * screen: it clips, the stack slides within it, and `update` keeps the
+   * focused row in view. The plate sizes itself to this, not the stack.
    */
-  constructor(menu) {
+  viewport: ScrollViewport;
+  scroll: number;
+  stack: Stack;
+  /** Spacers and captions the compact fit tightens. */
+  gaps: Spacer[];
+  captions: SectionCaption[];
+  title: UIText;
+  rows: UIOptionRow[];
+  /** Everything that staggers in on open. */
+  entrance: UIElement[];
+  footer: SettingsFooter;
+  /** Sizes itself to the stack, which sizes itself to the rows. */
+  panel: SettingsPlate;
+
+  constructor(menu: SettingsMenu) {
     super({
       name: 'settings',
       blocking: true,
@@ -262,11 +311,6 @@ class SettingsScreen extends UIScreen {
       interactive: true
     }));
 
-    /**
-     * The rows scroll inside this when the plate would be taller than the
-     * screen: it clips, the stack slides within it, and `update` keeps the
-     * focused row in view. The plate sizes itself to this, not the stack.
-     */
     this.viewport = panel.add(new ScrollViewport(this, {
       anchor: 'top-left', pivot: 'top-left', clipChildren: true, width: 560, height: 100
     }));
@@ -294,7 +338,6 @@ class SettingsScreen extends UIScreen {
       pivot: 'top-left'
     }));
     this.stack.add(new Spacer({ size: 2 }));
-    /** Spacers and captions the compact fit tightens. */
     this.gaps = [];
     this.captions = [];
     this.title = this.stack.add(new UIText({
@@ -308,11 +351,9 @@ class SettingsScreen extends UIScreen {
     }));
     this.gaps.push(this.stack.add(new Spacer({ size: '$space.md' })));
 
-    /** @type {UIOptionRow[]} */
     this.rows = [];
-    /** Everything that staggers in on open. */
     this.entrance = [];
-    let section = null;
+    let section: string | null = null;
     for (const item of menu.items()) {
       if (item.section && item.section !== section) {
         if (section) this.gaps.push(this.stack.add(new Spacer({ size: 10 })));
@@ -341,10 +382,9 @@ class SettingsScreen extends UIScreen {
       ['↑↓', 'Navigate'],
       ['←→', 'Change'],
       ['Enter', 'Select'],
-      [menu.game.input.keyLabel(menu.hotkey), 'Close']
+      [menu.game.input!.keyLabel(menu.hotkey), 'Close']
     ]));
 
-    /** Sizes itself to the stack, which sizes itself to the rows. */
     this.panel = panel;
   }
 
@@ -353,7 +393,7 @@ class SettingsScreen extends UIScreen {
    * game and a 640-wide one, so the width and the row height come from the
    * space it opens into, not from constants.
    */
-  #fit() {
+  #fit(): void {
     const ui = this.game.uiRenderer;
     const compact = ui.height < 620;
     this.stack.fixedWidth = Math.min(560, ui.width - 72);
@@ -369,7 +409,7 @@ class SettingsScreen extends UIScreen {
   }
 
   /** Size the scrolling viewport to what fits, and keep the focused row in it. */
-  fitViewport() {
+  fitViewport(): void {
     const ui = this.game.uiRenderer;
     const pad = this.panel.padding;
     const room = Math.max(120, ui.height - 48 - pad.top - pad.bottom);
@@ -378,9 +418,9 @@ class SettingsScreen extends UIScreen {
     this.viewport.height = Math.min(content, room);
     const maxScroll = Math.max(0, content - this.viewport.height);
     const focused = this.focus.focused;
-    if (focused && this.rows.includes(focused) && this.focus.keyboardMode) {
+    if (focused && (this.rows as UIElement[]).includes(focused) && this.focus.keyboardMode) {
       const top = focused.offsetY;
-      const bottom = top + focused.height;
+      const bottom = top + focused.height!;
       if (top < this.scroll) this.scroll = top - 8;
       else if (bottom > this.scroll + this.viewport.height) this.scroll = bottom - this.viewport.height + 8;
     }
@@ -388,7 +428,7 @@ class SettingsScreen extends UIScreen {
     this.stack.offsetY = -this.scroll;
   }
 
-  onEnter() {
+  override onEnter(): void {
     this.scroll = 0;
     this.#fit();
     const motion = this.game.motion;
@@ -406,7 +446,7 @@ class SettingsScreen extends UIScreen {
     });
   }
 
-  handleInput(event) {
+  override handleInput(event: RoutedEvent): void {
     // The hotkey has to be handled here as well as by the menu's global
     // subscription: a blocking screen consumes input before subscribers
     // run, so the same key that opened the menu could never close it.
@@ -417,7 +457,7 @@ class SettingsScreen extends UIScreen {
     }
 
     if (event.type === 'scroll') {
-      this.scroll += event.scroll.y > 0 ? 48 : -48;
+      this.scroll += event.scroll!.y > 0 ? 48 : -48;
       event.consume();
       return;
     }
@@ -445,27 +485,55 @@ class SettingsScreen extends UIScreen {
     super.handleInput(event);
   }
 
-  onExit() {
+  override onExit(): void {
     this.menu.isOpen = false;
   }
 }
 
-export class SettingsMenu {
+export interface SettingsMenuOptions {
   /**
-   * @param {import('../m2d.js').M2D} game
-   * @param {Object} [options]
-   * @param {string} [options.hotkey='KeyO'] - Physical key code that toggles
-   *   the menu (see core/input/keyboard.js for why it is a code)
-   * @param {Array<'native'|number|{width?: number, height: number}>} [options.resolutions] -
-   *   Choices offered; 'native', scale factors of the design size, or presets
-   * @param {boolean} [options.pauseWhenOpen=false] - Pause the game while the
-   *   menu is open, restoring the previous pause state on close
-   * @param {number} [options.blurBehind=14] - How far to defocus the world
-   *   behind the panel; `0` disables it
-   * @param {Array<Object>} [options.options] - Game rows to add, as
-   *   `addOption` takes them
+   * Physical key code that toggles the menu (see core/input/keyboard.ts for
+   * why it is a code). Default `'KeyO'`.
    */
-  constructor(game, options = {}) {
+  hotkey?: string;
+  /** Choices offered; 'native', scale factors of the design size, or presets. */
+  resolutions?: Resolution[];
+  /**
+   * Pause the game while the menu is open, restoring the previous pause
+   * state on close. Default `false`.
+   */
+  pauseWhenOpen?: boolean;
+  /** How far to defocus the world behind the panel; `0` disables it. Default `14`. */
+  blurBehind?: number;
+  /** Game rows to add, as `addOption` takes them. */
+  options?: SettingsOption[];
+}
+
+export class SettingsMenu {
+  game: M2D;
+  hotkey: string;
+  resolutions: Resolution[];
+  pauseWhenOpen: boolean;
+  blurBehind: number;
+  isOpen: boolean;
+  /** Rows a game added with `addOption`, grouped after the built-ins. */
+  customItems: SettingsOption[];
+  /**
+   * The screen is built on first open and rebuilt when the rows change,
+   * so rows that depend on the game's state (which scenes exist, which is
+   * showing) are decided when the menu is actually opened.
+   */
+  dirty: boolean;
+  screen: SettingsScreen | null;
+  /**
+   * The hotkey listener sits in the debug layer with `captureAll` rather
+   * than being an input subscription: subscribers run after the screen
+   * stack, and a blocking screen — every main menu — consumes keys before
+   * they get there. This hears the key first, whatever is open.
+   */
+  catcher: HotkeyCatcher | null;
+
+  constructor(game: M2D, options: SettingsMenuOptions = {}) {
     this.game = game;
     this.hotkey = options.hotkey || 'KeyO';
     this.resolutions = options.resolutions || ['native', ...DEFAULT_SCALES];
@@ -473,27 +541,12 @@ export class SettingsMenu {
     this.blurBehind = options.blurBehind ?? 14;
     this.isOpen = false;
 
-    /**
-     * Rows a game added with `addOption`, grouped after the built-ins.
-     * @type {Array<Object>}
-     */
     this.customItems = [];
     for (const item of options.options ?? []) this.customItems.push(item);
 
-    /**
-     * The screen is built on first open and rebuilt when the rows change,
-     * so rows that depend on the game's state (which scenes exist, which is
-     * showing) are decided when the menu is actually opened.
-     */
     this.dirty = true;
     this.screen = null;
 
-    /**
-     * The hotkey listener sits in the debug layer with `captureAll` rather
-     * than being an input subscription: subscribers run after the screen
-     * stack, and a blocking screen — every main menu — consumes keys before
-     * they get there. This hears the key first, whatever is open.
-     */
     this.catcher = new HotkeyCatcher(this);
     game.ui.debug.add(this.catcher);
 
@@ -502,12 +555,12 @@ export class SettingsMenu {
   }
 
   /** Whether the menu is showing. Kept in step by the screen's `onExit`. */
-  get isShowing() {
+  get isShowing(): boolean {
     return this.game.ui.has('settings');
   }
 
   /** Open the menu (no-op when already open). */
-  open() {
+  open(): void {
     if (this.isShowing) return;
     if (this.dirty || !this.screen) {
       this.screen = new SettingsScreen(this);
@@ -518,7 +571,7 @@ export class SettingsMenu {
   }
 
   /** Close the menu (no-op when already closed). */
-  close() {
+  close(): void {
     if (!this.isShowing || !this.screen) return;
     if (this.game.actions) this.game.actions.listening = null;
     this.game.ui.remove(this.screen);
@@ -527,7 +580,7 @@ export class SettingsMenu {
     this.dirty = true;
   }
 
-  toggle() {
+  toggle(): void {
     if (this.isShowing) this.close();
     else this.open();
   }
@@ -540,21 +593,8 @@ export class SettingsMenu {
    * knows, and it should not have to rebuild the panel to say so. Rows
    * with a known `section` name join that section; others group under
    * their own captions after the built-ins, before Close.
-   *
-   * @param {Object} item
-   * @param {string} item.label
-   * @param {string} [item.section='Game'] - Caption to file the row under
-   * @param {() => string} [item.value] - Reads the current value
-   * @param {(step: number) => void} [item.step] - Change the value; `-1`
-   *   for Left, `+1` for Right, a click or Enter
-   * @param {(event: object) => void} [item.activate] - For an action row
-   *   with nothing to step
-   * @param {() => {index: number, count: number}} [item.choices] - Where
-   *   the value sits in its cycle, for the row's tick track
-   * @param {string} [item.description] - One line for the footer
-   * @returns {this}
    */
-  addOption(item) {
+  addOption(item: SettingsOption): this {
     this.customItems.push(item);
     this.dirty = true;
     return this;
@@ -569,18 +609,37 @@ export class SettingsMenu {
    * menu's own contribution is presentation: friendlier labels, and cycling
    * through its resolution presets rather than asking for free text.
    */
-  items() {
+  items(): SettingsOption[] {
     const game = this.game;
     const cvars = game.cvars;
-    const toggle = (name) => () => cvars.toggle(name);
-    const onOff = (name) => () => (cvars.get(name) ? 'On' : 'Off');
-    const binary = (name) => () => ({ index: cvars.get(name) ? 1 : 0, count: 2 });
-    const builtIn = [
+    const toggle = (name: string) => () => cvars.toggle(name);
+    const onOff = (name: string) => () => (cvars.get(name) ? 'On' : 'Off');
+    const binary = (name: string) => () => ({ index: cvars.get(name) ? 1 : 0, count: 2 });
+    const text = (name: string) => cvars.get(name) as string;
+    const level = (name: string) => cvars.get(name) as number;
+    const effects: Array<[label: string, name: string, description: string]> = [
+      ['Anti-aliasing', 'r_taa', 'Temporal anti-aliasing: smooth edges, settled over frames.'],
+      ['Ambient occlusion', 'r_ao', 'Darkens creases and contact where light has trouble reaching.'],
+      ['Depth of field', 'r_dof', 'Blur away from the focus, where the scene sets one.'],
+      ['Motion blur', 'r_motionblur', 'Smears fast-moving objects along their motion.'],
+      ['Auto exposure', 'r_autoexposure', 'Adapts brightness to the view, where the scene asks for it.'],
+      ['Bloom', 'r_bloom', 'Glow around bright light.'],
+      ['Film', 'r_film', 'Vignette and grain, where the scene sets them.']
+    ];
+    const qualities: Array<[name: string, axis: QualityAxis, label: string, unit: string, description: string]> = [
+      ['r_textures', 'textures', 'Texture quality', 'px', 'The largest texture a model keeps. Lower loads faster and holds less GPU memory.'],
+      ['r_models', 'models', 'Model quality', 'triangles', 'How many triangles a model keeps up close. Lower loads and draws faster.']
+    ];
+    const volumes: Array<[label: string, name: string, description: string]> = [
+      ['Music', 's_music', 'How loud the music is.'],
+      ['Sound effects', 's_effects', 'How loud everything else is.']
+    ];
+    const builtIn: SettingsOption[] = [
       {
         section: 'Display',
         label: 'Resolution',
         value: () => this.#resolutionLabel(game.resolution),
-        step: (step) => this.#cycleResolution(step),
+        step: (step: number) => this.#cycleResolution(step),
         choices: () => ({
           index: Math.max(0, this.resolutions.findIndex(r => sameResolution(r, game.resolution))),
           count: this.resolutions.length
@@ -607,39 +666,28 @@ export class SettingsMenu {
       ...(cvars.has('r_shadows') ? [{
         section: 'Rendering',
         label: 'Shadows',
-        value: () => SHADOW_LABELS[cvars.get('r_shadows')] ?? cvars.get('r_shadows'),
-        step: (step) => {
+        value: () => SHADOW_LABELS[text('r_shadows')] ?? text('r_shadows'),
+        step: (step: number) => {
           const levels = Object.keys(SHADOW_LABELS);
-          const index = levels.indexOf(cvars.get('r_shadows'));
+          const index = levels.indexOf(text('r_shadows'));
           cvars.set('r_shadows', levels[(index + (step ?? 1) + levels.length) % levels.length]);
         },
-        choices: () => ({ index: Math.max(0, Object.keys(SHADOW_LABELS).indexOf(cvars.get('r_shadows'))), count: 4 }),
+        choices: () => ({ index: Math.max(0, Object.keys(SHADOW_LABELS).indexOf(text('r_shadows'))), count: 4 }),
         description: 'How many shadow cascades the sun gets and how many spot lights cast shadows.'
       }] : []),
-      ...[
-        ['r_textures', 'textures', 'Texture quality', 'px', 'The largest texture a model keeps. Lower loads faster and holds less GPU memory.'],
-        ['r_models', 'models', 'Model quality', 'triangles', 'How many triangles a model keeps up close. Lower loads and draws faster.']
-      ].filter(([name]) => cvars.has(name)).map(([name, axis, label, unit, description]) => {
+      ...qualities.filter(([name]) => cvars.has(name)).map(([name, axis, label, unit, description]) => {
         const levels = game.quality.levels(axis);
         return {
           section: 'Rendering',
           label,
-          value: () => levelLabel(cvars.get(name)),
-          step: (step) => cvars.set(name, levels[(levels.indexOf(cvars.get(name)) + (step ?? 1) + levels.length) % levels.length]),
-          choices: () => ({ index: Math.max(0, levels.indexOf(cvars.get(name))), count: levels.length }),
+          value: () => levelLabel(text(name)),
+          step: (step: number) => cvars.set(name, levels[(levels.indexOf(text(name)) + (step ?? 1) + levels.length) % levels.length]),
+          choices: () => ({ index: Math.max(0, levels.indexOf(text(name))), count: levels.length }),
           // The row says the level; the footer says what it means.
           description: `${description} ${levels.map((level) => `${levelLabel(level)} ${game.quality.sizeOf(axis, level)} ${unit}`).join(', ')}.`
         };
       }),
-      ...(cvars.has('r_taa') ? [
-        ['Anti-aliasing', 'r_taa', 'Temporal anti-aliasing: smooth edges, settled over frames.'],
-        ['Ambient occlusion', 'r_ao', 'Darkens creases and contact where light has trouble reaching.'],
-        ['Depth of field', 'r_dof', 'Blur away from the focus, where the scene sets one.'],
-        ['Motion blur', 'r_motionblur', 'Smears fast-moving objects along their motion.'],
-        ['Auto exposure', 'r_autoexposure', 'Adapts brightness to the view, where the scene asks for it.'],
-        ['Bloom', 'r_bloom', 'Glow around bright light.'],
-        ['Film', 'r_film', 'Vignette and grain, where the scene sets them.']
-      ].map(([label, name, description]) => ({
+      ...(cvars.has('r_taa') ? effects.map(([label, name, description]) => ({
         section: 'Effects', label, value: onOff(name), step: toggle(name), choices: binary(name), description
       })) : []),
       {
@@ -650,17 +698,14 @@ export class SettingsMenu {
         choices: binary('r_debug'),
         description: 'Bounds, velocities, ranges and readouts over every entity.'
       },
-      ...[
-        ['Music', 's_music', 'How loud the music is.'],
-        ['Sound effects', 's_effects', 'How loud everything else is.']
-      ].map(([label, name, description]) => ({
+      ...volumes.map(([label, name, description]) => ({
         section: 'Sound',
         label,
-        value: () => `${Math.round(cvars.get(name) * 100)}%`,
+        value: () => `${Math.round(level(name) * 100)}%`,
         // Ten steps end to end, and the ends stop rather than wrap: a
         // player stepping past silence should not land on full volume.
-        step: (step) => cvars.set(name, Math.min(1, Math.max(0, Math.round((cvars.get(name) + (step ?? 1) * 0.1) * 10) / 10))),
-        choices: () => ({ index: Math.round(cvars.get(name) * 10), count: 11 }),
+        step: (step: number) => cvars.set(name, Math.min(1, Math.max(0, Math.round((level(name) + (step ?? 1) * 0.1) * 10) / 10))),
+        choices: () => ({ index: Math.round(level(name) * 10), count: 11 }),
         description
       })),
       {
@@ -680,7 +725,7 @@ export class SettingsMenu {
       const section = item.section ?? 'Game';
       let at = -1;
       for (let i = items.length - 1; i >= 0; i--) {
-        if (items[i].section === section) { at = i; break; }
+        if (items[i]!.section === section) { at = i; break; }
       }
       const placed = { ...item, section };
       if (at >= 0) items.splice(at + 1, 0, placed);
@@ -709,7 +754,7 @@ export class SettingsMenu {
     items.push({
       gap: inMenu || !game.sceneManager?.has?.(menuScene) ? 10 : 0,
       label: 'Close',
-      value: () => `(${game.input.keyLabel(this.hotkey)})`,
+      value: () => `(${game.input!.keyLabel(this.hotkey)})`,
       activate: () => this.close(),
       description: 'Back to the game.'
     });
@@ -719,12 +764,12 @@ export class SettingsMenu {
   /**
    * A row per named input action (`game.actions`): its keys, and Enter to
    * rebind it to the next key pressed. Escape keeps the old key. The
-   * player's choice persists; see core/input/actions.js.
+   * player's choice persists; see core/input/actions.ts.
    */
-  #controls() {
+  #controls(): SettingsOption[] {
     const actions = this.game.actions;
     if (!actions?.names.length) return [];
-    const rows = actions.names.map((name) => ({
+    const rows: SettingsOption[] = actions.names.map((name) => ({
       section: 'Controls',
       label: name.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase()),
       value: () => (actions.listening === name ? 'Press a key…' : actions.codes(name).map(keyLabel).join(' / ') || '—'),
@@ -749,11 +794,8 @@ export class SettingsMenu {
    * the scale, not the design size times it. The viewport reports
    * `nativeScale` so a choice that is not the active one can still be
    * labelled correctly.
-   *
-   * @param {'native'|number|{width?: number, height: number}} resolution
-   * @returns {string}
    */
-  #resolutionLabel(resolution) {
+  #resolutionLabel(resolution: Resolution): string {
     const v = this.game.viewport;
     if (resolution === 'native' || resolution == null) {
       return `Native (${v.worldWidth}x${v.worldHeight})`;
@@ -770,14 +812,14 @@ export class SettingsMenu {
    * Advance to the next (or previous) resolution preset, through the cvar so
    * the choice persists and the console sees it.
    */
-  #cycleResolution(step) {
+  #cycleResolution(step: number): void {
     const current = this.resolutions.findIndex(r => sameResolution(r, this.game.resolution));
     // An unlisted current value (set programmatically) starts the cycle over.
     const index = current < 0 ? 0 : (current + step + this.resolutions.length) % this.resolutions.length;
-    this.game.cvars.set('r_resolution', serializePreset(this.resolutions[index]));
+    this.game.cvars.set('r_resolution', serializePreset(this.resolutions[index]!));
   }
 
-  destroy() {
+  destroy(): void {
     this.close();
     if (this.catcher) {
       this.game.ui.debug.remove(this.catcher);
@@ -788,7 +830,7 @@ export class SettingsMenu {
 }
 
 /** A resolution preset as `r_resolution` text. */
-function serializePreset(preset) {
+function serializePreset(preset: Resolution): string {
   if (preset === 'native' || preset == null) return 'native';
   if (typeof preset === 'object') return `${preset.width ?? '?'}x${preset.height}`;
   return String(preset);
