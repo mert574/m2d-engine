@@ -142,7 +142,7 @@ export function flashReach(from: { x: number; y: number }, effects: GroveEffects
   return Math.max(0, ...effects.flashes.map((flash) => Math.hypot(flash.x - from.x, flash.y - from.y) + FLARE_RADIUS * FLARE_LIGHT));
 }
 
-export function tickFlashes(effects: GroveEffects, deltaTime: number): void {
-  for (const flash of effects.flashes) flash.t += deltaTime;
+export function tickFlashes(effects: GroveEffects, dt: number): void {
+  for (const flash of effects.flashes) flash.t += dt;
   effects.flashes = effects.flashes.filter(f => f.t < f.duration);
 }

@@ -207,11 +207,9 @@ export class Wanderer extends ObliquePlayer {
       super.fixedUpdate(dt);
     }
     tickWard(this, this.effects, dt);
-  }
-
-  override update(deltaTime: number): void {
-    super.update(deltaTime);
-    tickFlashes(this.effects, deltaTime);
+    // A cast leaves its flash in the simulation, so it ages there too: on a
+    // server nothing draws, and they would pile up.
+    tickFlashes(this.effects, dt);
   }
 
   override draw(deltaTime: number): void {

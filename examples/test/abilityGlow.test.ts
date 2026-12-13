@@ -6,7 +6,8 @@ import type { LevelDocument, ProjectDeclaration } from 'm2d-engine/schema';
 import { initPhysics } from 'm2d-engine/physics';
 import { RecordingRenderer, displayCanvas, installWindowStub, stubDocumentListeners } from 'm2d-engine/testing';
 import * as keep from '../src/iso/game.ts';
-import { Torch, Wall } from '../src/iso/keepActors.ts';
+import { Torch, Wall, type Knight } from '../src/iso/keepActors.ts';
+import type { Wanderer } from '../src/oblique/groveActors.ts';
 import * as grove from '../src/oblique/game.ts';
 import { extentOf } from './drawExtent.ts';
 
@@ -92,7 +93,7 @@ describe('what an ability adds to the light', () => {
     abilities.cast('flare');
     const { x, y } = avatar.body.position;
     avatar.body.setPosition({ x: x + 190, y });
-    avatar.update(0.45);
+    avatar.fixedUpdate(0.45);
     renderer.reset();
     avatar.draw(0);
     const ink = extentOf(renderer.calls)!;
@@ -101,6 +102,20 @@ describe('what an ability adds to the light', () => {
     expect(bounds.y).toBeLessThanOrEqual(ink.top);
     expect(bounds.x + bounds.width).toBeGreaterThanOrEqual(ink.right);
     expect(bounds.y + bounds.height).toBeGreaterThanOrEqual(ink.bottom);
+    game.destroy();
+  });
+});
+
+describe('the flashes a cast leaves', () => {
+  it.each([{ ability: 'cleave', place: KEEP }, { ability: 'flare', place: GROVE }, { ability: 'blink', place: GROVE }])('$ability: gone after a second of ticks with nothing drawn', async ({ ability, place }) => {
+    const { game, avatar } = await play(place);
+    const { effects } = avatar as Knight | Wanderer;
+    const abilities = avatar.getConstraint('abilities')!;
+    abilities.unlock(ability);
+    abilities.cast(ability);
+    expect(effects.flashes).toHaveLength(1);
+    for (let tick = 0; tick < 60; tick++) game.time.stepOnce(game.fixedUpdate);
+    expect(effects.flashes).toEqual([]);
     game.destroy();
   });
 });
