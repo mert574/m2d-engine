@@ -131,7 +131,7 @@ export class UIDialogue extends UIElement {
     const paint = this.paint;
     paint.drawRect({ x: f.x, y: f.y, width: f.width, height: f.height, fillStyle: this.background, strokeStyle: this.borderColor, lineWidth: 1.5, cornerRadius: 10 });
     const nameWidth = paint.measureText(this.speaker.toUpperCase(), { fontSize: 14, letterSpacing: 2 }).width + 28;
-    paint.drawRect({ x: f.x + 18, y: f.y - 14, width: nameWidth, height: 26, fillStyle: '$color.bg.raised', strokeStyle: this.borderColor, lineWidth: 1.5, cornerRadius: 6 });
+    paint.drawRect({ x: f.x + 18, y: f.y - 14, width: nameWidth, height: 26, fillStyle: '$color.surface.raised', strokeStyle: this.borderColor, lineWidth: 1.5, cornerRadius: 6 });
     paint.drawText({ x: f.x + 32, y: f.y - 1, text: this.speaker.toUpperCase(), fillStyle: this.nameColor, fontSize: 14, letterSpacing: 2, textBaseline: 'middle' });
 
     const line = this.lines[this.index] ?? '';

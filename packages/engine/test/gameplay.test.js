@@ -11,6 +11,7 @@ import { Health } from '../src/constraints/health.ts';
 import { Abilities } from '../src/constraints/abilities.ts';
 import { Footsteps } from '../src/constraints/footsteps.ts';
 import { UIDialogue } from '../src/core/ui/dialogue.ts';
+import { createTheme } from '../src/core/ui/theme.ts';
 
 /**
  * The gameplay layer a 3/4 game stands on: animation playback, eight-way
@@ -384,6 +385,19 @@ describe('UIDialogue on a game clock', () => {
     dialogue.start('Oswin', ['Hello'], null);
     dialogue.update(0.2);
     expect(dialogue.shown).toBeCloseTo(2, 9);
+  });
+});
+
+describe('UIDialogue drawing', () => {
+  it('fills the box and the name plate with colours the theme has', () => {
+    const dialogue = new UIDialogue();
+    const drawRect = vi.spyOn(dialogue.paint, 'drawRect');
+    dialogue.start('Oswin', ['Hello']);
+    dialogue.draw();
+
+    const theme = createTheme();
+    const fills = drawRect.mock.calls.map(([options]) => theme.resolve(options.fillStyle));
+    expect(fills).toEqual([expect.any(String), theme.get('color.surface.raised')]);
   });
 });
 
