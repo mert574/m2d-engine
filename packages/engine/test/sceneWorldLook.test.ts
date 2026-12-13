@@ -50,8 +50,10 @@ describe('the world\'s presentation fields', () => {
     expect(camera.lerp).toBe(0.3);
     expect(camera.zoom).toBe(2);
     expect(camera.followAxes).toEqual({ x: true, y: false });     // merged over the camera's own
-    expect(game.player?.sceneId ?? game.sceneManager.getCurrentScene()!.entitiesById.get('hero')).toBeTruthy();
-    expect(camera.target).toBe(game.sceneManager.getCurrentScene()!.entitiesById.get('hero'));
+    const hero = game.sceneManager.getCurrentScene()!.entitiesById.get('hero');
+    expect(hero).toBeInstanceOf(Dot);
+    expect(game.player).toBe(hero);
+    expect(camera.target).toBe(hero);
     game.destroy();
   });
 

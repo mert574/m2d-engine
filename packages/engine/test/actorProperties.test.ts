@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { M2D } from '../src/core/m2d.ts';
 import { Entity } from '../src/core/entity.ts';
+import type { ActorBody, ActorSprite } from '../src/core/entity.ts';
 import { initPhysics } from '../src/core/physics/index.ts';
 import { SceneLoader, SCENE_VERSION } from '../src/core/sceneLoader.ts';
 import { actorPropertiesSchema } from '../src/core/sceneSchema.ts';
@@ -27,6 +28,13 @@ class Guard extends Entity {
     alert: s.boolean({ initial: false }),
     taunt: s.string()
   };
+
+  readonly received: Record<string, unknown>;
+
+  constructor(body: ActorBody, sprite: ActorSprite, game: M2D, options: Record<string, unknown> = {}) {
+    super(body, sprite, game);
+    this.received = options;
+  }
 }
 
 /** No schema: anything goes, as before. */
@@ -95,12 +103,13 @@ describe('static properties on an actor', () => {
     expect(() => new SceneLoader(null).load(level({ spead: 1 }))).not.toThrow();
   });
 
-  it('reaches the actor as its options', async () => {
+  it('reaches the actor as its options, with no initial filled in', async () => {
     const game = makeGame();
     game.sceneManager.addScene('room', { fetch: async () => level({ speed: 120, taunt: 'halt' }) });
     await game.sceneManager.switchTo('room');
-    const guard = game.sceneManager.getCurrentScene()!.entitiesById.get('a');
+    const guard = game.sceneManager.getCurrentScene()!.entitiesById.get('a') as Guard;
     expect(guard).toBeInstanceOf(Guard);
+    expect(guard.received).toStrictEqual({ speed: 120, taunt: 'halt' });
     game.destroy();
   });
 

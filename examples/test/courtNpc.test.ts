@@ -52,6 +52,16 @@ function until(game: M2D, check: () => boolean, ticks = 1800) {
 
 const apart = (a: Entity3D, b: Entity3D) => Math.hypot(a.position.x - b.position.x, a.position.z - b.position.z);
 
+const POND = COURT.layers!.flatMap(layer => layer.objects ?? []).find(object => object.id === 'pond') as
+  { x: number; z: number; width: number; depth: number };
+
+/** Ground distance from a point to the pond's edge, negative over the water. */
+function toPond({ x, z }: { x: number; z: number }) {
+  const dx = Math.abs(x - POND.x) - POND.width / 2;
+  const dz = Math.abs(z - POND.z) - POND.depth / 2;
+  return Math.hypot(Math.max(dx, 0), Math.max(dz, 0)) + Math.min(Math.max(dx, dz), 0);
+}
+
 describe("the court's NPCs", () => {
   it('the sentry walks its beat and never leaves patrol while the walker stays out of the east strip', async () => {
     const { game, byId } = await court();
@@ -91,14 +101,21 @@ describe("the court's NPCs", () => {
     const { game, byId } = await court();
     const hearer = byId('hearer');
     const behavior = hearer.getConstraint('behavior') as Behavior;
-    // A step on the pond's far side, within earshot: the pond is a blocked
-    // volume, so the route around it is the only way there.
-    const step = { x: -3, y: 0, z: 8 };
+    // A step on the pond's far side, within earshot: the straight line to
+    // it runs through the water, which only the navmesh keeps a walker out of.
+    const step = { x: -3.5, y: 0, z: 0 };
+    expect(toPond({ x: (hearer.position.x + step.x) / 2, z: (hearer.position.z + step.z) / 2 })).toBeLessThan(0);
     game.events.emit('step', { id: game.player!.netId, at: step });
     until(game, () => behavior.state === 'alert', 30);
-    expect(behavior.lastSeen).toMatchObject({ x: -3, z: 8 });
-    until(game, () => Math.hypot(hearer.position.x - step.x, hearer.position.z - step.z) < 1.2, 1200);
-    // Never through the water: the pond spans x -9.5..-4.5, z 2..6.
+    expect(behavior.lastSeen).toMatchObject({ x: step.x, z: step.z });
+    let closest = Infinity;
+    until(game, () => {
+      closest = Math.min(closest, toPond(hearer.position));
+      return Math.hypot(hearer.position.x - step.x, hearer.position.z - step.z) < 1.2;
+    }, 1200);
+    // The mesh keeps the route a radius off the water; the walk rounds its
+    // corners, which may take up to half of that.
+    expect(closest).toBeGreaterThan(PROJECT.navAgents!.walker!.radius / 2);
     game.destroy();
   });
 

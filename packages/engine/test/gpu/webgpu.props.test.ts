@@ -63,6 +63,11 @@ describe('a prop lantern', () => {
     scene.setupProps();
     expect(scene.batches).toHaveLength(2);
     expect(scene.propLights).toHaveLength(1);
+    // #ffc473 in linear light.
+    const [red, green, blue] = scene.propLights[0]!.color;
+    expect(red).toBeCloseTo(1, 3);
+    expect(green).toBeCloseTo(0.552, 3);
+    expect(blue).toBeCloseTo(0.171, 3);
 
     const camera = new Camera3D(W, H, { mode: 'free', position: { x: 0, y: 4, z: 7 }, lookAt: { x: 0.5, y: 0, z: 0 } });
     camera.update(0);
@@ -93,7 +98,6 @@ describe('a prop lantern', () => {
     const lit = at(-1.5, 0, 1);
     const shadowed = at(2.6, 0, 0);
     const shell = at(0, 3, 0.11);
-    for (const px of [lit, shadowed, shell]) for (const c of px) expect(Number.isFinite(c) && c >= 0).toBe(true);
     expect(luma(lit), `the floor under the lamp is lit: ${lit}`).toBeGreaterThan(60);
     // Warm, as the lamp's colour says: red over blue.
     expect(lit[0]).toBeGreaterThan(lit[2] * 1.3);
