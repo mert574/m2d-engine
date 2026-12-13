@@ -4,7 +4,7 @@ A scene can declare everything it needs inside itself (its sprite sheets, its pr
 
 Use one when an asset is shared, or when something other than a text editor will be managing it. Both styles work, and a scene can mix them.
 
-```javascript
+```ts
 import manifest from './assets.json';
 
 game.registerActor('Ghost', Thug);   // actors first: a prefab asset names one

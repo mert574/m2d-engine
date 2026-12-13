@@ -23,7 +23,7 @@ The input system has one entry point for synthetic input, `game.input.push(recor
 
 A key record has a `kind` of `keydown` or `keyup`, a `code` and a `time`.
 
-```javascript
+```ts
 game.input.push({ kind: 'keydown', code: 'ArrowLeft', key: 'ArrowLeft', time: performance.now() });
 game.input.flush();
 ```
@@ -40,4 +40,4 @@ Anchor controls to screen edges so they stay reachable at any aspect ratio. Make
 
 ## Demo source
 
-<<< @/demos/touch.js
+<<< @/demos/touch.ts

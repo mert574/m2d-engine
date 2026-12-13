@@ -2,9 +2,9 @@
 
 The repository is moving to TypeScript throughout, one phase at a time
 (`knowledge-base/projects/types`). The sources of the engine, the server,
-the kit and the editor packages are TypeScript; the examples, the docs'
-demos and the tests follow. The engine, the server and the kit publish
-compiled JavaScript with declarations. One toolchain checks both languages.
+the kit and the editor packages are TypeScript, and so are the docs' demos,
+config and theme, and the examples; the tests follow. The engine, the
+server and the kit publish compiled JavaScript with declarations. One toolchain checks both languages.
 
 ## The shared config
 
@@ -144,6 +144,21 @@ a new project gets, which resolves the engine and the kit from
 templates against the workspace's engine and kit, as part of the editor
 host's `typecheck`.
 
+## The examples
+
+`examples/tsconfig.json` checks the games, the scripts and the Vite and
+Vitest configs in one program, under a bundler's module resolution and
+the browser's `lib` with Node's types. It references the builds of the
+engine, the kit and the server, so `npm run typecheck --workspace
+examples` refreshes their declarations first.
+
+## The docs site
+
+`docs/tsconfig.json` checks the demos, `.vitepress/config.mts` and the theme
+under the browser's `lib` and a bundler's module resolution. `tsc` does not
+read `.vue` files, so a component is a thin shell: its logic is a typed
+module beside it (`useDemo.ts` for `Demo.vue`).
+
 ## Importing the engine from a TypeScript package
 
 A consumer checks against the engine's **declarations**, never its source:
@@ -168,7 +183,7 @@ the type from what it does say rather than writing a second description
 that drifts:
 
 ```ts
-export type ActorBody = ConstructorParameters<typeof Entity>[0];
+export type VisibleArea2D = ReturnType<Camera['getVisibleArea']>;
 ```
 
 ## Running TypeScript without a build

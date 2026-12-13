@@ -4,7 +4,7 @@ The simulation runs on Rapier 2D, compiled to WebAssembly, behind an engine-owne
 
 Call `initPhysics()` once before constructing the engine. It fetches and compiles the WASM module. Further calls are safe, even while the first is still loading: they share its load. Pass `{ dimensions: 3 }` for a 3D world; the two solvers are separate modules, so a game only downloads the one it uses. See [Three dimensions](../reference/physics#three-dimensions).
 
-```javascript
+```ts
 import { initPhysics } from 'm2d-engine/physics';
 
 await initPhysics();
@@ -73,8 +73,8 @@ Set `body.bullet = true` on anything fast enough to cross a thin wall in one ste
 
 The engine routes contact events to the entities involved. Implement `onCollisionStart(other)` and `onCollisionEnd(other)` on an actor or a constraint. `other` is the other body, and `other.entity` is its entity when it has one.
 
-```javascript
-onCollisionStart(other) {
+```ts
+override onCollisionStart(other: ActorBody): void {
   super.onCollisionStart(other);
   if (other.entity?.name === 'Player') this.collect();
 }
@@ -96,7 +96,7 @@ The optional `filter` is a function that receives a body and returns whether to 
 
 Prefer a contact normal over comparing positions when telling a floor from a wall. `Entity.isOnGround()` looks for a normal pointing down.
 
-```javascript
+```ts
 // Line of sight: anything static between the turret and the player blocks it.
 const blockers = game.physics.raycast(this.position, player.position,
   (body) => body.bodyType === 'static');
@@ -113,4 +113,4 @@ Queries see a body as soon as it is added or moved, without waiting for a step. 
 
 Two actors draw their bodies by type. The scene is built in code and loaded through a `fetch` function like any JSON scene.
 
-<<< @/demos/bodies.js
+<<< @/demos/bodies.ts

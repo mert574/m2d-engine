@@ -7,9 +7,9 @@ import { GravityDial } from 'm2d-kit/actors';
 const GRAB_STIFFNESS = 18;
 
 class Block extends Entity {
-  name = 'Block';
+  override name = 'Block';
 
-  draw() {
+  override draw(): void {
     const { x, y } = this.renderPosition;
     const renderer = this.game.renderer;
     const hovered = this.getConstraint('grab')?.isHovered;
@@ -55,46 +55,46 @@ const scene = {
   ]
 };
 
-export default async function start(canvas) {
+export default async function start(canvas: HTMLCanvasElement): Promise<M2D> {
   await initPhysics();
   const game = new M2D(canvas, { width: 640, height: 360, initialScene: 'main', performanceStats: false });
   game.registerActor('Block', Block);
   game.registerActor('GravityDial', GravityDial, { origin: 'kit' });
 
-  const current = () => game.sceneManager.getCurrentScene();
-  const log = (type, event) => {
+  const current = () => game.sceneManager.getCurrentScene()!;
+  const log = (type: string, event?: { world?: { x: number; y: number } }) => {
     const where = event?.world ? ` at ${Math.round(event.world.x)}, ${Math.round(event.world.y)}` : '';
-    current().hud.setText('event', `${type}${where}`);
+    current().hud!.setText('event', `${type}${where}`);
   };
-  const gravity = () => current().counters.get('gravity');
-  const setGravity = (value) => current().counters.set('gravity', Math.round(value));
+  const gravity = () => current().counters!.get('gravity');
+  const setGravity = (value: number) => current().counters!.set('gravity', Math.round(value));
 
-  const remove = (entity) => game.removeEntity(entity);
+  const remove = (entity: Entity) => game.removeEntity(entity);
 
   // Opt an entity into pointer hit testing. Dragging steers the body with
   // velocity, so it still collides on the way and keeps its speed when released.
-  const grabbable = (entity) => {
+  const grabbable = (entity: Entity) => {
     entity.addConstraint('grab', new Interactive(entity, {
       draggable: true,
       cursor: 'grab',
       onClick(event) { log('click on a body', event); },
       onDragStart(event) { log('dragstart', event); },
-      onDrag(event) {
-        const { grabOffset } = this.getConstraint('grab');
+      onDrag(this: Entity, event) {
+        const { grabOffset } = this.getConstraint('grab')!;
         this.body.setVelocity({
           x: (event.world.x + grabOffset.x - this.body.position.x) * GRAB_STIFFNESS,
           y: (event.world.y + grabOffset.y - this.body.position.y) * GRAB_STIFFNESS
         });
       },
       onDragEnd(event) { log('dragend', event); },
-      onRightClick(event) { log('rightclick', event); remove(this); }
+      onRightClick(this: Entity, event) { log('rightclick', event); remove(this); }
     }));
   };
 
   // One more of the scene's own boxes or balls, from its prefab.
-  const spawn = (x, y) => {
+  const spawn = (x: number, y: number) => {
     const ball = game.rng.chance(0.5);
-    const entity = current().spawnPrefab(ball ? 'ball' : 'box', { x, y, width: ball ? 32 : 40 });
+    const entity = current().spawnPrefab(ball ? 'ball' : 'box', { x, y, width: ball ? 32 : 40 })!;
     grabbable(entity);
   };
 
@@ -116,12 +116,12 @@ export default async function start(canvas) {
   });
   game.input.on('doubleclick', (event) => log('doubleclick', event));
   game.input.on('scroll', (event) => {
-    log(`scroll ${Math.round(event.scroll.y)}`, event);
-    setGravity(gravity() - event.scroll.y * 2);
+    log(`scroll ${Math.round(event.scroll!.y)}`, event);
+    setGravity(gravity() - event.scroll!.y * 2);
   });
   game.input.on('pinch', (event) => {
-    log(`pinch scale ${event.scale.toFixed(2)}`, event);
-    setGravity(gravity() * event.scaleDelta);
+    log(`pinch scale ${(event.scale as number).toFixed(2)}`, event);
+    setGravity(gravity() * (event.scaleDelta as number));
   });
 
   await game.start();

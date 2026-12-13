@@ -12,8 +12,8 @@ Options marked with an asterisk treat `0` as unset and fall back to the default.
 
 A constraint can also be declared in a scene file instead of in an actor, on a prefab or on a single placed object. Every constraint on this page resolves by name without registration; a game's own is registered first, the way actors are:
 
-```javascript
-import { Teleport } from './teleport.js';
+```ts
+import { Teleport } from './teleport.ts';
 
 game.registerConstraint('Teleport', Teleport);
 ```

@@ -6,7 +6,7 @@ Units are pixels and seconds in two dimensions, metres and seconds in three. The
 
 ## Initialization
 
-```javascript
+```ts
 import { initPhysics } from 'm2d-engine/physics';
 await initPhysics();
 ```
@@ -17,11 +17,14 @@ Compiles the WASM module. Must resolve before an `M2D` instance is constructed. 
 
 ## Creating bodies
 
-```javascript
-const box = game.physics.createBox({ x, y, width, height, bodyType: 'dynamic' });
-const ball = game.physics.createCircle({ x, y, radius, restitution: 0.6 });
-const pill = game.physics.createCapsule({ x, y, width, height, bodyType: 'character' });
-game.physics.add(box);
+```ts
+const { physics } = game;
+if (physics.dimensions === 2) {   // narrows the type to the 2D world
+  const box = physics.createBox({ x, y, width, height, bodyType: 'dynamic' });
+  const ball = physics.createCircle({ x, y, radius, restitution: 0.6 });
+  const pill = physics.createCapsule({ x, y, width, height, bodyType: 'character' });
+  physics.add(box);
+}
 ```
 
 A created body is not simulated until `add`. All three creators accept the same spec after their shape fields. A prefab's `physics` block reaches these creators through `game.createEntity`, which picks the creator from `shape` and passes only `bodyType`, `angle`, `lockRotation`, `isSensor`, `friction`, `frictionAir` and `restitution`. On that path a `friction` or `frictionAir` of `0` becomes the default.

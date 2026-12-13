@@ -4,7 +4,7 @@
 
 Each piece is its own entry, so a game imports what it uses:
 
-```javascript
+```ts
 import { registerEffects } from 'm2d-kit/effects';
 import { makeRng, range } from 'm2d-kit/random';
 ```

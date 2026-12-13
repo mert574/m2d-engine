@@ -10,7 +10,7 @@ Drag a body to steer it and let go to throw it. Click empty space to add one. Ri
 
 Keys are identified by physical position with `KeyboardEvent.code` values such as `KeyW`, `Space` and `ArrowLeft`. The same binding lands on the same key on every keyboard layout.
 
-```javascript
+```ts
 game.input.isDown('KeyW');          // held right now
 game.input.justPressed('Space');    // went down this frame
 game.input.justReleased('Escape');  // went up this frame
@@ -31,7 +31,7 @@ Keys whose browser default interferes with a game, such as Space, Tab, the arrow
 
 Subscribe to pointer events with `game.input.on`. Every event carries the position in UI, view and world coordinates, so a handler never converts between them.
 
-```javascript
+```ts
 const off = game.input.on('click', (event) => {
   event.world;      // world coordinates, camera applied
   event.ui;         // UI coordinates, letterboxing and pixel ratio applied
@@ -69,7 +69,7 @@ A `pointerup` is the one event that reaches every subscriber whether or not a ba
 
 Entities take part in hit testing only when they carry the `Interactive` constraint. A scene without one never asks the physics world what is under the pointer.
 
-```javascript
+```ts
 import { Interactive } from 'm2d-engine/constraints';
 
 crate.addConstraint('grab', new Interactive(crate, {
@@ -90,7 +90,7 @@ Handlers are bound to the entity. The full option list is in the [constraints re
 
 A game can confine the pointer to the canvas. The engine then hides the system cursor and draws its own, and the pointer cannot leave the play area or click the page behind it. Coordinates and hit testing are the same in both modes. It is off by default.
 
-```javascript
+```ts
 new M2D(canvas, { pointerLock: true });    // opt in
 game.input.setPointerLock(true);           // or at runtime. Takes effect at the next press
 game.input.unlockPointer();                // release now; the next press re-acquires
@@ -111,8 +111,8 @@ Simulation code reads a snapshot: a copy of the keyboard and pointer state taken
 
 An entity reads its snapshot through `entity.input`. In a single-player game that is `game.input.snapshot`. On a server it is the snapshot of the player who owns the entity (see [Players](./headless#players)), so one actor serves both. Every engine constraint reads it this way. Scene-level code with no entity, such as an `onFixedUpdate` hook, reads `game.input.snapshot`.
 
-```javascript
-fixedUpdate(dt) {
+```ts
+override fixedUpdate(dt: number): void {
   const input = this.input;
   if (input.justPressed('Space')) this.jump();
   const move = input.vector('KeyW', 'KeyS', 'KeyA', 'KeyD');
@@ -133,7 +133,7 @@ A named action is what a key means to the game: `menu`, `jump`, `interact`. A pr
 
 A rule fires on one with `{ "event": "action", "action": "menu" }` (see [Rules](../reference/scene-format#rules)). Code reads one against a tick's snapshot, so a replay sees what the action did.
 
-```javascript
+```ts
 if (game.actions.pressed('interact', this.input)) this.talk();
 if (game.actions.down('boost', this.input)) this.burn(dt);
 ```
@@ -172,4 +172,4 @@ A game that runs its own `requestAnimationFrame` loop must call `game.input.begi
 
 ## Demo source
 
-<<< @/demos/input.js
+<<< @/demos/input.ts

@@ -2,11 +2,11 @@
 
 A headless game is the simulation with nothing that shows it. It has the clock, the seeded generator, physics, entities and scenes. It has no canvas, renderer, camera, UI, world overlay or audio. It runs in plain Node, which is what an authoritative server runs and what a test that only cares about the simulation needs.
 
-```javascript
+```ts
 import { initPhysics } from 'm2d-engine/physics';
 import { M2D } from 'm2d-engine';
 import { readFileSync } from 'node:fs';
-import { register, GAME } from './game.js';
+import { register, GAME } from './game.ts';
 
 const level = JSON.parse(readFileSync('./scenes/level.json', 'utf8'));
 
@@ -24,29 +24,29 @@ Pass `null` for the canvas. A headless game has no frame loop, so `game.update()
 
 ## Splitting a game
 
-A game that runs on a server and in the browser splits into two modules. `game.js` holds the simulation: the actors, the constraints and their simulation hooks. The levels are scene files both read. `main.js` boots the project for a player; a server entry imports `game.js` and the scene file alone.
+A game that runs on a server and in the browser splits into two modules. `game.ts` holds the simulation: the actors, the constraints and their simulation hooks. The levels are scene files both read. `main.ts` boots the project for a player; a server entry imports `game.ts` and the scene file alone.
 
-Beeline is split this way. `examples/src/scroller/game.js` is its cast, `scenes/lane.json` the lane, `main.js` what the player sees, and `simulate.mjs` runs the same lane headless from a scripted client:
+Beeline is split this way. `examples/src/scroller/game.ts` is its cast, `scenes/lane.json` the lane, `main.ts` what the player sees, and `simulate.ts` runs the same lane headless from a scripted client:
 
 ```bash
-node examples/src/scroller/simulate.mjs 600
+node examples/src/scroller/simulate.ts 600
 ```
 
-`game.js` and everything it imports must run in Node. It cannot touch the DOM, use Vite-only imports such as `import.meta.glob`, or read the renderer outside `draw`. An actor that reads the renderer does so when it draws:
+`game.ts` and everything it imports must run in Node. It cannot touch the DOM, use Vite-only imports such as `import.meta.glob`, or read the renderer outside `draw`. An actor that reads the renderer does so when it draws:
 
-```javascript
+```ts
 class Pollen extends Entity {
-  draw() {
+  override draw(): void {
     this.game.renderer.drawLight({ x: this.renderPosition.x, y: this.renderPosition.y, radius: 40, color: '#ffe9a8' });
   }
 }
 ```
 
-In an editor project, `game.js` may export `sceneHooks(game)` with each scene's simulation hooks, and the hooks module exports the presentation ones. `bootProject` (see [The project file](./editor#the-project-file)), the editor's play and a server entry all run the definition's, and the page and the editor add the hooks module's on top:
+In an editor project, `game.ts` may export `sceneHooks(game)` with each scene's simulation hooks, and the hooks module exports the presentation ones. `bootProject` (see [The project file](./editor#the-project-file)), the editor's play and a server entry all run the definition's, and the page and the editor add the hooks module's on top:
 
-```javascript
-// game.js: simulation, run headless too
-export function sceneHooks(game) {
+```ts
+// game.ts: simulation, run headless too
+export function sceneHooks(game: M2D): Record<string, SceneHooks> {
   return { keep: { onEnter() { /* wire the stair, the purse */ } } };
 }
 
@@ -56,7 +56,7 @@ game.sceneManager.addScene('keep', { fetch: loadKeep, ...sceneHooks(game).keep }
 
 Most presentation needs no hook at all: the camera, the light, the HUD, music and what the player is told are the scene's data. A game without a project adds its presentation hooks on top of the scene itself:
 
-```javascript
+```ts
 game.sceneManager.addScene('lane', {
   fetch: async () => lane,
   onShow() { /* what no scene field says */ }
@@ -99,7 +99,7 @@ A simulation that reads one of these on the server would simulate a different ga
 
 `game.players` holds the players. Every game has `game.players.local`, the player at the keyboard, whose snapshot is `game.input.snapshot`. A player's `state` starts with the project's [choices](./editor#the-project-file): the local player's as they stand, a joining player's at their initial until their client sends theirs (see [What is sent](./multiplayer#what-is-sent)), so a race reads `player.state.car` on a client and a server alike. A match's `join` may add to that state or replace it; the server puts back any choice a replacement dropped. A server adds one player per connection:
 
-```javascript
+```ts
 const player = game.players.add(connectionId, { meter });
 player.setSnapshotSource(() => gate.take(game.time.steps));
 hero.playerId = player.id;
@@ -136,7 +136,7 @@ Simulation decides that something happened; presentation decides what it looks a
 
 So simulation raises them and presentation hears them:
 
-```javascript
+```ts
 // Simulation, in a fixedUpdate or a collision handler:
 game.events.emit('damage', { id: entity.netId, amount, at: { x, y } });
 
@@ -164,7 +164,7 @@ The simulation itself may also listen — a rule firing on `emit`, an NPC hearin
 
 Held input carries what a player does with the controls. It cannot carry a choice that exists only in the client's UI: which inventory slot to move an item to, which of a vendor's wares to buy, which dialogue answer to give. Those are intents: named, typed requests the game declares in the module both the browser and the server import. Settings, bindings, menus and hovering are local and are never sent.
 
-```javascript
+```ts
 import { defineIntents, reject, slot, oneOf, entity } from 'm2d-engine/net';
 
 export const intents = defineIntents({
@@ -172,7 +172,7 @@ export const intents = defineIntents({
     args: { from: slot(SIZE), to: slot(SIZE) },
     rate: 10,
     run(player, { from, to }) {
-      const inv = player.state.inventory;
+      const inv = player.state.inventory as (string | null)[];
       if (inv[from] === null) return reject('empty-slot');
       [inv[from], inv[to]] = [inv[to], inv[from]];
     }
@@ -220,13 +220,13 @@ A refusal from `run` or from a reference rule is a result, not a violation: an h
 
 To play a split game online, see [Multiplayer](./multiplayer).
 
-Cinder Keep's satchel and quartermaster are the worked example: `examples/src/iso/keepIntents.js` declares `buy`, `sell`, `moveItem` and `use`, and `satchelUI.js` sends them from screens that block input without pausing.
+Cinder Keep's satchel and quartermaster are the worked example: `examples/src/iso/keepIntents.ts` declares `buy`, `sell`, `moveItem` and `use`, and `satchelUI.ts` sends them from screens that block input without pausing.
 
 ## The input gate
 
 `InputSchema` and `InputGate` (`m2d-engine/net`) turn what clients send into snapshots. A client sends one message per tick:
 
-```javascript
+```js
 { tick: 812, held: 0b1001, pointer: { x: 640.5, y: 212, buttons: 1 } }
 ```
 
@@ -234,7 +234,7 @@ Cinder Keep's satchel and quartermaster are the worked example: `examples/src/is
 
 `InputSchema` is the game's input alphabet:
 
-```javascript
+```ts
 import { InputSchema, InputGate } from 'm2d-engine/net';
 
 export const INPUT = new InputSchema({
@@ -253,9 +253,9 @@ export const INPUT = new InputSchema({
 
 `InputGate` is one connection's queue. `submit(message)` decodes it and files it under its tick. `take(tick)` returns the tick's `InputSnapshot`, ticks in order, each once. A tick with no message repeats the last held state and produces no edges.
 
-```javascript
+```ts
 const gate = new InputGate(INPUT);
-socket.onmessage = (data) => gate.submit(JSON.parse(data));
+socket.onmessage = ({ data }) => gate.submit(JSON.parse(data));
 game.input.setSnapshotSource(() => gate.take(game.time.steps));
 ```
 

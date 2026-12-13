@@ -14,7 +14,7 @@ A browser without WebGL2 (or WebGPU, for a 3D game) gets no game: the constructo
 
 A renderer draws in two dimensions or three, and must match the game's `dimensions`: the 2D backend has no mesh and the 3D one has no sprite. A mismatch throws at construction with the option that fixes it.
 
-```javascript
+```ts
 import { registerRenderer } from 'm2d-engine/renderers';
 registerRenderer('mine', MyRenderer);    // then renderer: 'mine'
 ```
@@ -36,7 +36,7 @@ Every draw call accepts these.
 
 Colours are CSS strings. `fillStyle` and `strokeStyle` also accept a gradient descriptor.
 
-```javascript
+```js
 { type: 'linear', x0, y0, x1, y1, stops: [{ offset: 0, color: '#fff' }, { offset: 1, color: '#000' }] }
 { type: 'radial', x, y, r0: 0, r1, stops: [...] }
 ```
@@ -141,7 +141,7 @@ Draws many copies of one frame from a packed buffer.
 
 ## Lights and post effects
 
-```javascript
+```ts
 renderer.setAmbientLight('#303848');   // turns lighting on. null turns it off
 renderer.drawLight({ x, y, radius: 240, color: '#ffd080', intensity: 1.2 });
 renderer.drawLight({ x, y, radius: 420, angle: heading, cone: 0.7, shadows: true });  // a headlight
@@ -169,7 +169,7 @@ Post effects apply to the world pass only, so UI stays unaffected. Every effect 
 | `glitch` | `strength` | Horizontal bands tear sideways, re-rolled several times a second |
 | `flash` | `color`, `strength` | Blends the frame toward a colour; set per frame for a hit flash |
 
-```javascript
+```ts
 renderer.setPostEffects({
   bloom: { threshold: 0.7, strength: 0.6, blur: 30 },
   grade: { shadows: '#4a3f6e', highlights: '#ffd9a8', amount: 0.5, contrast: 1.05 },
@@ -181,7 +181,7 @@ renderer.setPostEffects({
 
 ## Transforms and clips
 
-```javascript
+```ts
 renderer.pushTransform({ x, y, rotation, scaleX, scaleY });
 renderer.pushClip({ x, y, width, height, cornerRadius });
 // draw
@@ -214,7 +214,7 @@ A game with `dimensions: 3` draws through the WebGPU renderer, which is a differ
 
 WebGPU hands out its device asynchronously, so a 3D game acquires it before constructing the engine, the way it compiles physics:
 
-```javascript
+```ts
 import { initWebGPU } from 'm2d-engine/renderers';
 import { initPhysics } from 'm2d-engine/physics';
 
@@ -226,7 +226,7 @@ It needs a browser with WebGPU on by default; `initWebGPU` rejects with the reas
 
 **The frame.** Each frame the engine builds a `Frame3D` from the scene: the camera's matrices and every visible entity as its mesh at its body's blended transform. The scene's `onRender(frame, deltaTime)` hook then sets the light and adds geometry, and the renderer draws it:
 
-```javascript
+```ts
 game.sceneManager.addScene('yard', {
   fetch: () => import('./yard.json'),
   onRender(frame) {
@@ -277,7 +277,7 @@ The environment is the renderer's own sky, baked to a cubemap when the sun or sk
 
 **Materials from glTF.** A model's materials draw with base colour, metallic-roughness, normal (tangents from the file, or made from the texture coordinates at load), occlusion and emissive textures, in PNG, JPEG, WebP or KTX2 (`KHR_texture_basisu`, Basis Universal). KTX2 textures carry their own mip chain and transcode at load to the GPU's block-compressed format (BC7, ASTC or ETC2, a quarter of RGBA8's memory), which is what the model compiler writes.
 
-`alphaMode` `MASK` cuts the surface at its cutoff, in the shadow maps too, so a leaf casts a leaf-shaped shadow. `BLEND` draws in a transparent pass after the opaque one: blended premultiplied (the surface's coverage scales its diffuse light and glow but not its reflection, as glass reflects however clear it is; plain alpha blending made a clear pane a faint white matte layer, and stacked panes milk), depth-tested, not depth-written and casting no shadow, with a two-sided surface drawn back faces first and front faces second, since in one draw a sphere's rings blend in triangle order and band, since the shadow pass has no blending and glass would otherwise cast its whole pane. Blended groups draw back to front; instances within one group are unsorted among themselves, so two overlapping panes of the same material may blend in either order. **A cut-out must be `MASK`, never `BLEND`.** Blending is for surfaces you see through; a canopy of overlapping leaf cards drawn blended accumulates into a bright haze, loses its shadows and depends on draw order. Many exporters (Poly Haven's among them) mark every material that has an alpha map `BLEND`, so `examples/scripts/compileModel.mjs` classifies each one from its own alpha histogram: a map with large fully-transparent regions becomes `MASK`, one graded everywhere and empty nowhere stays `BLEND` and one with no transparency becomes `OPAQUE`. A map beside a material the source marks `OPAQUE` is read too (Poly Haven's pine ships its needle cut-out that way), but only when no other material shares that material's colour image: where a body and its glass share one atlas the map is the glass's, and the street lamps read it as the body's and drew whole lamps blended.
+`alphaMode` `MASK` cuts the surface at its cutoff, in the shadow maps too, so a leaf casts a leaf-shaped shadow. `BLEND` draws in a transparent pass after the opaque one: blended premultiplied (the surface's coverage scales its diffuse light and glow but not its reflection, as glass reflects however clear it is; plain alpha blending made a clear pane a faint white matte layer, and stacked panes milk), depth-tested, not depth-written and casting no shadow, with a two-sided surface drawn back faces first and front faces second, since in one draw a sphere's rings blend in triangle order and band, since the shadow pass has no blending and glass would otherwise cast its whole pane. Blended groups draw back to front; instances within one group are unsorted among themselves, so two overlapping panes of the same material may blend in either order. **A cut-out must be `MASK`, never `BLEND`.** Blending is for surfaces you see through; a canopy of overlapping leaf cards drawn blended accumulates into a bright haze, loses its shadows and depends on draw order. Many exporters (Poly Haven's among them) mark every material that has an alpha map `BLEND`, so `examples/scripts/compileModel.ts` classifies each one from its own alpha histogram: a map with large fully-transparent regions becomes `MASK`, one graded everywhere and empty nowhere stays `BLEND` and one with no transparency becomes `OPAQUE`. A map beside a material the source marks `OPAQUE` is read too (Poly Haven's pine ships its needle cut-out that way), but only when no other material shares that material's colour image: where a body and its glass share one atlas the map is the glass's, and the street lamps read it as the body's and drew whole lamps blended.
 
 A cut-out's mip chain averages its alpha, so a card thins with every level, and past a few tens of metres a tree drawn plainly would be bare branches. A material whose `extras.m2d.foliage` is `true` (the compiler sets it on the cut-outs of a `tree` or `ground` model) has its alpha scaled up by the mip level it reads, which keeps a leaf's coverage close to constant with distance. Other cut-outs are left alone, since a chain-link fence's wire should thin into the distance and boosted it reads as a solid board.
 
@@ -289,13 +289,13 @@ A cut-out's mip chain averages its alpha, so a card thins with every level, and 
 
 `KHR_materials_clearcoat` is read by its factors (strength and roughness), as a second dielectric lobe over the base that dims what it covers by what it reflects, following the smooth surface rather than the normal map, as a varnish lies over the grain; its textures are dropped at compile time. An emissive factor without an emissive texture glows by the factor (the fallback texture is white, as glTF reads it). `doubleSided` draws both faces with the normal turned toward the viewer. `KHR_texture_transform` on the base colour applies to every texture of the material. `KHR_materials_ior` and `KHR_materials_specular` set the dielectric reflectance, which is how a photoscanned leaf is told to be less glossy than glTF's default.
 
-**Levels of detail.** A model whose root nodes are named `LOD0`, `LOD1`, ... carries one mesh per level; `examples/scripts/compileModel.mjs` makes such files from a photoscan with meshoptimizer and writes the screen coverage each level takes over at into the file. The compiler sets the levels by kind (`LEVELS` in `packages/editor-host/src/pipeline/compile.ts`) as distances in metres, for the model at its own size under a 60-degree view, and turns them into coverage from the model's bounding sphere, so a tree switches at 12, 30, 70 and 150 metres times its scale and a barrel at 10, 25 and 60. One coverage for all kinds put a barrel's first switch three metres from the camera. Level 0 is the source cut to a budget by kind, or to a game's model level where that is lower (see [Texture and model quality](../guide/display#texture-and-model-quality)); every level after is made from level 0, never from the source, so none can cost more than it. Level 0 shares its budget between wood and foliage in proportion, except that wood keeps at least a quarter of it (or all of itself when it has less), so a pine whose needles outnumber its trunk sixty to one keeps its trunk and branches. Wood, stone and props past level 0 may collapse across their uv seams (meshoptimizer's `Permissive`, with `Prune`), without which a scanned branch or boulder stopped at the same count at every distance.
+**Levels of detail.** A model whose root nodes are named `LOD0`, `LOD1`, ... carries one mesh per level; `examples/scripts/compileModel.ts` makes such files from a photoscan with meshoptimizer and writes the screen coverage each level takes over at into the file. The compiler sets the levels by kind (`LEVELS` in `packages/editor-host/src/pipeline/compile.ts`) as distances in metres, for the model at its own size under a 60-degree view, and turns them into coverage from the model's bounding sphere, so a tree switches at 12, 30, 70 and 150 metres times its scale and a barrel at 10, 25 and 60. One coverage for all kinds put a barrel's first switch three metres from the camera. Level 0 is the source cut to a budget by kind, or to a game's model level where that is lower (see [Texture and model quality](../guide/display#texture-and-model-quality)); every level after is made from level 0, never from the source, so none can cost more than it. Level 0 shares its budget between wood and foliage in proportion, except that wood keeps at least a quarter of it (or all of itself when it has less), so a pine whose needles outnumber its trunk sixty to one keeps its trunk and branches. Wood, stone and props past level 0 may collapse across their uv seams (meshoptimizer's `Permissive`, with `Prune`), without which a scanned branch or boulder stopped at the same count at every distance.
 
 Foliage is not decimated: at the error a distant level allows the simplifier collapses whole leaves, keeping its triangle count and losing the canopy. `pipeline/foliage.ts` makes its levels from whole cards (connected leaf islands) instead. At the first switch every card of more than two triangles becomes a **quad**: the least-squares affine map from its texture coordinates to its positions, evaluated at the corners of its texture rectangle, so the leaf's outline is still its texture's alpha. It is wound to agree with its normal, the mean of the leaf's vertex normals, since a two-sided leaf wound against its normal shades facing away and mirrors the sky. A card the fit misses by more than an eighth of its size stays triangles, and so does one whose texture rectangle is more than half other cards' opaque texels, as a twig spanning a third of a pine's atlas is. Any other attribute (a vertex colour) rides along as the card's average. When level 0's budget cannot hold every card at two triangles, level 0 is made the same way, thinned to whole cards and quads, since simplifying cards below that leaves fragments of leaves. Further out a share of the cards is kept by a stable hash, never fewer than 120 in a model, and each survivor grows about its centre. A tree's last level is a few thousand triangles. Textures are sized by kind (`TEXTURE_SIZE` in the compiler: 2048 for trees and rocks, 1024 for props and ground cover, `textureSize` overriding one model, and a game's texture level capping both), and material data the renderer never reads (specular maps, transmission, volume, sheen and clearcoat) is dropped at compile time.
 
 The cull picks the level per instance from how much of the view's height its bounding sphere spans, so a shadow uses the same level as its caster; an entity's model picks the same way on the CPU. Every record of one prop instance, all its parts and levels, carries the model's sphere (`instance.sphere`), so the instance makes one decision: on each part's own sphere a trunk switched before its canopy, and two levels' slightly different spheres left a distance where both drew, or neither. A model without levels is one level everywhere.
 
-The compiler encodes a model's textures to KTX2 on a pool of worker threads (`pipeline/ktx2Pool.ts`), each with its own Basis Universal encoder: the WebAssembly build is single-threaded and blocks, so the glTF-Transform plugin, though it starts every texture at once, encoded them one after another, and texture encoding was 47 of a tree's 51 seconds. `buildModels.mjs` runs four compiles at once and shares the cores between their encoders (`M2D_ENCODE_THREADS`). A model built at several quality levels encodes each distinct texture once, keyed by its bytes and settings, however many of its files share it.
+The compiler encodes a model's textures to KTX2 on a pool of worker threads (`pipeline/ktx2Pool.ts`), each with its own Basis Universal encoder: the WebAssembly build is single-threaded and blocks, so the glTF-Transform plugin, though it starts every texture at once, encoded them one after another, and texture encoding was 47 of a tree's 51 seconds. `buildModels.ts` runs four compiles at once and shares the cores between their encoders (`M2D_ENCODE_THREADS`). A model built at several quality levels encodes each distinct texture once, keyed by its bytes and settings, however many of its files share it.
 
 **Draw submission.** Each pass's opaque draws are recorded once into a WebGPU render bundle and replayed every frame while the frame's groups (their geometry, material, pipeline choice and nearest draw distance, and the indirect buffer) are the ones it was recorded over; the cull still sets every draw's instance count on the GPU each frame, which the bundle reads from the indirect buffer. Encoding every group's draw in every shadow pass, some ten thousand draws a frame on the lot, was most of a frame's CPU. A shadow pass also skips groups it cannot see: a level of detail whose nearest possible camera distance (its smallest instance's radius over the level's upper coverage) lies beyond the pass's reach, and, for a spot or point light, a group whose instances' bounding box misses the light's sphere. The blended groups and the particles, whose order changes each frame, are drawn directly after the bundle.
 

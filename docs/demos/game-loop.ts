@@ -1,12 +1,12 @@
-import { M2D, Entity } from 'm2d-engine';
-import { initPhysics } from 'm2d-engine/physics';
+import { M2D, Entity, type Vector2, type ActorBody, type ActorSprite } from 'm2d-engine';
+import { initPhysics, type PhysicsBody2D } from 'm2d-engine/physics';
 import { s } from 'm2d-engine/schema';
-import { UIText } from 'm2d-engine/ui';
+import { UIText, type UIButton, type UITextOptions } from 'm2d-engine/ui';
 
 class Block extends Entity {
-  name = 'Block';
+  override name = 'Block';
 
-  draw() {
+  override draw(): void {
     const { x, y } = this.renderPosition;
     const renderer = this.game.renderer;
     if (this.body.shape === 'circle') {
@@ -19,6 +19,13 @@ class Block extends Entity {
   }
 }
 
+interface DropperOptions {
+  prefab?: string;
+  every?: number;
+  limit?: number;
+  dropSize?: number;
+}
+
 /**
  * Drops one of the scene's prefabs across its own width on a cadence.
  * Simulation, so it runs per tick and draws its position from the seeded
@@ -26,17 +33,21 @@ class Block extends Entity {
  */
 class Dropper extends Entity {
   /** Logic nobody sees: slate, in the editor and under r_showtools. */
-  static tool = { color: '#94a3b8', label: 'dropper' };
-  static properties = {
+  static override tool = { color: '#94a3b8', label: 'dropper' };
+  static override properties = {
     prefab: s.ref('prefab', { required: true, description: 'What drops: a prefab of the scene' }),
     every: s.number({ positive: true, initial: 0.5, unit: 's', description: 'Seconds between drops' }),
     limit: s.integer({ min: 0, initial: 40, description: 'How many of them it keeps in the world' }),
     dropSize: s.number({ positive: true, initial: 24, unit: 'px', label: 'Drop size' })
   };
 
-  name = 'Dropper';
+  override name = 'Dropper';
+  every: number;
+  limit: number;
+  dropSize: number;
+  nextIn: number;
 
-  constructor(body, sprite, game, options = {}) {
+  constructor(body: ActorBody, sprite: ActorSprite, game: M2D, options: DropperOptions = {}) {
     super(body, sprite, game);
     this.prefab = options.prefab;
     this.every = options.every ?? 0.5;
@@ -46,7 +57,7 @@ class Dropper extends Entity {
     this.visible = false;
   }
 
-  fixedUpdate(dt) {
+  override fixedUpdate(dt: number): void {
     super.fixedUpdate(dt);
     this.nextIn -= dt;
     if (this.nextIn > 0) return;
@@ -55,7 +66,7 @@ class Dropper extends Entity {
     this.nextIn = this.every;
     const { x, y } = this.position;
     const half = this.size.x / 2;
-    this.game.sceneManager.getCurrentScene().spawnPrefab(this.prefab, {
+    this.game.sceneManager.getCurrentScene()!.spawnPrefab(this.prefab!, {
       x: this.game.rng.range(x - half, x + half), y, width: this.dropSize
     });
   }
@@ -63,16 +74,26 @@ class Dropper extends Entity {
 
 /** The loop's counters, read every frame: UI ticks outside the pause gate. */
 class LoopReadout extends UIText {
-  constructor(game, recorded, options) {
+  recorded: () => number;
+
+  constructor(game: M2D, recorded: () => number, options: UITextOptions) {
     super({ ...options, text: '' });
     this.recorded = recorded;
   }
 
-  update(deltaTime) {
-    const { time } = this.game;
+  override update(deltaTime: number): void {
+    const { time } = this.game!;
     this.text = `frame ${time.frame} · tick ${time.steps} · time scale ${time.scale} · ${this.recorded()} ticks recorded`;
     super.update(deltaTime);
   }
+}
+
+/** One ball, as a recorded tick found it. */
+interface BallState {
+  ball: Entity;
+  position: Vector2;
+  angle: number;
+  velocity: Vector2;
 }
 
 const BUTTON = { width: 100, height: 36, variant: 'secondary', fontSize: '15px' };
@@ -104,7 +125,7 @@ const scene = {
   ]
 };
 
-export default async function start(canvas) {
+export default async function start(canvas: HTMLCanvasElement): Promise<M2D> {
   await initPhysics();
   const game = new M2D(canvas, { width: 640, height: 360, initialScene: 'main', performanceStats: false });
   game.registerActor('Block', Block);
@@ -113,13 +134,13 @@ export default async function start(canvas) {
   // Rewinding. After every frame that stepped physics, the position, angle
   // and velocity of each ball are recorded. Rewinding restores one snapshot
   // per frame, newest first, and removes balls that did not exist yet.
-  const history = [];
+  const history: BallState[][] = [];
   const HISTORY = 300;                       // five seconds at 60 frames per second
   let rewindLeft = 0;
   const balls = () => [...game.entities].filter((entity) => entity.body.bodyType === 'dynamic');
   function record() {
     history.push(balls().map((ball) => ({
-      ball, position: ball.body.position, angle: ball.body.angle, velocity: ball.body.velocity
+      ball, position: ball.body.position, angle: (ball.body as PhysicsBody2D).angle, velocity: ball.body.velocity
     })));
     if (history.length > HISTORY) history.shift();
   }
@@ -133,7 +154,7 @@ export default async function start(canvas) {
     }
     for (const { ball, position, angle, velocity } of snapshot) {
       ball.body.setPosition(position);
-      ball.body.setAngle(angle);
+      (ball.body as PhysicsBody2D).setAngle(angle);
       ball.body.setVelocity(velocity);
     }
     return true;
@@ -144,10 +165,10 @@ export default async function start(canvas) {
   game.sceneManager.addScene('main', {
     fetch: async () => scene,
     onAction(name) {
-      const buttons = game.sceneManager.getCurrentScene().hud.elements;
+      const buttons = game.sceneManager.getCurrentScene()!.hud!.elements;
       if (name === 'pause') {
         game.togglePause();
-        buttons.get('pause').text = game.paused ? 'resume' : 'pause';
+        (buttons.get('pause') as UIButton).text = game.paused ? 'resume' : 'pause';
       } else if (name === 'step') {
         // One simulation tick while paused. Only a custom loop can offer this.
         if (game.paused) game.time.stepOnce(tick);
@@ -157,7 +178,7 @@ export default async function start(canvas) {
         // Play the last two seconds backwards, then stay paused.
         rewindLeft = 120;
         game.pause();
-        buttons.get('pause').text = 'resume';
+        (buttons.get('pause') as UIButton).text = 'resume';
       }
     }
   });
@@ -173,13 +194,13 @@ export default async function start(canvas) {
   // (input sample, fixedUpdate, physics step), plus the snapshot the rewind
   // needs. time.tick calls it as many times as a frame paid for; the step
   // button calls it once.
-  function tick(dt) {
+  function tick(dt: number) {
     const proceed = game.fixedUpdate(dt);
     record();
     return proceed;
   }
 
-  function frame(now) {
+  function frame(now: number): void {
     if (game.pendingResize) game.resize();
     game.input.beginFrame(now);
 
@@ -197,7 +218,7 @@ export default async function start(canvas) {
       if (!rewindStep()) rewindLeft = 0;
     }
 
-    const current = game.sceneManager.getCurrentScene();
+    const current = game.sceneManager.getCurrentScene()!;
     if (!game.paused && !rewinding) {
       game.camera.update(deltaTime);
       current.update(game.time.delta);

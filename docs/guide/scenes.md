@@ -114,7 +114,7 @@ A 3D level (`world.dimensions: 3`) adds three blocks this guide does not cover: 
 
 A scene that declares its sprite sheets and prefabs inline owns them: nothing else can use them, and a change has to be made in every scene that copied it. Once an asset is shared (one prefab placed by four levels, one texture drawn by all of them) put it in an [asset manifest](../reference/asset-manifest) instead.
 
-```javascript
+```ts
 import manifest from './assets.json';
 
 game.registerActor('Guard', Thug);
@@ -203,7 +203,7 @@ One check waits for the images: a tile layer's cells name frames on a sheet, and
 
 Every scene is registered under a name with a `fetch` function that returns the scene data. The data can come from a dynamic import, a network request or be built in code.
 
-```javascript
+```ts
 game.sceneManager.addScene('level1', {
   fetch: async () => (await import('./scenes/level1.json')).default,
   onEnter() { game.soundManager.playMusic('game'); },
@@ -248,4 +248,4 @@ The current scene is available as `game.sceneManager.getCurrentScene()`. Its `ui
 
 ## Demo source
 
-<<< @/demos/scenes.js
+<<< @/demos/scenes.ts

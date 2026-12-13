@@ -11,7 +11,7 @@ Three synthesized effects, a looping synthesized track, a volume control and mut
 
 Pass sounds and music to the engine options. Each key becomes a name to play by. Values are URLs, which can come from imports.
 
-```javascript
+```ts
 import jumpSound from './assets/jump.mp3';
 import menuMusic from './assets/menu.mp3';
 
@@ -23,14 +23,14 @@ const game = new M2D(canvas, {
 
 Or load at runtime.
 
-```javascript
+```ts
 game.soundManager.loadSound('hit', hitSound);
 game.soundManager.loadMusic('boss', bossMusic);
 ```
 
 ## Playing
 
-```javascript
+```ts
 game.soundManager.playSound('jump');    // overlapping plays are allowed
 game.soundManager.playMusic('game');    // stops the current track and loops the new one
 game.soundManager.stopMusic();
@@ -47,11 +47,11 @@ Default volumes are 0.15 for effects and 0.3 for music: sources are mixed loud, 
 
 A sound that should keep going, and change while it does, is a loop. `loop` plays one voice of a loaded sound until stopped and returns a handle whose rate and volume the game steers each frame: an engine note that follows the revs, tyres that squeal while the car slides. Mute and the sound volume apply to it like any other effect. Stop it when the thing it belongs to goes away.
 
-```javascript
-const engine = game.soundManager.loop('engine', { volume: 0.4, rate: 0.7 });
-engine.setRate(0.6 + revs * 1.1);   // pitch follows the rate
-engine.setVolume(0.35 + revs * 0.45);
-engine.stop();
+```ts
+const engine = game.soundManager.loop('engine', { volume: 0.4, rate: 0.7 });   // null for an unknown sound
+engine?.setRate(0.6 + revs * 1.1);   // pitch follows the rate
+engine?.setVolume(0.35 + revs * 0.45);
+engine?.stop();
 ```
 
 A scene says what plays while it shows. `world.music` (a level) or `music` (a UI scene) plays a track. A looping sound under the level — wind, a hum, a generator — is the kit's `AmbientSound`, placed like any object: faded in from silence, stopped when its entity goes or the scene leaves, and with a `radius` heard only near where it stands.
@@ -71,10 +71,10 @@ A rule plays an effect with `{ "do": "sound", "key": "levelComplete" }`. See [th
 
 ## The examples' sound
 
-The example games ship free sampled effects (Kenney's *Interface Sounds*, CC0) and free music tracks, each copied into the project's own `sounds/` and `music/` folders beside the scenes that name them. One effect is synthesized: Night Circuit's electric motor whine (`examples/src/circuit/evSound.js`), pure tones that must slide with speed. Credits and license terms are in `THIRD_PARTY_NOTICES.md` at the repository root.
+The example games ship free sampled effects (Kenney's *Interface Sounds*, CC0) and free music tracks, each copied into the project's own `sounds/` and `music/` folders beside the scenes that name them. One effect is synthesized: Night Circuit's electric motor whine (`examples/src/circuit/evSound.ts`), pure tones that must slide with speed. Credits and license terms are in `THIRD_PARTY_NOTICES.md` at the repository root.
 
 ## Demo source
 
 The demo below synthesizes its sounds so the page needs no audio files. A sound URL can be anything an audio element plays, including a data URL.
 
-<<< @/demos/sound.js
+<<< @/demos/sound.ts

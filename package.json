@@ -28,7 +28,7 @@
     "test:node": "npm run test:node --workspace packages/engine",
     "test:gpu": "npm run test:gpu --workspace packages/engine",
     "test:browser": "npm run test:browser --workspace packages/engine",
-    "test:editor": "node scripts/driveEditor.mjs",
+    "test:editor": "node scripts/driveEditor.ts",
     "types:ratchet": "node scripts/typesRatchet.ts",
     "lint": "oxlint --quiet ."
   },

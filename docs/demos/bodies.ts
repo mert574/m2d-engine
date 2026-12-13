@@ -1,7 +1,18 @@
-import { M2D, Entity } from 'm2d-engine';
+import { M2D, Entity, type ActorBody, type ActorSprite } from 'm2d-engine';
 import { initPhysics } from 'm2d-engine/physics';
-import { s } from 'm2d-engine/schema';
+import { s, type SchemaDescriptor } from 'm2d-engine/schema';
 import { PathFollow } from 'm2d-engine/constraints';
+
+interface BlockOptions {
+  label?: string;
+  labelBelow?: boolean;
+  path?: ConstructorParameters<typeof PathFollow>[1];
+}
+
+interface WalkerOptions extends BlockOptions {
+  speed?: number;
+  patrol?: { left?: number; right?: number };
+}
 
 const COLORS = {
   static: '#78909c',
@@ -12,15 +23,17 @@ const COLORS = {
 
 /** Draws its body as a flat shape in the color of its body type. */
 class Block extends Entity {
-  static properties = {
+  static override properties: Record<string, SchemaDescriptor> = {
     label: s.string({ initial: '', description: 'Written over the block (or under it)' }),
     labelBelow: s.boolean({ initial: false, label: 'Label below' }),
     path: s.object(PathFollow.params, { label: 'Path', description: 'A kinematic block patrols it' })
   };
 
-  name = 'Block';
+  override name = 'Block';
+  label: string;
+  labelBelow: boolean;
 
-  constructor(body, sprite, game, options = {}) {
+  constructor(body: ActorBody, sprite: ActorSprite, game: M2D, options: BlockOptions = {}) {
     super(body, sprite, game);
     this.label = options.label ?? '';
     this.labelBelow = options.labelBelow ?? false;
@@ -29,7 +42,7 @@ class Block extends Entity {
     }
   }
 
-  draw() {
+  override draw(): void {
     const { x, y } = this.renderPosition;
     const renderer = this.game.renderer;
     const fillStyle = COLORS[this.body.bodyType];
@@ -58,16 +71,18 @@ class Block extends Entity {
 
 /** A character body that walks until something stops it, then turns around. */
 class Walker extends Block {
-  static properties = {
+  static override properties = {
     speed: s.number({ positive: true, initial: 90, unit: 'px/s' }),
     patrol: s.object({ left: s.number({ initial: 80 }), right: s.number({ initial: 560 }) }, { description: 'Where it turns back, in x' })
   };
 
-  name = 'Walker';
+  override name = 'Walker';
   direction = 1;
   stuckFor = 0;
+  speed: number;
+  patrol: { left: number; right: number };
 
-  constructor(body, sprite, game, options = {}) {
+  constructor(body: ActorBody, sprite: ActorSprite, game: M2D, options: WalkerOptions = {}) {
     super(body, sprite, game, options);
     this.speed = options.speed ?? 90;
     this.patrol = { left: 80, right: 560, ...options.patrol };
@@ -75,7 +90,7 @@ class Walker extends Block {
 
   // Movement decisions are simulation, so they run per tick with the
   // fixed dt and come out the same at every frame rate.
-  fixedUpdate(dt) {
+  override fixedUpdate(dt: number): void {
     super.fixedUpdate(dt);
 
     // Contact normals point from this body toward the other one, so a wall
@@ -127,7 +142,7 @@ const SCENE = {
   ] }]
 };
 
-export default async function start(canvas) {
+export default async function start(canvas: HTMLCanvasElement): Promise<M2D> {
   await initPhysics();
 
   const game = new M2D(canvas, { width: 640, height: 360, initialScene: 'bodies', performanceStats: false });

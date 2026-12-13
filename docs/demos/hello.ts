@@ -3,18 +3,18 @@ import { initPhysics } from 'm2d-engine/physics';
 
 // Actors are entity classes. Each one owns a physics body and draws itself.
 class Ball extends Entity {
-  name = 'Ball';
+  override name = 'Ball';
 
-  draw() {
+  override draw(): void {
     const { x, y } = this.renderPosition;
     this.game.renderer.drawArc({ x, y, radius: this.size.x / 2, fillStyle: '#ffa726' });
   }
 }
 
 class Floor extends Entity {
-  name = 'Floor';
+  override name = 'Floor';
 
-  draw() {
+  override draw(): void {
     const { x, y } = this.renderPosition;
     this.game.renderer.drawRect({
       x: x - this.size.x / 2, y: y - this.size.y / 2,
@@ -48,7 +48,7 @@ const scene = {
   ] }]
 };
 
-export default async function start(canvas) {
+export default async function start(canvas: HTMLCanvasElement): Promise<M2D> {
   // Compiles the physics WASM module. Once, before the engine is created.
   await initPhysics();
 

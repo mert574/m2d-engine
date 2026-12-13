@@ -1,0 +1,12 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2025", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": ["vite/client"],
+    "allowImportingTsExtensions": true
+  },
+  "include": ["demos/**/*.ts", ".vitepress/*.mts", ".vitepress/theme/**/*.ts"],
+  "references": [{ "path": "../packages/engine/tsconfig.build.json" }, { "path": "../packages/kit/tsconfig.build.json" }]
+}

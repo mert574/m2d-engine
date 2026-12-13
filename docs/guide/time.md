@@ -36,13 +36,13 @@ One tick, in order:
 
 Everything that changes the game belongs in a `fixedUpdate`: movement, cooldowns, damage, spawning, AI decisions. Everything that only changes what the player sees belongs in the per-frame `update(deltaTime)`: an animation cycle, a hit flash, an idle bob. See [Entities](./entities#lifecycle-methods).
 
-```javascript
-fixedUpdate(dt) {
+```ts
+override fixedUpdate(dt: number): void {
   this.cooldown -= dt;                    // simulation, per tick
   if (this.cooldown <= 0) this.fire();
 }
 
-update(deltaTime) {
+override update(deltaTime: number): void {
   this.glow = Math.sin(this.game.time.elapsed * 4);   // presentation, per frame
 }
 ```
@@ -57,7 +57,7 @@ At most `maxSubSteps` ticks run per frame, 6 by default. When a frame owes more,
 
 `game.pause()` and `game.resume()` set `game.paused`. `game.togglePause()` flips it and returns the new state. While paused no ticks run, so physics, entities, the camera and game-time timers all stop. Drawing, UI, motion and wall-time timers continue, so a menu can animate over the frozen frame. The settings menu, screens with `pauseGame` and the `g_paused` cvar use the same flag.
 
-```javascript
+```ts
 game.input.on('keydown', (event) => {
   if (event.code === 'KeyP') game.togglePause();
 });
@@ -69,7 +69,7 @@ No time is owed after a pause. The first live frame runs one frame's worth of ti
 
 `time.scale` applies to the ticks, and so to physics, entity simulation and game-time timers. Per-frame `update` receives the scaled delta as well, so animation slows down with the thing it belongs to. The UI does not slow down. The physics world's `timeScale` is the same value. The `timeScale` engine option sets it at construction and the `g_timescale` cvar changes it from the console.
 
-```javascript
+```ts
 game.time.scale = 0.25;   // slow motion
 game.time.scale = 1;      // back to real time
 ```
@@ -78,7 +78,7 @@ game.time.scale = 1;      // back to real time
 
 `after` runs a callback once. `every` runs it on an interval until cancelled. Both take seconds of game time and fire on the first tick at or past their deadline, so they freeze with the pause, stretch with the time scale and replay with the simulation. Both return a `Timer`.
 
-```javascript
+```ts
 const spawner = game.time.every(0.6, () => spawnBall());
 game.time.after(2, () => explode());
 
@@ -87,14 +87,14 @@ spawner.cancel();
 
 Pass `{ unscaled: true }` for a timer on wall time. It runs through a pause, ignores the time scale and fires per frame.
 
-```javascript
+```ts
 game.time.after(1.5, () => { banner.text = ''; }, { unscaled: true });
 ```
 
 `wait` is `after` as a promise. It resolves `true` when the delay elapses and `false` if the timer is cancelled or cleared first, so a sequence stops cleanly on a scene switch.
 
-```javascript
-async function countdown() {
+```ts
+async function countdown(): Promise<void> {
   for (const n of [3, 2, 1]) {
     label.text = String(n);
     if (!await game.time.wait(1)) return;
@@ -137,4 +137,4 @@ A timer stores the clock reading it fires at, so its state is one number against
 
 ## Demo source
 
-<<< @/demos/time.js
+<<< @/demos/time.ts

@@ -7,7 +7,7 @@ M2D is a 2D and 3D game engine for the browser. It simulates physics with Rapier
 The engine is published on npm as [`m2d-engine`](https://www.npmjs.com/package/m2d-engine). It ships as ES modules and is meant to be used with a bundler. This documentation uses Vite.
 
 ```bash
-npm create vite@latest my-game -- --template vanilla
+npm create vite@latest my-game -- --template vanilla-ts
 cd my-game
 npm install m2d-engine
 npm run dev
@@ -31,7 +31,7 @@ The balls can be dragged because their prefab attaches the engine's `Grabbable` 
 
 The demo above is this file:
 
-<<< @/demos/hello.js
+<<< @/demos/hello.ts
 
 The page gives the canvas a CSS size and calls `start`. The engine reads the displayed size, tracks the device pixel ratio and fullscreen changes and letterboxes inside the element.
 
@@ -49,7 +49,7 @@ The page gives the canvas a CSS size and calls `start`. The engine reads the dis
 <body>
   <canvas id="screen"></canvas>
   <script type="module">
-    import start from './main.js';
+    import start from './main.ts';
     start(document.getElementById('screen'));
   </script>
 </body>

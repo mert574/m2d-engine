@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitepress';
 
 // Load the shared TypeScript config with Node instead of VitePress 1's esbuild.
-const { workspaceResolve } = await import(new URL('../../scripts/workspaceResolve.ts', import.meta.url).href);
+const { workspaceResolve }: typeof import('../../scripts/workspaceResolve.ts') = await import(new URL('../../scripts/workspaceResolve.ts', import.meta.url).href);
 
 // The docs deploy to the root of the GitHub Pages site. The demo build is
 // merged into /examples/ next to the examples index page (see the root

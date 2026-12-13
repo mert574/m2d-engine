@@ -1,14 +1,15 @@
 import { M2D } from 'm2d-engine';
 import { initPhysics } from 'm2d-engine/physics';
+import type { UIButton, UIText } from 'm2d-engine/ui';
 
 /** Builds a short WAV from a list of sine-wave notes and returns it as a data URL. */
-function synthesize(notes, noteSeconds = 0.12) {
+function synthesize(notes: number[], noteSeconds = 0.12): string {
   const sampleRate = 12000;
   const perNote = Math.round(sampleRate * noteSeconds);
   const dataSize = perNote * notes.length * 2;
   const bytes = new Uint8Array(44 + dataSize);
   const view = new DataView(bytes.buffer);
-  const text = (offset, value) => { for (let i = 0; i < value.length; i++) bytes[offset + i] = value.charCodeAt(i); };
+  const text = (offset: number, value: string) => { for (let i = 0; i < value.length; i++) bytes[offset + i] = value.charCodeAt(i); };
   text(0, 'RIFF'); view.setUint32(4, 36 + dataSize, true); text(8, 'WAVE');
   text(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
   view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true);
@@ -57,7 +58,7 @@ const scene = {
   ]
 };
 
-export default async function start(canvas) {
+export default async function start(canvas: HTMLCanvasElement): Promise<M2D> {
   await initPhysics();
   const game = new M2D(canvas, {
     width: 640, height: 360, initialScene: 'main', performanceStats: false,
@@ -73,10 +74,10 @@ export default async function start(canvas) {
   });
 
   const sound = game.soundManager;
-  const element = (id) => game.sceneManager.getCurrentScene().uiById.get(id);
+  const element = (id: string) => game.sceneManager.getCurrentScene()!.uiById!.get(id) as UIText | UIButton;
   let playing = false;
   let volume = 0.5;
-  const setVolume = (value) => {
+  const setVolume = (value: number) => {
     volume = Math.min(1, Math.max(0, value));
     sound.setMusicVolume(volume);
     element('volume').text = `music volume ${volume.toFixed(1)}`;

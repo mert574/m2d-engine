@@ -4,15 +4,15 @@ An online game runs on an authoritative server. The server simulates the match; 
 
 | Module | Runs in | Holds |
 | --- | --- | --- |
-| `game.js` | Browser and server | Actors, constraints, scene definitions with their simulation hooks, intents, the input schema. See [Splitting a game](./headless#splitting-a-game) |
-| `main.js` | Browser | Camera, lights, HUD, screens, sound, and the connection |
-| `match.js` | Server | `defineMatch(...)`: what happens when a player joins and leaves |
-| `server.mjs` | Server | `createServer(...)`: ports, the ticket secret, origins, limits |
+| `game.ts` | Browser and server | Actors, constraints, scene definitions with their simulation hooks, intents, the input schema. See [Splitting a game](./headless#splitting-a-game) |
+| `main.ts` | Browser | Camera, lights, HUD, screens, sound, and the connection |
+| `match.ts` | Server | `defineMatch(...)`: what happens when a player joins and leaves |
+| `server.ts` | Server | `createServer(...)`: ports, the ticket secret, origins, limits |
 
 Cinder Keep is built this way. Run its server and open the keep twice:
 
 ```bash
-node examples/src/iso/server.mjs
+node examples/src/iso/server.ts
 npm run dev    # then open /iso/?online=ws://127.0.0.1:8787 in two windows
 ```
 
@@ -22,11 +22,11 @@ On the server `game.player` is null: every knight is somebody's. Simulation code
 
 ## The match
 
-```javascript
-// keepMatch.js
+```ts
+// keepMatch.ts
 import { defineMatch } from 'm2d-server';
 import { readFile } from 'node:fs/promises';
-import { KEEP_INPUT, KEEP_GAME, registerKeep, sceneHooks, readyKnight } from './game.js';
+import { KEEP_INPUT, KEEP_GAME, registerKeep, sceneHooks, readyKnight } from './game.ts';
 
 const SCENE = new URL('./scenes/keep.json', import.meta.url);
 
@@ -65,12 +65,12 @@ Each match runs in its own worker thread with its own headless game at the fixed
 
 ## The server
 
-```javascript
+```ts
 import { createServer } from 'm2d-server';
 
 const server = createServer({
-  match: new URL('./keepMatch.js', import.meta.url),
-  secret: process.env.TICKET_SECRET,
+  match: new URL('./keepMatch.ts', import.meta.url),
+  secret: process.env.TICKET_SECRET!,
   origins: ['https://play.example.com']
 });
 await server.start();
@@ -107,7 +107,7 @@ await server.start();
 
 A client connects to `ws://host/play?ticket=...`. The ticket comes from the game's lobby, which signs it with the secret the match servers share. A server checks it with no database and before the WebSocket upgrade completes, so a bad ticket never becomes a connection.
 
-```javascript
+```ts
 import { issueTicket } from 'm2d-server/tickets';
 const ticket = issueTicket(secret, { player: account.id, match: room.id, ttl: 60 });
 ```
@@ -118,14 +118,16 @@ The ticket names the player and the match, expires (the server refuses one good 
 
 ## The client
 
-```javascript
+```ts
 import { NetClient } from 'm2d-engine/net';
 
 const net = await NetClient.connect(game, { url: 'wss://play.example.com/play', ticket, schema: KEEP_INPUT });
-net.on('close', ({ code, reason }) => { /* back to the menu */ });
+net.on('close', ({ code, reason }) => {
+  /* back to the menu */
+});
 ```
 
-Connecting makes the game a replica (`game.replica`). It loads the match's scene from its own `game.js` and checks that it built the same entities as the server (`game.sceneSignature`); a client running a different version is refused. From then on a level's simulation hooks, entities' `fixedUpdate`, timers and physics do not run on the client: the server's state is drawn instead. Presentation hooks (`onShow`, `onUpdate`, the draw hooks) and UI scenes run as ever.
+Connecting makes the game a replica (`game.replica`). It loads the match's scene from its own `game.ts` and checks that it built the same entities as the server (`game.sceneSignature`); a client running a different version is refused. From then on a level's simulation hooks, entities' `fixedUpdate`, timers and physics do not run on the client: the server's state is drawn instead. Presentation hooks (`onShow`, `onUpdate`, the draw hooks) and UI scenes run as ever.
 
 Each tick the client encodes its input snapshot for the server tick it will arrive in time for. A key or button pressed during a tick counts as held for that tick, so a tap shorter than a tick still arrives. `game.players.local.send(name, args)` goes to the server and resolves with its answer, or `{ ok: false, reason: 'offline' }` once the connection is gone. `game.player` follows the player's avatar.
 
@@ -139,10 +141,10 @@ The client runs its own avatar's movement as it sends the input, instead of wait
 
 An actor says what may run early. Running a whole avatar's `fixedUpdate` on a client would run its attacks, abilities and damage, which are the server's to decide:
 
-```javascript
+```ts
 class Knight extends ObliquePlayer {
-  static predictedConstraints = ['control', 'walk'];
-  static predictedFields = ['heading'];
+  static override predictedConstraints = ['control', 'walk'];
+  static override predictedFields = ['heading'];
 }
 ```
 

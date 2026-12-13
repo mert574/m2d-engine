@@ -41,7 +41,7 @@ A 2D level needs `world.width` and `world.height`: that rectangle is the floor t
 
 ## Querying
 
-```js
+```ts
 const route = game.nav.findPath(from, to, { agent: 'goblin', maxLength: 900 });
 if (route) move(route.points); // [{x, y}, ...] in 2D; [{x, y, z}, ...] in 3D
 ```

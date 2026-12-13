@@ -1,16 +1,19 @@
-import { M2D, Entity, Constraint } from 'm2d-engine';
+import { M2D, Entity, Constraint, type ActorBody, type ActorSprite } from 'm2d-engine';
 import { initPhysics } from 'm2d-engine/physics';
 import { Health, DamageFlash, Interactive } from 'm2d-engine/constraints';
 
 /** A constraint: rocks the entity's drawn angle without touching the body. */
 class Wobble extends Constraint {
-  constructor(entity, options = {}) {
+  amount: number;
+  time: number;
+
+  constructor(entity: Entity, options: { amount?: number } = {}) {
     super(entity);
     this.amount = options.amount ?? 0.08;
     this.time = Math.random() * 10;
   }
 
-  update(deltaTime) {
+  override update(deltaTime: number): void {
     this.time += deltaTime;
     this.entity.renderAngleOffset = Math.sin(this.time * 3) * this.amount;
   }
@@ -18,9 +21,9 @@ class Wobble extends Constraint {
 
 /** An actor built from constraints: health, a hit flash, hover and click handling. */
 class Crate extends Entity {
-  name = 'Crate';
+  override name = 'Crate';
 
-  constructor(body, sprite, game, options = {}) {
+  constructor(body: ActorBody, sprite: ActorSprite, game: M2D) {
     super(body, sprite, game);
     this.addConstraint('wobble', new Wobble(this));
     const flash = new DamageFlash(this, { duration: 0.12 });
@@ -33,19 +36,19 @@ class Crate extends Entity {
     }));
     this.addConstraint('click', new Interactive(this, {
       cursor: 'pointer',
-      onClick() { this.getConstraint('health').takeDamage(34); }
+      onClick(this: Crate) { this.getConstraint('health')!.takeDamage(34); }
     }));
   }
 
-  remove() {
+  remove(): void {
     this.game.removeEntity(this);   // destroyed with it: the Interactive registration goes
   }
 
-  draw(deltaTime) {
+  override draw(deltaTime: number): void {
     const { x, y } = this.renderPosition;
     const renderer = this.game.renderer;
     renderer.pushTransform({ x, y, rotation: this.renderAngle });
-    const hovered = this.getConstraint('click').isHovered;
+    const hovered = (this.getConstraint('click') as Interactive).isHovered;
     renderer.drawRect({ x: -this.size.x / 2, y: -this.size.y / 2, width: this.size.x, height: this.size.y, fillStyle: hovered ? '#d7ccc8' : '#a1887f', cornerRadius: 3 });
     renderer.drawRect({ x: -this.size.x / 2 + 4, y: -this.size.y / 2 + 4, width: this.size.x - 8, height: this.size.y - 8, strokeStyle: '#6d4c41', lineWidth: 2 });
     renderer.popTransform();
@@ -55,15 +58,15 @@ class Crate extends Entity {
 }
 
 class Floor extends Entity {
-  name = 'Floor';
+  override name = 'Floor';
 
-  draw() {
+  override draw(): void {
     const { x, y } = this.renderPosition;
     this.game.renderer.drawRect({ x: x - this.size.x / 2, y: y - this.size.y / 2, width: this.size.x, height: this.size.y, fillStyle: '#78909c' });
   }
 }
 
-const CRATES = [[120, 318], [200, 318], [160, 270], [460, 318], [540, 318], [500, 270], [500, 222]];
+const CRATES: [number, number][] = [[120, 318], [200, 318], [160, 270], [460, 318], [540, 318], [500, 270], [500, 222]];
 
 const scene = {
   version: 7, type: 'level', name: 'main',
@@ -80,7 +83,7 @@ const scene = {
   ] }]
 };
 
-export default async function start(canvas) {
+export default async function start(canvas: HTMLCanvasElement): Promise<M2D> {
   await initPhysics();
   const game = new M2D(canvas, { width: 640, height: 360, initialScene: 'main', performanceStats: false });
   game.registerActor('Floor', Floor);
@@ -93,7 +96,7 @@ export default async function start(canvas) {
     // the body comes from the scene file. Spawning is simulation, so it
     // runs per tick.
     onFixedUpdate(dt) {
-      const current = game.sceneManager.getCurrentScene();
+      const current = game.sceneManager.getCurrentScene()!;
       const left = [...game.entities].some((entity) => entity.prefab === 'crate');
       emptyFor = left ? 0 : emptyFor + dt;
       if (emptyFor < 1) return;

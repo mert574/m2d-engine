@@ -15,8 +15,8 @@ npm run build         # from the repo root: docs + demos into site/
 | `examples/` | The example games index and music credits |
 | `reference/` | Options, APIs and formats, in tables |
 | `contributing/` | Architecture, testing, adding demos, deployment, writing style, roadmap |
-| `demos/` | Runnable demo modules embedded in guide pages through the `Demo` component |
-| `.vitepress/config.mjs` | Nav, sidebar, base path |
-| `.vitepress/theme/` | Theme entry, the `Demo` component and custom CSS |
+| `demos/` | Runnable TypeScript demo modules embedded in guide pages through the `Demo` component |
+| `.vitepress/config.mts` | Nav, sidebar, base path |
+| `.vitepress/theme/` | Theme entry, the `Demo` component (`Demo.vue` over `useDemo.ts`) and custom CSS |
 
 Writing conventions and how to embed a demo are in `contributing/writing-docs.md`.

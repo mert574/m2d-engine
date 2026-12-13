@@ -4,16 +4,13 @@ A backend is a class that extends `BaseRenderer` and implements every method tha
 
 ## Skeleton
 
-```javascript
-import { BaseRenderer, identityViewport } from 'm2d-engine/renderers';
+```ts
+import { BaseRenderer, identityViewport, type RendererInitOptions } from 'm2d-engine/renderers';
 
 export class MyRenderer extends BaseRenderer {
-  constructor() {
-    super();
-    this.target = null;
-  }
+  target: HTMLCanvasElement | null = null;
 
-  init(element, options = {}) {
+  override init(element: HTMLCanvasElement, options: RendererInitOptions = {}): void {
     this.target = element;
     if (options.worldFilter) this.setWorldFilter(options.worldFilter);
     this.setViewport(options.viewport || identityViewport(
@@ -22,14 +19,14 @@ export class MyRenderer extends BaseRenderer {
     ));
   }
 
-  destroy() { this.target = null; }
+  override destroy(): void { this.target = null; }
   // ... the methods below
 }
 ```
 
 Register it, then select it by name or pass the class.
 
-```javascript
+```ts
 import { registerRenderer } from 'm2d-engine/renderers';
 registerRenderer('mine', MyRenderer);
 new M2D(canvas, { renderer: 'mine' });
@@ -94,10 +91,10 @@ Two behaviours are pinned by tests because backends get them wrong. A partial `d
 
 Add one test file that hands the backend to the conformance harness. Put it under `test/gpu/` if the backend draws through WebGL2 or WebGPU, under `test/browser/` if it needs something only a browser has, otherwise under `test/`.
 
-```javascript
-import { MyRenderer } from '../../src/core/renderers/myRenderer.js';
+```js
+import { MyRenderer } from '../../src/core/renderers/myRenderer.ts';
 import { describeRendererConformance } from '../conformance/rendererConformance.js';
-import { createCanvasElement, readWebGLPixels } from '../helpers/environment.js';
+import { createCanvasElement, readWebGLPixels } from '../../src/testing/environment.js';
 
 describeRendererConformance({
   name: 'MyRenderer',

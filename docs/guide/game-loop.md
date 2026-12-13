@@ -8,7 +8,7 @@ A custom loop. Pause freezes the simulation while drawing continues, step runs e
 
 ## Starting
 
-```javascript
+```ts
 const game = new M2D(canvas, { initialScene: 'mainMenu' });
 await game.start();
 ```
@@ -19,7 +19,7 @@ await game.start();
 
 `game.pause()` stops the simulation ticks, and with them physics, entity updates, camera movement and game-time timers. Drawing continues, so the frozen frame stays visible under a menu, and the UI keeps ticking. A pause screen that froze along with the game could not animate itself in. `game.resume()` and `game.togglePause()` are the other two; all three set `game.paused`.
 
-```javascript
+```ts
 game.pause();
 ```
 
@@ -43,8 +43,8 @@ On that screen R restarts the current scene and M switches to the scene named `m
 
 A game can run its own `requestAnimationFrame` loop and call the engine's pieces itself. It must then handle the following.
 
-```javascript
-function frame(now) {
+```ts
+function frame(now: number): void {
   if (game.pendingResize) game.resize();
   game.input.beginFrame(now);
 
@@ -57,7 +57,8 @@ function frame(now) {
   // A tick asked for a scene switch: the outgoing scene is done.
   if (game.sceneManager.loading) {
     game.input.endFrame();
-    return requestAnimationFrame(frame);
+    requestAnimationFrame(frame);
+    return;
   }
 
   if (!game.paused) {
@@ -98,7 +99,7 @@ The engine loop does three more things. It draws a loading screen while `game.sc
 
 `game.snapshot()` captures the whole simulation between ticks. `game.restore(snapshot)` puts it back, and puts the project's choices back into each player's state when the snapshot predates them. Given the same input, the ticks after a restore are bit-identical to the ticks after the snapshot was taken. A snapshot can be restored any number of times.
 
-```javascript
+```ts
 const before = game.snapshot();
 game.step(30);            // a guess at what happens next
 game.restore(before);     // the real input arrived
@@ -111,7 +112,7 @@ Fields are captured generically. Numbers, strings and booleans are copied. Plain
 
 State outside entities, such as a counter in a scene's closure, is invisible to a snapshot until the scene registers it. Registrations are dropped when the next scene loads, so register in `onEnter`:
 
-```javascript
+```ts
 onEnter() {
   game.trackState('waves', { save: () => wave, load: (saved) => { wave = saved; } });
 }
@@ -123,4 +124,4 @@ A snapshot of Cinder Keep's 615 entities takes about 4 ms to take and 4 ms to re
 
 ## Demo source
 
-<<< @/demos/game-loop.js
+<<< @/demos/game-loop.ts

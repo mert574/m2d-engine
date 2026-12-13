@@ -1,22 +1,23 @@
-import { M2D, Entity } from 'm2d-engine';
+import { M2D, Entity, type Camera, type ActorBody, type ActorSprite } from 'm2d-engine';
 import { initPhysics } from 'm2d-engine/physics';
 import { s } from 'm2d-engine/schema';
 import { PathFollow } from 'm2d-engine/constraints';
+import type { UIButton } from 'm2d-engine/ui';
 
 /** Patrols the world on a kinematic body. */
 class Mover extends Entity {
-  static properties = {
+  static override properties = {
     path: s.object(PathFollow.params, { label: 'Path' })
   };
 
-  name = 'Mover';
+  override name = 'Mover';
 
-  constructor(body, sprite, game, options = {}) {
+  constructor(body: ActorBody, sprite: ActorSprite, game: M2D, options: { path?: ConstructorParameters<typeof PathFollow>[1] } = {}) {
     super(body, sprite, game);
     this.addConstraint('path', new PathFollow(this, options.path));
   }
 
-  draw() {
+  override draw(): void {
     const { x, y } = this.renderPosition;
     this.game.renderer.drawArc({ x, y, radius: 16, fillStyle: '#ffa726' });
   }
@@ -24,18 +25,19 @@ class Mover extends Entity {
 
 /** Scenery: a grid over the world so camera motion is visible. It collides with nothing. */
 class Grid extends Entity {
-  static properties = {
+  static override properties = {
     step: s.number({ positive: true, initial: 100, unit: 'px' })
   };
 
-  name = 'Grid';
+  override name = 'Grid';
+  step: number;
 
-  constructor(body, sprite, game, options = {}) {
+  constructor(body: ActorBody, sprite: ActorSprite, game: M2D, options: { step?: number } = {}) {
     super(body, sprite, game);
     this.step = options.step ?? 100;
   }
 
-  draw() {
+  override draw(): void {
     const renderer = this.game.renderer;
     const { x, y } = this.renderPosition;
     const left = x - this.size.x / 2;
@@ -50,7 +52,7 @@ class Grid extends Entity {
   }
 }
 
-const label = (bounds) => (bounds ? 'bounds on. turn off' : 'bounds off. turn on');
+const label = (bounds: unknown) => (bounds ? 'bounds on. turn off' : 'bounds off. turn on');
 
 // The world is larger than the 640 by 360 view. Its camera follows the
 // mover, eases toward it, and stays inside the world's bounds.
@@ -76,7 +78,7 @@ const scene = {
   ]
 };
 
-export default async function start(canvas) {
+export default async function start(canvas: HTMLCanvasElement): Promise<M2D> {
   await initPhysics();
   const game = new M2D(canvas, { width: 640, height: 360, initialScene: 'main', performanceStats: false });
   game.registerActor('Mover', Mover);
@@ -89,8 +91,9 @@ export default async function start(canvas) {
     // past the world's edge.
     onAction(name) {
       if (name !== 'bounds') return;
-      game.camera.bounds = game.camera.bounds ? null : { left: 0, top: 0, right: 1600, bottom: 900 };
-      game.sceneManager.getCurrentScene().hud.elements.get('bounds').text = label(game.camera.bounds);
+      const camera = game.camera as Camera;
+      camera.bounds = camera.bounds ? null : { left: 0, top: 0, right: 1600, bottom: 900 };
+      (game.sceneManager.getCurrentScene()!.hud!.elements.get('bounds') as UIButton).text = label(camera.bounds);
     }
   });
 

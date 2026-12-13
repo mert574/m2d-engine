@@ -1,18 +1,18 @@
-import { M2D, Entity } from 'm2d-engine';
+import { M2D, Entity, type ActorBody, type ActorSprite } from 'm2d-engine';
 import { initPhysics } from 'm2d-engine/physics';
 import { s } from 'm2d-engine/schema';
 
 const FRAME = 32;
 
 /** Draws a four-frame walk cycle into a canvas and returns it as a data URL. */
-function makeWalkerSheet() {
+function makeWalkerSheet(): string {
   const canvas = document.createElement('canvas');
   canvas.width = FRAME * 4;
   canvas.height = FRAME;
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d')!;
   for (let frame = 0; frame < 4; frame++) {
     const x = frame * FRAME;
-    const swing = [0, 6, 0, -6][frame];
+    const swing = [0, 6, 0, -6][frame]!;
     ctx.fillStyle = '#5d4037';
     ctx.fillRect(x + 11 - swing / 2, 22, 4, 10);   // legs
     ctx.fillRect(x + 17 + swing / 2, 22, 4, 10);
@@ -25,10 +25,10 @@ function makeWalkerSheet() {
 }
 
 /** One ground tile. */
-function makeTile() {
+function makeTile(): string {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = FRAME;
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d')!;
   ctx.fillStyle = '#1e2a33';
   ctx.fillRect(0, 0, FRAME, FRAME);
   ctx.fillStyle = '#24323d';
@@ -37,18 +37,25 @@ function makeTile() {
   return canvas.toDataURL();
 }
 
+interface WalkerOptions {
+  speed?: number;
+  patrol?: { left?: number; right?: number };
+}
+
 /** Walks back and forth, stepping its frames and flipping to face the way it goes. */
 class Walker extends Entity {
-  static properties = {
+  static override properties = {
     speed: s.number({ positive: true, initial: 80, unit: 'px/s' }),
     patrol: s.object({ left: s.number({ initial: 40 }), right: s.number({ initial: 600 }) }, { description: 'Where it turns back, in x' })
   };
 
-  name = 'Walker';
+  override name = 'Walker';
   direction = 1;
   time = 0;
+  speed: number;
+  patrol: { left: number; right: number };
 
-  constructor(body, sprite, game, options = {}) {
+  constructor(body: ActorBody, sprite: ActorSprite, game: M2D, options: WalkerOptions = {}) {
     super(body, sprite, game);
     this.speed = options.speed ?? 80;
     this.patrol = { left: 40, right: 600, ...options.patrol };
@@ -56,7 +63,7 @@ class Walker extends Entity {
   }
 
   // Where to go is simulation: per tick.
-  fixedUpdate(dt) {
+  override fixedUpdate(dt: number): void {
     super.fixedUpdate(dt);
     const { x } = this.position;
     if (x > this.patrol.right) this.direction = -1;
@@ -66,20 +73,20 @@ class Walker extends Entity {
 
   // Which frame to show is presentation: per frame, on the game-time delta
   // so it slows down with the walker in slow motion.
-  update(deltaTime) {
+  override update(deltaTime: number): void {
     super.update(deltaTime);
     // Advance the walk cycle at 8 frames per second.
     this.time += deltaTime * 8;
-    this.sprite.currentFrame = Math.floor(this.time) % 4;
+    this.sprite!.currentFrame = Math.floor(this.time) % 4;
   }
 
-  draw() {
+  override draw(): void {
     const { x, y } = this.renderPosition;
-    this.sprite.draw(this.currentAnim, x, y, { width: this.size.x, height: this.size.y, flipX: this.direction < 0 });
+    this.sprite!.draw(this.currentAnim, x, y, { width: this.size.x, height: this.size.y, flipX: this.direction < 0 });
   }
 }
 
-export default async function start(canvas) {
+export default async function start(canvas: HTMLCanvasElement): Promise<M2D> {
   await initPhysics();
   const game = new M2D(canvas, {
     width: 640, height: 360, initialScene: 'main', performanceStats: false,

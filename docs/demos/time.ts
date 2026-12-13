@@ -1,21 +1,22 @@
-import { M2D, Entity } from 'm2d-engine';
+import { M2D, Entity, type Timer, type ActorBody, type ActorSprite } from 'm2d-engine';
 import { initPhysics } from 'm2d-engine/physics';
 import { s } from 'm2d-engine/schema';
-import { UIText } from 'm2d-engine/ui';
+import { UIText, type UIButton } from 'm2d-engine/ui';
 
 class Block extends Entity {
-  static properties = {
+  static override properties = {
     color: s.string({ editor: 'color', initial: '#ffa726', label: 'Colour' })
   };
 
-  name = 'Block';
+  override name = 'Block';
+  color: string;
 
-  constructor(body, sprite, game, options = {}) {
+  constructor(body: ActorBody, sprite: ActorSprite, game: M2D, options: { color?: string } = {}) {
     super(body, sprite, game);
     this.color = options.color ?? '#ffa726';
   }
 
-  draw() {
+  override draw(): void {
     const { x, y } = this.renderPosition;
     const renderer = this.game.renderer;
     if (this.body.shape === 'circle') {
@@ -30,11 +31,11 @@ class Block extends Entity {
 
 /** Reads the clocks every frame, paused or not: UI ticks outside the pause gate. */
 class ClockReadout extends UIText {
-  update(deltaTime) {
-    const { time } = this.game;
+  override update(deltaTime: number): void {
+    const { time } = this.game!;
     this.text = `game ${time.elapsed.toFixed(1)} s · wall ${time.unscaledElapsed.toFixed(1)} s`
       + ` · frame ${time.frame} · tick ${time.steps} · scale ${time.scale}`
-      + (this.game.paused ? ' · paused' : '');
+      + (this.game!.paused ? ' · paused' : '');
     super.update(deltaTime);
   }
 }
@@ -66,23 +67,23 @@ const scene = {
   ]
 };
 
-export default async function start(canvas) {
+export default async function start(canvas: HTMLCanvasElement): Promise<M2D> {
   await initPhysics();
   const game = new M2D(canvas, { width: 640, height: 360, initialScene: 'main', performanceStats: false });
   game.registerActor('Block', Block);
   game.registerUIComponent('clockReadout', (_scene, element) => new ClockReadout({ ...element, ...element.properties, text: '' }));
 
-  const balls = [];
-  function drop(color) {
-    const current = game.sceneManager.getCurrentScene();
-    balls.push(current.spawnPrefab('ball', { x: game.rng.range(120, 520), y: 20, width: 24, properties: { color } }));
+  const balls: Entity[] = [];
+  function drop(color: string): void {
+    const current = game.sceneManager.getCurrentScene()!;
+    balls.push(current.spawnPrefab('ball', { x: game.rng.range(120, 520), y: 20, width: 24, properties: { color } })!);
     if (balls.length > 60) {
-      const oldest = balls.shift();
+      const oldest = balls.shift()!;
       game.removeEntity(oldest);
     }
   }
 
-  let hide = null;
+  let hide: Timer | null = null;
   game.sceneManager.addScene('main', {
     fetch: async () => scene,
     onEnter() {
@@ -91,10 +92,10 @@ export default async function start(canvas) {
       game.time.every(0.6, () => drop('#ffa726'));
     },
     onAction(name) {
-      const hud = game.sceneManager.getCurrentScene().hud;
+      const hud = game.sceneManager.getCurrentScene()!.hud!;
       if (name === 'pause') {
         game.togglePause();
-        hud.elements.get('pause').text = game.paused ? 'resume' : 'pause';
+        (hud.elements.get('pause') as UIButton).text = game.paused ? 'resume' : 'pause';
       } else if (name === 'slow') {
         game.time.scale = game.time.scale === 1 ? 0.25 : 1;
       } else if (name === 'burst') {

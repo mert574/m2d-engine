@@ -1,8 +1,4 @@
 {
-  "docs": {
-    "any": 0,
-    "js": 19
-  },
   "examples": {
     "any": 0,
     "js": 30
@@ -18,9 +14,5 @@
   "packages/server": {
     "any": 0,
     "js": 15
-  },
-  "scripts": {
-    "any": 0,
-    "js": 1
   }
 }

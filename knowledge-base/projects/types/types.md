@@ -68,8 +68,8 @@ A module converting changes its importers' `.js` specifier to `.ts` (its entry's
 10. **The game** (2 modules, 2.1k lines). Done; see the record. `m2d` and `project`. *Done when* `packages/engine/src` has no `.js` but the vendored transcoder and `src/testing/` (phase 15), the kit's source has no `as any`, and the editor packages read no `any` from the engine's declarations.
 11. **The server.** Done; see the record. Its source becomes TypeScript and publishes `dist/` like the engine (it runs in plain Node outside the repo).
 12. **Editor host and editor remainder.** Done; see the record. `pipeline/*.mjs`, the project templates and the editor app's `vite.config`; the templates are TypeScript (owner, 20 Nov 2026), so a new project starts as a TypeScript game.
-13. **Examples.** Fully TypeScript (owner, 20 Nov 2026): a strict tsconfig and typecheck for `examples`, then the games one by one (definition, hooks, actors, constraints, `main`), `examples/scripts` and the Vite config (as `vite.config.ts`). After phase 11: the keep's online game runs on the server.
-14. **Docs and root scripts.** The demos, the VitePress theme and config (`config.mts`), `scripts/driveEditor.mjs`. Code samples in the guide and reference pages switch to TypeScript where they show a game's code.
+13. **Examples.** Done; see the record. Fully TypeScript (owner, 20 Nov 2026): a strict tsconfig and typecheck, the twelve games, `examples/scripts` and the Vite config.
+14. **Docs and root scripts.** Done; see the record. The demos, the VitePress theme and config (`config.mts`), `scripts/driveEditor.ts`, and the code samples that show a game's code.
 15. **Tests, last** (owner, 13 Dec 2026). `src/testing/` first (the `m2d-engine/testing` entry; until it is typed, a TypeScript test cannot pass its stand-in game where an `M2D` is expected), then the engine's `test/helpers`, its test files and the conformance harness, then the server's, the kit's and the examples' tests and fixtures, and every package's `vitest.config` (the engine's, kit's, server's, editor's and examples').
 16. **Close-out.** The baseline is empty and deleted with the ratchet; `no-explicit-any` becomes an error; `allowJs` and `checkJs` leave `tsconfig.base.json` (every config is TypeScript by then, so nothing needs them); `docs/contributing/typescript.md`, the guide pages that assume JavaScript, `AGENTS.md`'s workspace table and the roadmap line are updated; a migration note for 2.0 lists the entries and what left the public API; the record below is written.
 
@@ -78,6 +78,71 @@ A module converting changes its importers' `.js` specifier to `.ts` (its entry's
 **Verified in phase 4**: `webgpuRenderer` implements the contract phase 3 typed (`override` checked by tsc, behaviour by the GPU conformance suites); no mismatch surfaced.
 
 **What can run in parallel** (separate worktrees; each rebases and re-runs `--update`, since the baseline and the entry files are shared): phases 2 and 3 in fact landed before phase 1 — safe because their only reaches into phase 1 are `import type` (harmless, per above) and the geometry leaves that moved into phase 3. With 0, 2 and 3 in: phase 1 first, then 4, 5 and 6 in parallel (4 needs 1's Basis wrapper and 3's contract, 5 needs 1's inference types, 6 needs 1's leaves); once 6 is in, 7 and 8. Phase 9 needs 1 to 8. After phase 10, phases 11, 12 and 14 are independent; 13 follows 11; 15 follows them all.
+
+## Phases 13 and 15 with subagents
+
+Agreed with the owner 13 Dec 2026. Each phase runs in three steps: one session (the coordinator) prepares alone, subagents convert in parallel, the coordinator closes. Still one commit per phase.
+
+**Why it splits.** No game imports another, and every test that imports a game imports one. Engine test files share only `src/testing/` and `test/helpers/`. Everything shared converts in the preparation, so no two agents need the same file.
+
+**How the agents run**
+- All in the coordinator's checkout, each with a list of files it owns. This is an exception to one worktree per agent ([[working-style]]): the examples need about 6 GB of built assets that are not in git, and disjoint files leave nothing to merge.
+- At most four at once in phase 13, seven from then on (owner, 13 Dec 2026), so phase 15's agents all start together. Vitest runs with `--maxWorkers=2`.
+- No full suite, in any workspace: other agents' files are half converted while one runs, so it fails for reasons that are not the agent's, and it loads the machine. An agent runs its own test files by name and nothing else.
+- An agent edits only its own files. In a test or page another file owns, it changes nothing and reports the line.
+- An agent never edits `packages/*/src`. A type the engine or the kit lacks goes in its report, and the coordinator fixes it once for everyone. It never casts around the gap.
+- No git commands that write (the index is shared; a rename is a plain move), no `tsc -b`, no `npm run build`, no ratchet update, no asset build, no edit to a Vite config.
+- Type errors in files it does not own are another agent's work in progress, and are ignored.
+
+**What an agent hands back**: its files with no type errors, its own tests passing with the same number of tests as before, the same-program check below for each file, and a list of engine gaps, bugs found (reported, not fixed silently) and lines to change elsewhere.
+
+**Phase 14 beside phase 13's preparation**: one subagent takes `docs/` and `scripts/driveEditor.mjs` under the same rules, and its work is a commit of its own. The paths to the examples in the docs stay phase 13's.
+
+**The same-program check.** `scripts/sameProgram.ts`, deleted in phase 16: strip the types from the new file, parse it and the old one from `HEAD`, and compare the syntax trees, ignoring `.js` against `.ts` in import paths. "Same program" proves the conversion changed nothing at runtime, including the class field that wipes what a base constructor set. A file that differs lists each difference with its reason, and the coordinator reads those.
+
+### Phase 13: the examples
+
+**Preparation** (coordinator, ~1,260 lines)
+- `examples/tsconfig.json` (strict, references the engine's, kit's and server's builds) and a `typecheck` script.
+- `vite.config`, `seedScene`, `devCert`, `formatScenes`, `buildAssets`. `buildAssets` finds each step under either extension until the close.
+- `idiom.test.js` and `inlineScenes.test.js` look for `main.js`, `hooks.js` and `*.js` by name and parse with acorn, which cannot read TypeScript. They learn `.ts` first; otherwise `inlineScenes` would pass by checking nothing.
+- Belt converted end to end (with `buildRowScene`) as the pattern the agents copy: `static properties`, constraint params, `declare` fields, `main`, `m2d.project.json`, `index.html` and its tests' imports.
+
+**Agents.** Each takes its games' folders (project file and page included), their scripts, and the import paths in the tests named after those games.
+
+| Agent | Games | Scripts | Lines |
+| --- | --- | --- | --- |
+| A | circuit | `buildCircuitScenes`, `circuitMaps` | 3,800 |
+| B | showcase | none | 2,770 |
+| C | platformer, physics | `buildPlatformerArt` | 2,630 |
+| D | scroller, topdown | `buildLaneScene`, `meadowLayout` | 2,990 |
+| E | iso (with its match and server), oblique | `buildKeepScene`, `buildGroveScene` | 2,940 |
+| F | maze, drift | `buildCourtScenes`, `courtyards`, `buildDriftScene` | 2,130 |
+| G | yard | `buildLotScene`, `buildModels`, `compileModel`, `fetchPolyHaven`, `generateDevModels`, `generateDevTextures`, `generateSprites` | 2,870 |
+
+Order: A, B, E and G first (the largest, and the two with the most outside their own folder), then C, D and F.
+
+**Close** (coordinator): engine and kit gaps; `buildAssets`' names; the paths in `docs/`, `.github/actions/example-assets/action.yml` and `sceneSchema.ts`'s comment; the differing files read; the full suites, the site build and the editor GUI suite; the games whose files differ opened in Chrome, not all of them.
+
+### Phase 15: the tests
+
+**Preparation** (coordinator, 19 files, ~2,190 lines): `src/testing/` and then `test/helpers/` in the engine, the shared helpers of the server's and examples' tests, the JavaScript `vitest.config`s, and the test globs and tsconfigs that let `.js` and `.ts` tests run side by side. Every agent waits for this: until `m2d-engine/testing` is typed, a test cannot pass its stand-in game where an `M2D` is expected.
+
+| Agent | Tests | Files | Lines |
+| --- | --- | --- | --- |
+| A | Engine: renderers (`conformance/`, `gpu/*`) | 12 | 4,700 |
+| B | Engine: UI and drawing (`gpu/engine/`, `ui*`, `theme`, `viewport`, `worldOverlay`, `overlay3d`, `engineDrawCalls`) | 17 | 5,480 |
+| C | Engine: physics, constraints, actors, determinism, paths | 15 | 3,800 |
+| D | Engine: networking, players, snapshot, headless; all of the server's | 24 | 4,180 |
+| E | Engine: scenes, perspectives, layers, edit mode, choices, events; `fixtures/headlessRun` | 17 | 3,800 |
+| F | Engine: assets, glTF, navigation, maths, schema, input, time; `browser/` | 26 | 6,470 |
+| G | The kit's and the examples' | 44 | 4,980 |
+
+All seven start together. Only one agent at a time runs GPU suites: A, and B once A is done.
+
+A test should come out as the same program almost without exception, so a difference here needs a stronger reason than in phase 13. A test that passes a deliberately wrong value casts that value through `unknown`. A type error that shows a test's stand-in is not shaped like the real thing is a finding: fix the stand-in, and say so.
+
+**Close**: the full suites with the test count of every workspace equal to before, `npm run test:browser` once (agent F's files run nowhere else), and the ratchet, which should hold nothing but phase 14's files if that phase has not run.
 
 ## Record
 
@@ -95,5 +160,8 @@ A module converting changes its importers' `.js` specifier to `.ts` (its entry's
 - Phase 10 (13 Dec 2026): the game converted (`m2d` and `project`), and with it every stand-in that waited for the game's types: the engine's, the kit's (`ai/behavior.ts`, no `any` left in the package) and the editor viewport's hand-written view of the scene, the entity and the camera. New public types: `M2DOptions`, `SpawnSpec`, `GameView`, `GameDefinition`, `GameHooks`, `SceneHooksByName` and, on `/schema`, `ProjectDeclaration` (`Infer` over the project schema). The two physics worlds and the two cameras are unions, and a method whose parameter differs between them cannot be called on a plain union; each is intersected with a small interface of what both answer (`SharedPhysicsWorld`, `SharedCamera`), which replaced a cast at every caller. `follow` could not join it: an `Entity`'s position is typed for either dimension and a `Camera3D` target needs a `z`. The fields of a headless game's presentation are typed as if it had them; the guards throw on use, which the types do not show. Found in the editor, fixed with tests: in 2D it never recognised a backdrop (it read a width off a rectangle of edges), so a large background could take the click, and an object whose mesh offset left out an axis could not be picked or outlined. Lesson: the suites missed a hook that had lost its `this` in `combineSceneHooks`; only reading the diff of the old file against the new one showed it, so read that diff before closing a phase. Every example and docs demo was then run in real Chrome.
 - Phase 11 (13 Dec 2026): the server converted (7 modules) and published like the engine: `dist/` with declarations, two entries (`m2d-server` and `m2d-server/tickets`, which loads neither the engine nor `ws`, for a lobby) in place of the file wildcard, and `m2d-engine` a peer, because `defineMatch` checks its `InputSchema` with `instanceof` and a second copy of the engine would fail it. What the worker and the main thread post is typed in `messages.ts`, and what the server sends is the engine's own `ServerMessage` (on `/net`), so the two ends cannot drift. `@types/ws` is a dependency, not a dev one: the public declarations name its `WebSocket`. Lessons: a worker URL takes its extension from `import.meta.url`, so one line serves the source and `dist`, and only a test that runs a match from `dist` proves it; a worker inherits its parent's flags, so a script that starts one cannot run under `--input-type`.
 - Phase 12 (13 Dec 2026): the asset pipeline (7 modules), the two project templates, and the editor's Vite and Vitest configs converted. The compiler was run from the old and the new source on three Poly Haven models and wrote byte-identical files. A new project is a TypeScript game with its own `tsconfig.json`; `templates/tsconfig.json` checks both templates here. The kit's build is `composite` now, so a project can reference it as it does the engine (phase 13 needs that for the examples). Two bugs older than the phase, found by converting and then opening a built template in Chrome: the 2D template's hero drew its constraints with `deltaTime` undefined, and a 3D project built by the editor never started. `bootProject` imported the renderers dynamically, the bundler put that chunk behind the page's entry, and the entry was waiting in its top-level `await bootProject(...)`: a deadlock with no error. The import is static (`M2D` loads the renderers anyway) and `packages/editor-host/test/build.test.ts` builds both templates to keep it so. Lesson: code a page awaits at its top level must not dynamically import a module the entry also imports statically; the multi-page demo site hides it, because shared code gets chunks of its own there.
+- Phase 13 (13 Dec 2026): the examples converted by seven subagents after one session prepared belt as the pattern (12 games, 22 scripts, the Vite and Vitest configs), zero explicit `any`. Every file is the same program as before by `sameProgram` or has its difference listed and read: constructors no longer hand `options` to a base that takes three arguments, `constraints.get` is `getConstraint`, a `draw` passes its `deltaTime` on. Every scene builder wrote byte-identical scenes from the old and the new source. What the agents lacked became engine types: `ActorOptions`, `ActorBody`, `ActorSprite`, `SpriteSheet`, `LoopHandle`, `RoutedEvent`, `UIComponentElement`, `ProjectileOptions` and `ConstraintNameMap` on the root; `PhysicsBody2D`, `PhysicsBody3D`, `PhysicsWorld2D` and `PhysicsWorld3D` on `/physics`; `IntentAnswer` is a union whose refusal always has a reason; `entity<Vendor>()` types an intent's target; `NetClient`'s `close` carries its code and reason. Left as they are: a class over a base with inferred `static properties` spreads the base's (TypeScript checks statics for assignability, and the loader merges them anyway); `Interactive`'s handlers do not declare `this`, so one that uses it says `this: Crate`; `ConstraintNameMap.control` is `KeyboardControl`, and a game that attaches another controller there casts.
+- Phase 14 (13 Dec 2026): the docs' demos, VitePress config and theme, `driveEditor` and the guide and reference samples converted, by one subagent beside phase 13. `tsc` reads no `.vue` file, so `Demo.vue` is a shell over `useDemo.ts`, and its props stay runtime-declared: Vue's compiler reads an imported props type through TypeScript's JS API, and TypeScript 7 has none. VitePress's own esbuild warns that it does not know the `ES2025` target; harmless.
+- Subagents, what worked: a brief with the rules and one converted game to copy; the same-program check, which turned each review into reading a short list; gaps fixed centrally while agents ran, since each new export only adds. What cost time: the brief promised an export that did not exist, and two agents reported the same gap.
 
 Related: [[engine-surface]] (the kit's conversion and what it found), [[editor]] (the two declaration files to delete), [[working-style]] (a stand-in is checked against what it stands for; one commit per phase), [[code-style]]

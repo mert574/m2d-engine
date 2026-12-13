@@ -16,7 +16,7 @@ A number is a **fraction of native**, the way a game's resolution-scale slider r
 The world starts at a quarter of the display resolution. The left drawing goes through the world renderer and is blurred with it. The right drawing goes through the world overlay and the HUD at the bottom-left is UI, both at display resolution. The buttons cycle the world resolution and switch between linear and nearest filtering.
 </Demo>
 
-```javascript
+```ts
 const game = new M2D(canvas, {
   width: 1280, height: 720,   // the view, in world units
   aspectMode: 'letterbox',    // or 'expand'
@@ -77,8 +77,8 @@ Below native resolution the world is drawn into a smaller surface and scaled up 
 
 UI space always covers the whole screen, and its width changes with the aspect ratio. Elements are positioned as an offset from an anchor so they track the real screen edges.
 
-```javascript
-new UIButton(-20, -20, 160, 40, 'Settings', onClick, { anchor: 'bottom-right' });
+```ts
+new UIButton({ x: -20, y: -20, width: 160, height: 40, text: 'Settings', onClick, anchor: 'bottom-right' });
 ```
 
 Anchors are `top-left`, `top`, `top-right`, `left`, `center`, `right`, `bottom-left`, `bottom` and `bottom-right`. The default is `top-left`, where the offset is an absolute position. Scene JSON elements take the same `anchor` field.
@@ -93,8 +93,8 @@ Annotations on the world, such as a detection ring, an aim line or a readout ove
 
 `game.worldOverlay` takes world coordinates and draws them in a later pass at display resolution. Its methods mirror the renderer's, so moving a call is a one-word change.
 
-```javascript
-draw() {
+```ts
+override draw(): void {
   const overlay = this.game.worldOverlay;
   const { x, y } = this.renderPosition;
 
@@ -120,7 +120,7 @@ In a 3D game the overlay draws only text: a `drawText` with a `z` is placed thro
 
 A mounted menu consumes the hotkey on `keydown` whatever is on screen (it listens in the debug layer, ahead of every screen, so it opens from a main menu as well as mid-game) and Escape while it is open.
 
-```javascript
+```ts
 import { SettingsMenu } from 'm2d-engine/ui';
 
 new SettingsMenu(game);
@@ -137,7 +137,7 @@ While open, the menu receives every input event before the scene's UI and the wo
 
 A game adds its own rows with `addOption`:
 
-```javascript
+```ts
 new SettingsMenu(game).addOption({
   section: 'Game',
   label: 'Music',
@@ -186,4 +186,4 @@ Boot with `offerQuality: false` to pin the defaults and leave the rows out, for 
 
 ## Demo source
 
-<<< @/demos/display.js
+<<< @/demos/display.ts

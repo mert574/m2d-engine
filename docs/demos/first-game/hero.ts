@@ -1,10 +1,10 @@
-import { Entity } from 'm2d-engine';
+import { Entity, type M2D, type ActorBody, type ActorSprite } from 'm2d-engine';
 import { KeyboardControl } from 'm2d-engine/constraints';
 
 export class Hero extends Entity {
-  name = 'Hero';
+  override name = 'Hero';
 
-  constructor(body, sprite, game, options = {}) {
+  constructor(body: ActorBody, sprite: ActorSprite, game: M2D) {
     super(body, sprite, game);
 
     this.addConstraint('control', new KeyboardControl(this, {
@@ -18,7 +18,7 @@ export class Hero extends Entity {
     }));
   }
 
-  draw() {
+  override draw(): void {
     const { x, y } = this.renderPosition;
     this.game.renderer.drawRect({
       x: x - this.size.x / 2, y: y - this.size.y / 2,

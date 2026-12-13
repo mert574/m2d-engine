@@ -39,8 +39,8 @@ The body becomes a 36 by 24 box at the bottom of the object's rectangle. The ent
 
 `elevation` is height above the ground, in world units, that the physics never sees. Set it in `fixedUpdate`; `renderPosition` lifts the sprite by it and `depth` ignores it, so a jumping character keeps their place in the draw order and lands where they left. Draw a shadow at `body.renderPosition` and shrink it with `renderElevation` for the effect to read.
 
-```javascript
-fixedUpdate(dt) {
+```ts
+override fixedUpdate(dt: number): void {
   super.fixedUpdate(dt);          // first: it snapshots the previous elevation for blending
   this.lift -= 1500 * dt;
   this.elevation = Math.max(0, this.elevation + this.lift * dt);

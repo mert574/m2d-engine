@@ -1,24 +1,28 @@
 import { M2D } from 'm2d-engine';
 import { initPhysics } from 'm2d-engine/physics';
-import { UIElement } from 'm2d-engine/ui';
+import { UIElement, type UIElementOptions, type UIText } from 'm2d-engine/ui';
 
 /** A custom element: a bar that fills over time. Clicking it resets it. */
 class ProgressBar extends UIElement {
-  constructor(options = {}) {
+  declare width: number;
+  declare height: number;
+  value: number;
+
+  constructor(options: UIElementOptions = {}) {
     super({ ...options, width: 260, height: 18 });
     this.value = 0;
   }
 
-  update(deltaTime) {
+  override update(deltaTime: number): void {
     this.value = Math.min(1, this.value + deltaTime / 6);
   }
 
-  onClick() {
+  override onClick(): void {
     this.value = 0;
   }
 
-  draw() {
-    const ui = this.game.uiRenderer;
+  override draw(): void {
+    const ui = this.game!.uiRenderer!;
     const left = this.x - this.width / 2;
     const top = this.y - this.height / 2;
     ui.drawRect({ x: left, y: top, width: this.width, height: this.height, fillStyle: '#263238', cornerRadius: 9 });
@@ -51,7 +55,7 @@ const scene = {
   ]
 };
 
-export default async function start(canvas) {
+export default async function start(canvas: HTMLCanvasElement): Promise<M2D> {
   await initPhysics();
   const game = new M2D(canvas, { width: 640, height: 360, initialScene: 'main', performanceStats: false });
   game.registerUIComponent('progressBar', (_scene, element) => new ProgressBar(element));
@@ -61,7 +65,7 @@ export default async function start(canvas) {
     fetch: async () => scene,
     onAction(name) {
       count = name === 'reset' ? 0 : name === 'up' ? count + 1 : count - 1;
-      game.sceneManager.getCurrentScene().uiById.get('count').text = `count ${count}`;
+      (game.sceneManager.getCurrentScene()!.uiById!.get('count') as UIText).text = `count ${count}`;
     }
   });
 

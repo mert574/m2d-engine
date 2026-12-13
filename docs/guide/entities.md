@@ -10,13 +10,14 @@ Crates built from the Health, DamageFlash and Interactive constraints plus a cus
 
 An actor extends `Entity`. The scene constructs it with four arguments.
 
-```javascript
-import { Entity } from 'm2d-engine';
+```ts
+import { Entity, type ActorBody, type ActorSprite, type M2D } from 'm2d-engine';
 
 export class Crate extends Entity {
-  name = 'Crate';
+  override name = 'Crate';
+  contents: string;
 
-  constructor(body, sprite, game, options = {}) {
+  constructor(body: ActorBody, sprite: ActorSprite, game: M2D, options: { contents?: string } = {}) {
     super(body, sprite, game);
     this.contents = options.contents ?? 'nothing';
   }
@@ -32,17 +33,17 @@ export class Crate extends Entity {
 
 Declare what `options` may hold in `static properties`, the way a constraint declares `static params`, and a misspelled property in a scene fails on load instead of doing nothing — and an editor can draw the fields. See [Declaring properties](../reference/actors#declaring-properties).
 
-```javascript
+```ts
 import { s } from 'm2d-engine/schema';
 
 export class Crate extends Entity {
-  static properties = { contents: s.string({ initial: 'nothing' }) };
+  static override properties = { contents: s.string({ initial: 'nothing' }) };
 }
 ```
 
 Register the class under the name prefabs use, then reference it from scene JSON.
 
-```javascript
+```ts
 game.registerActor('Crate', Crate);
 ```
 
@@ -73,8 +74,8 @@ Call `super.fixedUpdate(dt)`, `super.update(deltaTime)` and `super.onCollisionSt
 
 The base `draw` tiles the sprite's current animation frame across the body's size. An actor without a sprite draws a red rectangle. Override `draw` to render with the primitives in the [renderer API](../reference/renderer).
 
-```javascript
-draw() {
+```ts
+override draw(): void {
   const { x, y } = this.renderPosition;
   this.game.renderer.pushTransform({ x, y, rotation: this.renderAngle });
   this.game.renderer.drawRect({ x: -16, y: -16, width: 32, height: 32, fillStyle: '#c62828' });
@@ -86,7 +87,7 @@ Use `renderPosition` and `renderAngle` when drawing. They are blended between ph
 
 The base `draw` calls each constraint's `draw` after the sprite. An override, or an entity without a sprite, has to do the same to get health bars and damage flashes:
 
-```javascript
+```ts
 for (const constraint of this.constraints.values()) constraint.draw(deltaTime);
 ```
 
@@ -127,7 +128,7 @@ Annotations on an entity, such as a detection radius or a health readout, should
 
 `game.removeEntity(entity)` takes an entity out of play: out of `game.entities`, its body out of the physics world, and `destroy()`ed, so it lets go of what it started — an `Interactive` registration, a looping sound. A `remove` rule, `Health`'s `whenDead: 'remove'` and a pickup taken all go through it, and every entity of a scene is destroyed when the scene leaves. Removing one that has gone already does nothing.
 
-```javascript
+```ts
 this.game.removeEntity(this);
 ```
 
@@ -141,7 +142,7 @@ An actor that starts something outside itself stops it in `destroy()` and calls 
 
 Scenes create entities from prefabs. For entities that appear during play, such as projectiles or spawned pickups, spawn a registered actor by name:
 
-```javascript
+```ts
 game.spawn({
   type: 'Rocket', x, y, width: 24, height: 8,
   options: { direction, speed: 400 },
@@ -153,8 +154,8 @@ game.spawn({
 
 When what appears is something the scene already describes — one more of its balls, another crate from the spout — spawn the *prefab* instead, and the body, the sprite and the constraints come from the scene file rather than being restated in code:
 
-```javascript
-const scene = game.sceneManager.getCurrentScene();
+```ts
+const scene = game.sceneManager.getCurrentScene()!;
 scene.spawnPrefab('ball', { x, y, width: 32, height: 32 });
 ```
 
@@ -162,7 +163,7 @@ scene.spawnPrefab('ball', { x, y, width: 32, height: 32 });
 
 An entity can also be built by hand: create the body, construct the actor and add both. Such an entity is not sent to clients.
 
-```javascript
+```ts
 const body = game.physics.createBox({ x, y, width: 24, height: 8, frictionAir: 0 });
 const rocket = new Rocket(body, null, game, { direction, speed: 400 });
 game.entities.add(rocket);
@@ -177,17 +178,17 @@ Once `dead` is set, by `Health` or by `destroy()`, the base `update` and `draw` 
 
 `Projectile` extends `Entity` with constant-velocity movement, a lifetime and hit handling. It sets the body's collision category to `projectile`, enables continuous collision detection and removes friction.
 
-```javascript
-import { Projectile } from 'm2d-engine';
+```ts
+import { Projectile, type ActorBody, type ActorSprite, type M2D, type ProjectileOptions } from 'm2d-engine';
 
 export class Arrow extends Projectile {
-  name = 'Arrow';
+  override name = 'Arrow';
 
-  constructor(body, sprite, game, options = {}) {
+  constructor(body: ActorBody, sprite: ActorSprite, game: M2D, options: ProjectileOptions = {}) {
     super(body, sprite, game, { speed: 600, damage: 15, targetNames: ['Enemy'], ...options });
   }
 
-  onHitWall(wall) { /* spawn an effect */ }
+  override onHitWall(wall: ActorBody): void { /* spawn an effect */ }
 }
 ```
 
@@ -210,10 +211,10 @@ Override `onHitTarget(entity)` to change what a hit does and `onHitWall(wall)` t
 
 A constraint is a behaviour attached to an entity. The engine ships constraints for health, melee attacks, contact damage, movement (keyboard, grid gliding, thrust and car handling), pointer interaction and click-to-move, chasing, path following, hovering, wall slipping, footsteps, abilities, proximity prompts, damage flashes and debug drawing. The [built-in constraints reference](../reference/constraints) lists their options.
 
-```javascript
+```ts
 import { Health, Chase } from 'm2d-engine/constraints';
 
-this.addConstraint('health', new Health(this, { maxHealth: 60, onDeath: () => this.remove() }));
+this.addConstraint('health', new Health(this, { maxHealth: 60, onDeath: () => this.game.removeEntity(this) }));
 this.addConstraint('chase', new Chase(this, { speed: 80, detectionRange: 300 }));
 
 const health = this.getConstraint('health');
@@ -225,8 +226,8 @@ Prefer a constraint over logic inside an actor when another actor could want the
 
 A behaviour does not need an actor written for it. A scene can attach and tune any constraint by name: on a prefab, for every instance, or on a single placed object. The engine's own constraints (and actors) resolve by name without the game registering them; a game registers its own with `registerConstraint`, and a registration wins over a built-in of the same name.
 
-```javascript
-import { Teleport } from './teleport.js';
+```ts
+import { Teleport } from './teleport.ts';
 
 game.registerConstraint('Teleport', Teleport);
 ```
@@ -260,11 +261,14 @@ An entry whose slot is already filled **retunes** what is there rather than repl
 
 Extend `Constraint` and override the methods you need. The entity calls them in the same situations as its own.
 
-```javascript
-import { Constraint } from 'm2d-engine';
+```ts
+import { Constraint, type ActorBody, type Entity } from 'm2d-engine';
 
 export class Blink extends Constraint {
-  constructor(entity, options = {}) {
+  period: number;
+  time: number;
+
+  constructor(entity: Entity, options: { period?: number } = {}) {
     super(entity);
     this.period = options.period ?? 0.5;
     this.time = 0;
@@ -272,16 +276,16 @@ export class Blink extends Constraint {
 
   // Presentation, so per frame. A cooldown or a movement decision would
   // go in fixedUpdate(dt) instead.
-  update(deltaTime) {
+  override update(deltaTime: number): void {
     this.time += deltaTime;
     this.entity.visible = Math.floor(this.time / this.period) % 2 === 0;
   }
 
-  fixedUpdate(dt) {}
-  onCollisionStart(other) {}
-  onCollisionEnd(other) {}
-  draw() {}
-  destroy() {}
+  override fixedUpdate(dt: number): void {}
+  override onCollisionStart(other: ActorBody): void {}
+  override onCollisionEnd(other: ActorBody): void {}
+  override draw(): void {}
+  override destroy(): void {}
 }
 ```
 
@@ -299,10 +303,10 @@ Every entity has a `netId`, a whole number handed out in creation order and rese
 
 An entity placed by a scene file also has `entity.sceneId`: the `id` of the object it was built from, chosen by whoever wrote the scene and unchanged by reordering or re-saving it. `scene.entitiesById` looks one up, which is how one placed object refers to another (the gate a lever opens, the point a patrol walks to) without searching by name or position. An entity created by `game.spawn` during play has no scene object, so its `sceneId` is `null`.
 
-```javascript
+```ts
 onEnter() {
-  const scene = game.sceneManager.getCurrentScene();
-  scene.entitiesById.get('north-gate').locked = true;
+  const scene = game.sceneManager.getCurrentScene()!;
+  (scene.entitiesById.get('north-gate') as Gate).locked = true;
 }
 ```
 
@@ -310,8 +314,8 @@ onEnter() {
 
 Timers count seconds of the tick's `dt` inside `fixedUpdate`. Frame counts vary with the display's refresh rate; ticks do not.
 
-```javascript
-fixedUpdate(dt) {
+```ts
+override fixedUpdate(dt: number): void {
   this.cooldown -= dt;
   if (this.cooldown <= 0) fire();
 }
@@ -321,14 +325,14 @@ For a delay or an interval, `game.time.after` and `game.time.every` do the count
 
 Steady movement sets velocity in px/s. A one-off kick uses `applyImpulse`, which is in px·mass/s and affects dynamic and character bodies. Both belong in `fixedUpdate`.
 
-```javascript
+```ts
 body.setVelocity({ x: body.velocity.x + accel * dt, y: body.velocity.y });
 body.applyImpulse({ x: -300, y: -150 });
 ```
 
 Random choices in simulation code come from `game.rng`, which is seeded, so a level plays the same every time it is entered. See [Random numbers](../reference/engine-options#random-numbers).
 
-```javascript
+```ts
 const target = { x: x + this.game.rng.range(-50, 50), y };
 if (this.game.rng.chance(0.2)) this.taunt();
 ```
@@ -351,4 +355,4 @@ A projectile that should hit walls must include `default` in its mask, since `Pl
 
 ## Demo source
 
-<<< @/demos/entities.js
+<<< @/demos/entities.ts

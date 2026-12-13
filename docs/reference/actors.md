@@ -10,21 +10,28 @@ The platformer and top-down example scenes under `examples/src/*/scenes/` show t
 
 An actor says what a scene may set in `static properties`, as schema descriptors named after the fields they set — the actor-side twin of a constraint's [`static params`](../guide/entities#declaring-constraints-in-a-scene):
 
-```js
+```ts
+import { Entity, type ActorBody, type ActorOptions, type ActorSprite, type M2D } from 'm2d-engine';
 import { s } from 'm2d-engine/schema';
 
 export class Lamp extends Entity {
-  static properties = {
+  static override properties = {
     radius: s.number({ initial: 120, positive: true, unit: 'px', label: 'Glow radius' }),
     color: s.string({ initial: '#ffd9a0', editor: 'color' })
   };
 
-  constructor(body, sprite, game, options = {}) {
+  radius: number;
+  color: string;
+
+  constructor(body: ActorBody, sprite: ActorSprite, game: M2D, options: ActorOptions<typeof Lamp> = {}) {
     super(body, sprite, game);
     this.radius = options.radius ?? 120;
+    this.color = options.color ?? '#ffd9a0';
   }
 }
 ```
+
+`ActorOptions<typeof Lamp>` is the options those properties describe, so the constructor restates none of them. A subclass adds its base's: `ActorOptions<typeof Beacon> & ActorOptions<typeof Lamp>`.
 
 The rules, all of which match constraints:
 

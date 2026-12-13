@@ -40,21 +40,21 @@ The one thing the file cannot say is how the hero behaves, and that is an actor.
 
 This hero has no sprite, so it draws itself as a rectangle. Movement comes from the `KeyboardControl` constraint, which reads the arrow keys and sets the body's velocity. The jump handler checks for ground contact first.
 
-<<< @/demos/first-game/hero.js
+<<< @/demos/first-game/hero.ts
 
 `renderPosition` is the body position blended between physics steps. Use it when drawing. Use `position` for game logic.
 
 ## The definition
 
-`game.js` registers the cast under the names the scenes use, and nothing else. It never draws, so the editor's checks, a test and a headless server can load it as the page does. The engine's own actors, such as `Prop` and `Trigger`, need no registering.
+`game.ts` registers the cast under the names the scenes use, and nothing else. It never draws, so the editor's checks, a test and a headless server can load it as the page does. The engine's own actors, such as `Prop` and `Trigger`, need no registering.
 
-<<< @/demos/first-game/game.js
+<<< @/demos/first-game/game.ts
 
 ## The page
 
-`main.js` boots the project: it compiles the physics module, creates the engine with the project's display options, registers the cast, adds every scene in the folder, mounts the settings menu and starts the loop. A menu would be a second scene file of `"type": "ui"`; the template ships one, and [Scenes](./scenes) shows one.
+`main.ts` boots the project: it compiles the physics module, creates the engine with the project's display options, registers the cast, adds every scene in the folder, mounts the settings menu and starts the loop. A menu would be a second scene file of `"type": "ui"`; the template ships one, and [Scenes](./scenes) shows one.
 
-<<< @/demos/first-game/main.js
+<<< @/demos/first-game/main.ts
 
 The page itself gives the canvas a CSS size and hands it to `start`. The engine sizes its drawing buffer from the element's displayed size.
 
@@ -72,7 +72,7 @@ The page itself gives the canvas a CSS size and hands it to `start`. The engine 
 <body>
   <canvas id="screen"></canvas>
   <script type="module">
-    import start from './main.js';
+    import start from './main.ts';
     start(document.getElementById('screen'));
   </script>
 </body>

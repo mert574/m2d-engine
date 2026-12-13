@@ -6,12 +6,12 @@ Small pieces a game is built from that are neither entities nor UI. Each is docu
 
 `core/quest.ts`. A line of stages: `new Quest([{ id, objective }, ...], { onStage })`. Starts on the first; `advance()` moves to the next, `complete(id)` moves past a named stage if it is the current one (so an event can report "the part where you talk to Oswin is done" without knowing what follows), `goTo(id)` jumps. `stage`, `id`, `objective` and `done` describe where it is; `is(id)` and `passed(id)` test it. `onStage(stage, previous)` fires on every change. Who says what, what unlocks and what the HUD shows hang off that hook in the game.
 
-```javascript
+```ts
 const quest = new Quest([
   { id: 'start', objective: 'Speak to Maren' },
   { id: 'findOswin', objective: 'Find Oswin, east past the pond' },
   { id: 'done', objective: 'The grove is quiet' }
-], { onStage: (stage) => { hud.text = stage.objective; } });
+], { onStage: (stage) => { hud.text = stage.objective ?? ''; } });
 
 quest.complete('start');   // after Maren's last line
 ```
@@ -32,7 +32,7 @@ UI components; see [UI components](./ui#uidialogue). A level's `hud` builds each
 
 `core/senses.ts`. Pure queries for simulation code that looks at the world — an NPC deciding whether it sees the player. Nothing here keeps state: a sensing interval or a remembered last-seen position is the caller's, as plain fields a snapshot carries.
 
-```javascript
+```ts
 import { canSee } from 'm2d-engine';
 
 // In a constraint's fixedUpdate, every `senseInterval` seconds:

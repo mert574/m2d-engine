@@ -417,7 +417,7 @@ A steppable row keeps faint chevrons either side of its value; they brighten wit
 
 Any string beginning with `$` is a dotted path into the tree, resolved wherever a colour, size, family, weight, radius, border width or shadow is accepted, including inside gradient stops. Anything else passes through, so a literal always works.
 
-```javascript
+```ts
 new UIPanel({ background: '$color.surface.raised', cornerRadius: '$radius.lg' })
 new UIPanel({ background: '#102030' })   // equally fine
 ```

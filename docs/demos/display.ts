@@ -1,11 +1,12 @@
 import { M2D } from 'm2d-engine';
 import { initPhysics } from 'm2d-engine/physics';
+import type { UIButton, WorldOverlay } from 'm2d-engine/ui';
 
-const RESOLUTIONS = [0.25, 0.5, 'native'];
+const RESOLUTIONS = [0.25, 0.5, 'native'] as const;
 const SAMPLE = 'HP 73/100 · AMMO 12 · 00:42';
 
 /** Fine detail drawn with `target`: thin spokes, a dotted ring and small text. */
-function drawDetail(target, cx, cy, title) {
+function drawDetail(target: Pick<WorldOverlay, 'drawLine' | 'drawArc' | 'drawText'>, cx: number, cy: number, title: string): void {
   for (let i = 0; i < 24; i++) {
     const angle = (i / 24) * Math.PI * 2;
     target.drawLine({
@@ -22,7 +23,7 @@ function drawDetail(target, cx, cy, title) {
   target.drawText({ x: cx, y: cy + 10, text: SAMPLE, fillStyle: '#ffe082', fontSize: '12px', textAlign: 'center', textBaseline: 'middle' });
 }
 
-const resolutionLabel = (resolution) => `resolution ${resolution === 'native' ? 'native' : resolution + 'x'}`;
+const resolutionLabel = (resolution: number | 'native') => `resolution ${resolution === 'native' ? 'native' : resolution + 'x'}`;
 
 const scene = {
   version: 7, type: 'level', name: 'main',
@@ -40,7 +41,7 @@ const scene = {
   ]
 };
 
-export default async function start(canvas) {
+export default async function start(canvas: HTMLCanvasElement): Promise<M2D> {
   await initPhysics();
   const game = new M2D(canvas, {
     width: 640, height: 360, initialScene: 'main', performanceStats: false,
@@ -51,14 +52,14 @@ export default async function start(canvas) {
   game.sceneManager.addScene('main', {
     fetch: async () => scene,
     onAction(name) {
-      const buttons = game.sceneManager.getCurrentScene().hud.elements;
+      const buttons = game.sceneManager.getCurrentScene()!.hud!.elements;
       if (name === 'resolution') {
         index = (index + 1) % RESOLUTIONS.length;
-        game.setResolution(RESOLUTIONS[index]);
-        buttons.get('resolution').text = resolutionLabel(RESOLUTIONS[index]);
+        game.setResolution(RESOLUTIONS[index]!);
+        (buttons.get('resolution') as UIButton).text = resolutionLabel(RESOLUTIONS[index]!);
       } else if (name === 'filter') {
         game.setWorldFilter(game.worldFilter === 'linear' ? 'nearest' : 'linear');
-        buttons.get('filter').text = `filter ${game.worldFilter}`;
+        (buttons.get('filter') as UIButton).text = `filter ${game.worldFilter}`;
       }
     },
     onDraw() {

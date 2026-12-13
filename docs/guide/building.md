@@ -17,12 +17,12 @@ Top-level `await` in the entry module needs a build target that supports it. Vit
 
 A site served from a sub-path, such as GitHub Pages at `https://user.github.io/repo/`, needs the path in two places.
 
-```javascript
+```js
 // vite.config.js
 export default { base: '/repo/' };
 ```
 
-```javascript
+```ts
 new M2D(canvas, { basePath: '/repo/' });
 ```
 

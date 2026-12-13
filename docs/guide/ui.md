@@ -12,13 +12,13 @@ Everything from scene JSON: text, a background, three buttons anchored to the bo
 
 A game's screens are scene data, which the editor and an agent can change; a widget the file cannot describe is registered with `game.registerUIComponent(name, make)` and placed as a `component` element, the way the demo's progress bar is. Code can still add elements to any scene, in its `onEnter` hook. Every component takes one options object, and `add` returns the element so it can be captured.
 
-```javascript
+```ts
 import { UIButton, UIText } from 'm2d-engine/ui';
 
 game.sceneManager.addScene('level1', {
   fetch: async () => (await import('./scenes/level1.json')).default,
   onEnter() {
-    const ui = game.sceneManager.getCurrentScene().ui;
+    const ui = game.sceneManager.getCurrentScene()!.ui;
     ui.add(new UIText({ x: 20, y: 20, text: 'Score: 0', fontSize: '$font.size.subheading' }));
     ui.add(new UIButton({
       x: -20, y: -20, width: 140, height: 40, anchor: 'bottom-right',
@@ -34,7 +34,7 @@ The container is cleared when the scene unloads.
 
 An element stores an offset from its **anchor**, a named point in its parent's content box, and its **pivot** decides which point of the element lands there.
 
-```javascript
+```ts
 // 20 units in from the real bottom-right corner, at any aspect ratio.
 new UIButton({ x: -20, y: -20, anchor: 'bottom-right', pivot: 'bottom-right' })
 ```
@@ -47,7 +47,7 @@ The default pivot is `center`, so most components sit centred on their position.
 
 Elements form a tree. A child anchors against its parent's **content box** rather than the screen, so moving a panel moves everything in it, and a child anchored to the panel's right edge stays on the panel's right edge at any display size.
 
-```javascript
+```ts
 import { UIPanel } from 'm2d-engine/ui';
 
 const card = ui.add(new UIPanel({
@@ -63,7 +63,7 @@ Later children draw on top of earlier ones and are hit-tested first. `opacity` c
 
 A `Stack` lays its children out in a row or a column, so a menu says what it means instead of carrying hand-tuned offsets:
 
-```javascript
+```ts
 import { Stack } from 'm2d-engine/ui';
 
 const column = ui.add(new Stack({
@@ -87,7 +87,7 @@ Layout runs after the children have updated, so a label that measures itself has
 
 Components do not carry colours. They name **tokens**, and the theme decides what those are:
 
-```javascript
+```ts
 new UIPanel({ background: '$color.surface.raised', cornerRadius: '$radius.lg' })
 ```
 
@@ -95,7 +95,7 @@ Any string beginning with `$` is a dotted path into the theme, resolved wherever
 
 Restyling a whole game (every button, panel, dialog and the debug readout) is one option:
 
-```javascript
+```ts
 import { createTheme } from 'm2d-engine/ui';
 
 const game = new M2D(canvas, {
@@ -109,7 +109,7 @@ Tokens can reference other tokens, which is how the semantic names (`$color.text
 
 The engine ships [Exo](https://fonts.google.com/specimen/Exo) as a variable font, so weights are real rather than synthesized, and italic is a drawn face:
 
-```javascript
+```ts
 new UIText({ text: 'Chapter One', fontSize: '$font.size.title', fontWeight: '$font.weight.bold' })
 new UIText({ text: 'a whisper', fontStyle: 'italic', color: '$color.text.muted' })
 new UIText({ text: 'NEW GAME', letterSpacing: '$font.tracking.widest' })
@@ -125,7 +125,7 @@ A menu is not a scene. `sceneManager.switchTo` *unloads* the current scene, enti
 
 Screens are pushed onto `game.ui` over whatever is already running:
 
-```javascript
+```ts
 import { UIScreen } from 'm2d-engine/ui';
 
 class PauseScreen extends UIScreen {
@@ -133,7 +133,7 @@ class PauseScreen extends UIScreen {
     super({ name: 'pause', scrim: true, pauseGame: true });
     const column = this.add(new Stack({ anchor: 'center', pivot: 'center', width: 240 }));
     column.add(new UIButton({ height: 44, text: 'Resume', onClick: () => this.close() }));
-    column.add(new UIButton({ height: 44, text: 'Settings', onClick: () => game.settings.open() }));
+    column.add(new UIButton({ height: 44, text: 'Settings', onClick: () => game.settings!.open() }));
   }
 }
 
@@ -171,7 +171,7 @@ A screen focuses its first control on entry, so it is usable from a controller w
 
 `game.motion` interpolates numeric properties over wall-clock time. It is ticked outside the pause gate, so a menu over a frozen game still animates.
 
-```javascript
+```ts
 game.motion.to(panel, { opacity: 1 }, { duration: '$motion.duration.slow' });
 game.motion.from(card, { scaleX: 0.9, scaleY: 0.9 }, { easing: '$motion.easing.overshoot' });
 game.motion.stagger(items, { opacity: 1 }, { from: { opacity: 0 }, stagger: 0.06 });
@@ -191,7 +191,7 @@ A screen on its way out keeps drawing, beneath the live ones, until its exit fin
 
 `UIBackdrop` is the layered background a menu sits on: a graded wash, an optional drifting still, slow motes, scanlines and a vignette. A flat fill behind the type is the single thing that made the old demo menus read as a web page rather than a game.
 
-```javascript
+```ts
 import { UIBackdrop } from 'm2d-engine/ui';
 
 screen.add(new UIBackdrop({
@@ -203,8 +203,10 @@ screen.add(new UIBackdrop({
 
 The built-in layers give every menu the same depth. `layers` is where a menu becomes a place: anything the game draws itself goes between the gradient and the motes. A layer is an object with `draw(paint, frame)` and an optional `update(deltaTime, frame)`, where `frame` is `{ width, height, elapsed }`. It draws through the backdrop's painter, so theme tokens resolve and it fades with the screen. In a UI scene a layer is named rather than built: the game registers it with `game.registerBackdropLayer('nightLap', () => new NightLap())`, and the scene's `backdrop` lists it in `properties.layers`, beside the gradient, motes, vignette and `wash` it sets as data — so the editor draws the menu as it plays. Each example game registers one from its `menuBackdrop.js`: a dusk skyline, a garden plan walked by a bee, a running simulation.
 
-```javascript
-const horizon = {
+```ts
+import type { BackdropLayer } from 'm2d-engine/ui';
+
+const horizon: BackdropLayer = {
   draw(paint, { width, height, elapsed }) {
     const y = height * 0.6 + Math.sin(elapsed * 0.2) * 4;
     paint.drawRect({ x: 0, y, width, height: height - y, fillStyle: '$color.bg.base' });
@@ -239,7 +241,7 @@ Arrows, Tab and a controller move between the lines; Enter or a click picks one.
 
 `blurBehind` on a screen defocuses the world beneath it. The post-effect pass runs between the world and screen passes, so the menu drawn over it stays sharp.
 
-```javascript
+```ts
 new UIScreen({ name: 'pause', scrim: true, blurBehind: 10 })
 ```
 
@@ -265,16 +267,18 @@ In 3D the world has no screen blur yet and the `scrim` carries the separation al
 
 Extend `UIElement` and draw with `this.paint`, which takes the same calls as the renderer but resolves theme tokens, folds in inherited opacity and supplies the UI font. Handle input by implementing `on*` methods.
 
-```javascript
-import { UIElement } from 'm2d-engine/ui';
+```ts
+import { UIElement, type UIElementOptions } from 'm2d-engine/ui';
 
 export class HealthBar extends UIElement {
-  constructor(options = {}) {
+  value: number;
+
+  constructor(options: UIElementOptions = {}) {
     super({ width: 200, height: 16, ...options });
     this.value = 1;
   }
 
-  draw() {
+  override draw(): void {
     const { x, y, width, height } = this.frame;
     this.paint.drawRect({
       x, y, width, height,
@@ -307,15 +311,15 @@ An element is a hit target only when it has a positive `width` and `height`. A h
 
 `state` reports `'normal'`, `'hovered'`, `'pressed'`, `'focused'` or `'disabled'`. Declare the look once with per-state deltas and let `styleFor` flatten it, rather than branching in `draw`:
 
-```javascript
-this.styles = {
+```ts
+styles = {
   background: '$color.surface.default',
   hovered: { background: '$color.surface.hover' },
   pressed: { background: '$color.surface.active' },
   disabled: { background: '$color.surface.sunken' }
 };
 
-draw() {
+override draw(): void {
   const style = this.styleFor(this.styles);
   this.paint.drawRect({ ...this.frame, fillStyle: style.background });
 }
@@ -329,4 +333,4 @@ A game can run entirely in screen space. Draw the whole board through `game.uiRe
 
 ## Demo source
 
-<<< @/demos/ui.js
+<<< @/demos/ui.ts

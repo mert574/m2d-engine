@@ -17,7 +17,7 @@ A cvar is a setting: the engine's, or a knob the game offers the player beside t
 
 From `core/console/cvars.ts`. A cvar is a name, a type, a way to read, a way to write and a description: the wiring every settings surface needs, done once. The settings menu is a view onto this registry.
 
-```javascript
+```ts
 game.cvars.register('g_difficulty', {
   type: 'string',
   choices: ['easy', 'normal', 'hard'],
@@ -81,7 +81,7 @@ Prefixes follow the Quake convention the completion is built around: `r_` render
 
 From `core/console/commands.ts`.
 
-```javascript
+```ts
 game.commands.register('give', {
   description: 'Grant an item to the player',
   usage: 'give <item> [count]',

@@ -4,18 +4,18 @@ import { initPhysics } from 'm2d-engine/physics';
 const FRAME = 32;
 
 /** A four-frame sheet: a square with a marker that moves around it, so frames are easy to tell apart. */
-function makeSheet() {
+function makeSheet(): HTMLImageElement {
   const canvas = document.createElement('canvas');
   canvas.width = FRAME * 4;
   canvas.height = FRAME;
-  const ctx = canvas.getContext('2d');
-  const marks = [[20, 6], [20, 20], [6, 20], [6, 6]];
+  const ctx = canvas.getContext('2d')!;
+  const marks: [number, number][] = [[20, 6], [20, 20], [6, 20], [6, 6]];
   for (let frame = 0; frame < 4; frame++) {
     const x = frame * FRAME;
     ctx.fillStyle = '#5c6bc0';
     ctx.fillRect(x + 4, 4, 24, 24);
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(x + marks[frame][0], marks[frame][1], 6, 6);
+    ctx.fillRect(x + marks[frame]![0], marks[frame]![1], 6, 6);
     ctx.fillStyle = '#ef5350';
     ctx.fillRect(x + 4, 4, 24, 4);           // a red top edge, so flips and rotations read
   }
@@ -25,7 +25,7 @@ function makeSheet() {
 }
 
 /** A caption under each drawing, as HUD text. */
-const caption = (id, x, row, text) => ({
+const caption = (id: string, x: number, row: number, text: string) => ({
   type: 'text', id, x, y: 150 + row * 170, properties: { text, align: 'center', fontSize: '13px', color: '#9fb6d0' }
 });
 
@@ -44,7 +44,7 @@ const scene = {
   ]
 };
 
-export default async function start(canvas) {
+export default async function start(canvas: HTMLCanvasElement): Promise<M2D> {
   await initPhysics();
   const game = new M2D(canvas, {
     width: 640, height: 360, initialScene: 'main', performanceStats: false,

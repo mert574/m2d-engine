@@ -35,11 +35,13 @@ The engine gives every scene load a fresh physics world, and a scene switch requ
 
 The pattern is a **scroll front**: a simulation-side marker advanced by the same velocity in `fixedUpdate`.
 
-```javascript
+```ts
 class ScrollFront extends Entity {
-  fixedUpdate(dt) {
+  edge = 0;
+
+  override fixedUpdate(dt: number): void {
     super.fixedUpdate(dt);
-    this.edge = (this.edge ?? 0) + SCROLL_SPEED * dt;   // simulation truth
+    this.edge += SCROLL_SPEED * dt;   // simulation truth
   }
 }
 ```

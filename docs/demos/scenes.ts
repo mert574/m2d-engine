@@ -1,11 +1,12 @@
-import { M2D, Entity } from 'm2d-engine';
+import { M2D, Entity, type ActorBody, type ActorSprite } from 'm2d-engine';
 import { initPhysics } from 'm2d-engine/physics';
 import { s } from 'm2d-engine/schema';
+import type { UIText } from 'm2d-engine/ui';
 
 class Block extends Entity {
-  name = 'Block';
+  override name = 'Block';
 
-  draw() {
+  override draw(): void {
     const { x, y } = this.renderPosition;
     const renderer = this.game.renderer;
     if (this.body.shape === 'circle') {
@@ -20,18 +21,19 @@ class Block extends Entity {
 
 /** A sensor that lights up once reached. A rule sets `reached`; the actor only draws it. */
 class Goal extends Entity {
-  static properties = {
+  static override properties = {
     reached: s.boolean({ initial: false })
   };
 
-  name = 'Goal';
+  override name = 'Goal';
+  reached: boolean;
 
-  constructor(body, sprite, game, options = {}) {
+  constructor(body: ActorBody, sprite: ActorSprite, game: M2D, options: { reached?: boolean } = {}) {
     super(body, sprite, game);
     this.reached = options.reached ?? false;
   }
 
-  draw() {
+  override draw(): void {
     const { x, y } = this.renderPosition;
     this.game.renderer.drawRect({
       x: x - this.size.x / 2, y: y - this.size.y / 2, width: this.size.x, height: this.size.y,
@@ -94,7 +96,7 @@ const level = {
   ]
 };
 
-export default async function start(canvas) {
+export default async function start(canvas: HTMLCanvasElement): Promise<M2D> {
   await initPhysics();
   const game = new M2D(canvas, {
     width: 640, height: 360, initialScene: 'mainMenu', performanceStats: false
@@ -107,7 +109,7 @@ export default async function start(canvas) {
     // A button with "action": "about" lands here. A mounted SettingsMenu would
     // take "settings" first; this demo has none.
     onAction(name) {
-      game.sceneManager.getCurrentScene().uiById.get('status').text = `action "${name}" received by onAction`;
+      (game.sceneManager.getCurrentScene()!.uiById!.get('status') as UIText).text = `action "${name}" received by onAction`;
     }
   });
   game.sceneManager.addScene('level', { fetch: async () => level });

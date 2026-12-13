@@ -10,11 +10,17 @@ The camera follows a mover through a world larger than the view, as the scene's 
 
 The scene makes the camera follow its `world.player`, or the object `world.camera.follow` names, with `lerp` and `bounds` from the same block. To follow something else from code, call `follow`.
 
-```javascript
-game.camera.follow(entity);
-game.camera.lerp = 0.1;      // fraction of the remaining distance covered per 60 Hz frame. 0.1 is the default
-game.camera.target = null;   // stop following
+```ts
+import type { Camera } from 'm2d-engine';
+
+const camera = game.camera as Camera;   // a 3D game's is a Camera3D
+
+camera.follow(entity);
+camera.lerp = 0.1;      // fraction of the remaining distance covered per 60 Hz frame. 0.1 is the default
+camera.target = null;   // stop following
 ```
+
+`game.camera` is typed as either camera, because a game is 2D or 3D. The samples on this page use `camera` from here.
 
 `lerp` is specified against a 60 Hz frame and corrected for the actual frame length, so the follow feels the same at 30, 60 and 144 frames per second. `1` snaps to the target, `0` never moves. The engine calls `camera.update(deltaTime)` with wall time, so the camera does not slow down in slow motion; its target already does.
 
@@ -24,9 +30,9 @@ The camera follows the target's `renderAnchor`: its interpolated feet on the ren
 
 Without a target the camera stays where it is put. A single-screen game centres it on the world.
 
-```javascript
-game.camera.x = 480;
-game.camera.y = 360;
+```ts
+camera.x = 480;
+camera.y = 360;
 ```
 
 ## Modes
@@ -39,9 +45,9 @@ game.camera.y = 360;
 | `scroll` | Moves at `scrollVelocity` (render units per second) whatever the target does. `bounds` still apply. Beeline is this |
 | `rooms` | Snaps to the centre of the room of `roomSize` (default the view) the target stands in, easing between rooms. Hedgerow Court is this |
 
-```javascript
-game.camera.mode = 'scroll';
-game.camera.scrollVelocity = { x: 90, y: 0 };
+```ts
+camera.mode = 'scroll';
+camera.scrollVelocity = { x: 90, y: 0 };
 ```
 
 The camera moves per frame, on wall time: it is presentation, and simulation code never reads it. An auto-scroller's rules (spawning ahead of the view, despawning behind it, crushing a straggler) track a simulation-side scroll front advanced in `fixedUpdate` at the same velocity, not `getVisibleArea()`. See [Determinism](../contributing/determinism#the-worked-example-an-auto-scroller).
@@ -54,9 +60,9 @@ Camera setup is scene state. When a scene unloads, and when the engine resets th
 
 `zoom` magnifies the world about the centre of the view. `1` is native size; `2` shows half as much world at twice the size. `rotation` is the camera's own angle in radians, so the world turns the other way. Both are presentation: the simulation never sees them, and input events still arrive in world coordinates.
 
-```javascript
-game.camera.zoom = 1.5;
-game.camera.rotation = car.body.angle - Math.PI / 2;   // the road always runs up the screen
+```ts
+camera.zoom = 1.5;
+camera.rotation = car.renderAngle - Math.PI / 2;   // the road always runs up the screen
 ```
 
 Both renderer backends apply exactly the camera's `matrix`, a world-to-view affine in the six-number form the renderer's geometry uses, so what `worldToScreen` computes is where a point is drawn. Like every camera setting, zoom and rotation return to their defaults when the scene unloads (see [Modes](#modes)).
@@ -79,8 +85,8 @@ A scene's `world.camera` can give the player control of the view, with no code.
 
 `bounds` keeps the view inside a rectangle. Set them whenever the camera follows something, so neither the follow nor the `expand` aspect mode reveals the space past the edge of the map.
 
-```javascript
-game.camera.bounds = { left: 0, top: 0, right: worldWidth, bottom: worldHeight };
+```ts
+camera.bounds = { left: 0, top: 0, right: worldWidth, bottom: worldHeight };
 ```
 
 An edge of `Infinity` (`-Infinity` for `left` and `top`) is open.
@@ -108,10 +114,10 @@ What is tested is the entity's `drawBounds`: by default its drawn footprint at i
 
 An entity whose drawing reaches past its body but still around it, a lamp with its light, returns the box its drawing really covers; `boundsAround(reach)` builds one from the drawn position:
 
-```js
+```ts
 class Lamp extends Entity {
   /** Its light reaches 240 px past the post. */
-  get drawBounds() {
+  override get drawBounds() {
     return this.boundsAround(240);
   }
 }
@@ -119,15 +125,15 @@ class Lamp extends Entity {
 
 An entity that draws beyond its body says so by returning `null`, and is never skipped:
 
-```js
+```ts
 class Sky extends Entity {
   // It paints the view, not its body.
-  get drawBounds() {
+  override get drawBounds() {
     return null;
   }
 
-  draw() {
-    const area = this.game.camera.getVisibleArea();
+  override draw(): void {
+    const area = (this.game.camera as Camera).getVisibleArea();
     this.game.renderer.drawRect({ x: area.left, y: area.top, width: area.right - area.left, height: area.bottom - area.top, fillStyle: '#1b2340' });
   }
 }
@@ -158,4 +164,4 @@ The engine calls `camera.resize` when the view size changes. That only happens i
 
 ## Demo source
 
-<<< @/demos/camera.js
+<<< @/demos/camera.ts

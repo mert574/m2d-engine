@@ -187,9 +187,9 @@ A map from name to HDR environment, for a 3D level. An environment is a Radiance
 
 The scene decodes each one into `scene.environments`, by name. Hand it to the frame to use it:
 
-```javascript
+```ts
 onRender(frame) {
-  frame.environment = this.environments.get('sky');
+  frame.environment = game.sceneManager.getCurrentScene()!.environments.get('sky') ?? null;
 }
 ```
 
@@ -329,7 +329,7 @@ A prefab placed many times as scenery, in a 3D level. A prop is presentation and
 
 Props stream. A model that only props use is loaded when the camera comes near one of its instances and released when it goes away again; see [streaming](./renderer#three-dimensions). The instances' colliders are built once at load and stay, so what a prop blocks does not depend on where the camera is.
 
-In a 2D level `props` is an error. The yard example's lot (`?scene=lot`) is laid out this way by `examples/scripts/buildLotScene.mjs`.
+In a 2D level `props` is an error. The yard example's lot (`?scene=lot`) is laid out this way by `examples/scripts/buildLotScene.ts`.
 
 ### `layers[].scenes[]`
 

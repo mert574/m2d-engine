@@ -42,11 +42,11 @@ After:
 
 ## Embedding a demo
 
-Guide pages can run the engine inline. A demo is a module in `docs/demos/` that exports a default async function taking a canvas and resolving to the running `M2D` instance.
+Guide pages can run the engine inline. A demo is a TypeScript module in `docs/demos/` that exports a default async function taking a canvas and resolving to the running `M2D` instance.
 
-```js
-// docs/demos/example.js
-export default async function start(canvas) {
+```ts
+// docs/demos/example.ts
+export default async function start(canvas: HTMLCanvasElement): Promise<M2D> {
   await initPhysics();
   const game = new M2D(canvas, { width: 640, height: 360, performanceStats: false });
   // register actors and scenes
@@ -66,10 +66,10 @@ What the reader is looking at, and what they can do with it.
 Show the source with a snippet import so the code on the page is the code that runs. Put it under a `## Demo source` heading at the end of the page, or inline where the page walks through the code.
 
 ```md
-<<< @/demos/example.js
+<<< @/demos/example.ts
 ```
 
-A demo that spans several files lives in `docs/demos/<name>/` with a `main.js` entry, and `<Demo name="<name>">` finds it. The first-game walkthrough is one.
+A demo that spans several files lives in `docs/demos/<name>/` with a `main.ts` entry, and `<Demo name="<name>">` finds it. The first-game walkthrough is one.
 
 Rules for demo modules:
 
@@ -81,7 +81,11 @@ Rules for demo modules:
 - Prefer pointer input. The canvas receives keys only after it is clicked, and touch readers have no keyboard. A demo that needs keys says so in its caption.
 - Keep it running unattended. Anything the reader can remove or use up should come back on its own.
 
-The component pauses the game while it is scrolled out of view and destroys it when the reader leaves the page. While it runs, the instance is reachable from the browser console as the canvas element's `m2d` property. The component itself is `docs/.vitepress/theme/Demo.vue`.
+The component pauses the game while it is scrolled out of view and destroys it when the reader leaves the page. While it runs, the instance is reachable from the browser console as the canvas element's `m2d` property. The component is `docs/.vitepress/theme/Demo.vue`, and what it does is in `useDemo.ts` beside it, where `tsc` checks it.
+
+## Code samples
+
+A sample that shows a game's code is TypeScript (a `ts` fence) and compiles against the engine's types. A fragment may leave out the surrounding class and its imports. Config, shell and JSON samples keep their own language.
 
 ## Previewing
 
@@ -89,4 +93,4 @@ The component pauses the game while it is scrolled out of view and destroys it w
 npm run docs:dev
 ```
 
-Run `npm run build:docs` before opening a change. The build fails on dead links.
+Run `npm run build:docs` and `npm run typecheck --workspace docs` before opening a change. The build fails on dead links, and the typecheck covers the demos and the site's theme and config.

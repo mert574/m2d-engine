@@ -1,6 +1,6 @@
 /**
  * A Chrome with the GPU, for whatever needs the editor rendered: the GUI
- * test harness (`scripts/driveEditor.mjs`) and the MCP `screenshot_scene`.
+ * test harness (`scripts/driveEditor.ts`) and the MCP `screenshot_scene`.
  * The host itself has no GPU; this borrows a browser's.
  *
  * Which Chrome, first that applies:

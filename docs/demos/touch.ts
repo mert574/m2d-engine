@@ -1,26 +1,26 @@
-import { M2D, Entity } from 'm2d-engine';
+import { M2D, Entity, type ActorBody, type ActorSprite } from 'm2d-engine';
 import { initPhysics } from 'm2d-engine/physics';
 import { KeyboardControl } from 'm2d-engine/constraints';
 import { UIKeyButton } from 'm2d-engine/ui';
 
 class Ball extends Entity {
-  name = 'Player';
+  override name = 'Player';
 
-  constructor(body, sprite, game) {
+  constructor(body: ActorBody, sprite: ActorSprite, game: M2D) {
     super(body, sprite, game);
     this.addConstraint('control', new KeyboardControl(this, { verticalMovement: true, continuous: false, maxSpeed: 220 }));
   }
 
-  draw() {
+  override draw(): void {
     const { x, y } = this.renderPosition;
     this.game.renderer.drawArc({ x, y, radius: this.size.x / 2, fillStyle: '#ffa726' });
   }
 }
 
 class Wall extends Entity {
-  name = 'Wall';
+  override name = 'Wall';
 
-  draw() {
+  override draw(): void {
     const { x, y } = this.renderPosition;
     this.game.renderer.drawRect({ x: x - this.size.x / 2, y: y - this.size.y / 2, width: this.size.x, height: this.size.y, fillStyle: '#78909c' });
   }
@@ -31,7 +31,7 @@ class Wall extends Entity {
  * corner. Each pushes its key code into the input system, the seam the
  * real keyboard uses, so KeyboardControl cannot tell the two apart.
  */
-const pad = (id, dx, dy, code, label) => ({
+const pad = (id: string, dx: number, dy: number, code: string, label: string) => ({
   type: 'component', id, component: 'pad', anchor: 'bottom-left', x: 96 + dx * 60, y: -96 + dy * 60, properties: { code, label }
 });
 
@@ -62,26 +62,26 @@ const scene = {
   ]
 };
 
-export default async function start(canvas) {
+export default async function start(canvas: HTMLCanvasElement): Promise<M2D> {
   await initPhysics();
   const game = new M2D(canvas, { width: 640, height: 360, initialScene: 'main', performanceStats: false });
   game.registerActor('Ball', Ball);
   game.registerActor('Wall', Wall);
   game.registerUIComponent('pad', (_scene, element) => new UIKeyButton({
-    ...element, ...element.properties, width: 56, height: 56, shape: 'rect', heldBackground: '#4dd0e1'
+    ...element, ...(element.properties as { code: string; label: string }), width: 56, height: 56, shape: 'rect', heldBackground: '#4dd0e1'
   }));
 
   game.sceneManager.addScene('main', { fetch: async () => scene });
 
-  const status = (text) => game.sceneManager.getCurrentScene().hud.setText('status', text);
+  const status = (text: string) => game.sceneManager.getCurrentScene()!.hud!.setText('status', text);
 
   // A long press on a touchscreen stands in for a right click.
   game.input.on('rightclick', (event) => {
     status(`${event.pointerType} ${event.type}: teleport`);
-    game.player.body.setPosition(event.world);
+    game.player!.body.setPosition(event.world);
   });
   game.input.on('pinch', (event) => {
-    status(`pinch scale ${event.scale.toFixed(2)}, rotation ${(event.rotation * 180 / Math.PI).toFixed(0)}°`);
+    status(`pinch scale ${(event.scale as number).toFixed(2)}, rotation ${((event.rotation as number) * 180 / Math.PI).toFixed(0)}°`);
   });
   game.input.on('pointerdown', (event) => {
     status(`${event.pointerType} down at ${Math.round(event.world.x)}, ${Math.round(event.world.y)}`);

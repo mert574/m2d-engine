@@ -1,3 +1,4 @@
+import type { Theme } from 'vitepress';
 import DefaultTheme from 'vitepress/theme';
 import Demo from './Demo.vue';
 import './custom.css';
@@ -7,4 +8,4 @@ export default {
   enhanceApp({ app }) {
     app.component('Demo', Demo);
   }
-};
+} satisfies Theme;

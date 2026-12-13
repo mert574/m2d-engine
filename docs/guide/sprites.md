@@ -36,8 +36,10 @@ A frame is addressed by its column and row, `[tileX, tileY]`, counted from the t
 
 `entity.setAnimation(name)` selects an animation. The base `Entity.draw` draws its current frame tiled across the body's size, rotated with the body.
 
-```javascript
-onMove(dx) { this.setAnimation(dx !== 0 ? 'run' : 'idle'); }
+```ts
+new KeyboardControl(this, {
+  onMove: (dx) => this.setAnimation(dx !== 0 ? 'run' : 'idle')
+});
 ```
 
 An animation with several `frames` and an `fps` plays itself: `Entity.update` advances `animTime`, `animFrame` is the frame to show, and `setAnimation` restarts the cycle when the name changes (pass `{ restart: true }` to restart it anyway). `loop: false` holds the last frame, for a death or a swing.
@@ -53,12 +55,12 @@ A character's frame is usually its drawn size rather than a tile to repeat, so t
 
 The legacy contract still holds for single-frame animations: the sheet's `currentFrame` is added to the frame's column when drawing, so an actor can step `sprite.currentFrame` itself.
 
-```javascript
-update(deltaTime) {
+```ts
+override update(deltaTime: number): void {
   super.update(deltaTime);
-  const frameCount = Math.floor(this.sprite.image.width / this.sprite.tileW);
+  const frameCount = Math.floor(this.sprite!.image.width / this.sprite!.tileW);
   this.animTime = (this.animTime + 6 * deltaTime) % frameCount;   // 6 frames per second
-  this.sprite.currentFrame = Math.floor(this.animTime);
+  this.sprite!.currentFrame = Math.floor(this.animTime);
 }
 ```
 
@@ -72,13 +74,13 @@ One four-frame sheet drawn eight ways through the renderer: a single frame, flip
 
 `sprite.draw(animation, x, y, options)` draws one frame centred on a point. The options are passed to the renderer's `drawSprite`, so `width`, `height`, `rotation`, `flipX`, `flipY`, `globalAlpha` and `tint` all apply.
 
-```javascript
-this.sprite.draw('idle', x, y, { flipX: this.facingDirection < 0, width: 48, height: 48 });
+```ts
+this.sprite!.draw('idle', x, y, { flipX: this.facingDirection < 0, width: 48, height: 48 });
 ```
 
 For a sheet that is not tied to an entity, call the renderer with the image.
 
-```javascript
+```ts
 game.renderer.drawSprite({ image, x, y, tileX: 2, tileY: 0, tileWidth: 32, tileHeight: 32, rotation: 0.4 });
 ```
 
@@ -96,7 +98,7 @@ Set `worldFilter: 'nearest'` so the world stays blocky when the render resolutio
 
 ## Where the demos' art comes from
 
-The example games ship committed textures and sprites, free open packs (CC0 and CC BY) credited in the repository's `THIRD_PARTY_NOTICES.md`, with living characters and effects drawn in code through the renderer. Only the renderer showcase generates images, for its batching stress test, via `examples/scripts/generateSprites.js` (the dev server runs it for anything missing). See [Adding a demo](../contributing/adding-a-demo#assets).
+The example games ship committed textures and sprites, free open packs (CC0 and CC BY) credited in the repository's `THIRD_PARTY_NOTICES.md`, with living characters and effects drawn in code through the renderer. Only the renderer showcase generates images, for its batching stress test, via `examples/scripts/generateSprites.ts` (the dev server runs it for anything missing). See [Adding a demo](../contributing/adding-a-demo#assets).
 
 ## Demo sources
 
@@ -104,8 +106,8 @@ A sheet URL can be anything an image element loads, including a data URL. Both d
 
 The walker:
 
-<<< @/demos/sprites.js
+<<< @/demos/sprites.ts
 
 The drawing grid:
 
-<<< @/demos/sprites-draw.js
+<<< @/demos/sprites-draw.ts

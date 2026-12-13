@@ -136,13 +136,13 @@ sudo apt-get install libnspr4 libnss3 libasound2t64
 
 ## The editor's GUI
 
-`scripts/driveEditor.mjs` (`npm run test:editor`) drives the real editor. It starts an editor host for each suite, opens it in a Chrome with the GPU, and uses real pointer input: click to pick, a gizmo drag that must commit one edit, isolate, play and stop, and undo back to clean. It saves nothing. The example projects are driven in place, and unsaved edits only touch the git-ignored `.m2d/journal/`. A suite refuses a scene that opens with unsaved edits, such as a journal replayed from an earlier session, because undoing back to clean would walk into them and the host would then drop the journal. The template suite makes a fresh project in a temp folder.
+`scripts/driveEditor.ts` (`npm run test:editor`) drives the real editor. It starts an editor host for each suite, opens it in a Chrome with the GPU, and uses real pointer input: click to pick, a gizmo drag that must commit one edit, isolate, play and stop, and undo back to clean. It saves nothing. The example projects are driven in place, and unsaved edits only touch the git-ignored `.m2d/journal/`. A suite refuses a scene that opens with unsaved edits, such as a journal replayed from an earlier session, because undoing back to clean would walk into them and the host would then drop the journal. The template suite makes a fresh project in a temp folder.
 
 ```bash
 npm run test:editor                       # every suite: examples, lot, platformer, paths, circuitRoad, playtest, settle, look, search, template2d
-node scripts/driveEditor.mjs examples     # every example project opens on its first scene, plays and stops clean, then opens each other scene without a problem, checked against the game's classes
-node scripts/driveEditor.mjs lot --headed # one suite, with the window shown
-node scripts/driveEditor.mjs --out shots  # keep the screenshots somewhere known
+node scripts/driveEditor.ts examples     # every example project opens on its first scene, plays and stops clean, then opens each other scene without a problem, checked against the game's classes
+node scripts/driveEditor.ts lot --headed # one suite, with the window shown
+node scripts/driveEditor.ts --out shots  # keep the screenshots somewhere known
 ```
 
 Each suite writes screenshots and a `report.json` to `--out`, a temp folder by default. The exit code is non-zero when a check fails. The browser comes from `packages/editor-host/src/chrome.ts`, the same launcher as the MCP `screenshot_scene`. It uses `M2D_CHROME`, then the installed Chrome on Windows, then the Windows Chrome under WSL, then Playwright's Chromium. Each launch asks for debugging port 0 and reads the port Chrome took from its own profile. A port picked in advance could be taken by another agent's Chrome, and the harness would then drive and close that browser. The launcher also reaps its browser synchronously when the process exits, because a graceful close can lose the shutdown race: Vite installs its own SIGTERM handler and exits as soon as its server has closed.
