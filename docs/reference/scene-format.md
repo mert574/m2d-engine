@@ -111,7 +111,7 @@ Rules chain through an optional `id`: `after: [ids]` keeps a rule from firing un
 | `switch` | Switches to `scene`, `after` seconds; the scene may be one the page builds in code |
 | `gameOver` | Ends the game, `after` seconds |
 | `cycle` | Moves `world.cycle`: `target` to ease to, `phase` to jump to, `ease`. With `toggle`, a target it is already going to sends it back to 0: a key that turns the day and turns it back |
-| `camera` | Moves the edges it names (`left`, `top`, `right`, `bottom`) of the camera's bounds and keeps the rest: a locked section opening. Nothing headless |
+| `camera` | Moves the edges it names (`left`, `top`, `right`, `bottom`) of the camera's bounds and keeps the rest: a locked section opening. On a camera with no bounds, the edges it does not name stay open. Nothing headless |
 
 ```json
 "rules": [

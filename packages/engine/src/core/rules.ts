@@ -41,6 +41,8 @@ type RuleWhen = NonNullable<RuleConfig['when']>;
 type RuleAction = RuleConfig['then'][number];
 type FiredRule = RuleConfig & { fired: boolean };
 
+const UNBOUNDED: CameraBounds = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
+
 export class SceneRules {
   scene: Scene;
   game: M2D;
@@ -240,7 +242,7 @@ export class SceneRules {
         const camera = game.camera as Camera;
         const edges = (['left', 'top', 'right', 'bottom'] as const).filter((key) => typeof action[key] === 'number');
         if (!edges.length) break;
-        camera.bounds = { ...camera.bounds, ...Object.fromEntries(edges.map((key) => [key, action[key]!])) } as CameraBounds;
+        camera.bounds = { ...(camera.bounds ?? UNBOUNDED), ...Object.fromEntries(edges.map((key) => [key, action[key]!])) };
         break;
       }
       case 'cycle': {

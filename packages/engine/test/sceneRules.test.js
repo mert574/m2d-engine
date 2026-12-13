@@ -219,6 +219,24 @@ describe('rule chains, groups and the camera', () => {
     game.destroy();
   });
 
+  it('leave the camera free past the edges no one has set', async () => {
+    const { game } = await make(level({ rules: [
+      { when: { event: 'start' }, then: [{ do: 'camera', right: 400 }] }
+    ] }), { headless: false });
+    game.step(1);
+    const { camera } = game;
+    camera.target = null;
+    camera.x = 5000;
+    camera.y = -5000;
+    camera.clampToBounds();
+    expect(camera.x).toBe(400 - camera.viewExtents().width / 2);
+    expect(camera.y).toBe(-5000);
+    camera.x = -5000;
+    camera.clampToBounds();
+    expect(camera.x).toBe(-5000);
+    game.destroy();
+  });
+
   it('refuse a repeated id, a chain to nowhere and a group member that is not placed', async () => {
     const { SceneLoader } = await import('../src/core/sceneLoader.ts');
     const loader = new SceneLoader(null);

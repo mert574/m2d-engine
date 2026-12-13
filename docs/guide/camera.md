@@ -83,6 +83,8 @@ A scene's `world.camera` can give the player control of the view, with no code.
 game.camera.bounds = { left: 0, top: 0, right: worldWidth, bottom: worldHeight };
 ```
 
+An edge of `Infinity` (`-Infinity` for `left` and `top`) is open.
+
 When the view is larger than the bounded area, the camera centres on that area. The clamp uses the view at the current zoom, and under rotation the bounding box of the turned view, so neither reveals the void. `update` clamps after the follow; a game that moves the camera itself calls `clampToBounds()`.
 
 ## Coordinate helpers
