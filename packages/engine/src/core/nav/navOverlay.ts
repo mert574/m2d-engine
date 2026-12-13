@@ -15,14 +15,8 @@ const EDGE_ALPHA = 0.5;
 /** How far above the ground a 3D overlay floats, in metres. */
 const LIFT_3D = 0.05;
 
-import type { M2D } from '../m2d.js';
+import type { M2D } from '../m2d.ts';
 import type { Frame3D, Material3D } from '../renderers/frame3d.ts';
-
-/** The nav meshes' members this overlay reads; core/nav/nav is JavaScript until later this phase. */
-interface DebugMesh {
-  debug: { positions: Float32Array | number[]; indices: Uint32Array | number[] };
-  overlayGeometry?: { positions: Float32Array; normals: Float32Array; uvs: Float32Array; indices: Uint16Array | Uint32Array } | null;
-}
 
 /** The members of a 3D scene this overlay draws through. */
 interface OverlayScene {
@@ -45,8 +39,7 @@ export function drawNavMesh2D(game: M2D): void {
   if (!navShown(game)) return;
   const projection = game.projection;
   let index = 0;
-  const meshes = (game.nav as { meshes: Map<string, DebugMesh> }).meshes;
-  for (const { debug } of meshes.values()) {
+  for (const { debug } of game.nav.meshes.values()) {
     const color = COLORS[index++ % COLORS.length]!;
     const fill = rgba(color, FILL_ALPHA);
     const stroke = rgba(color, EDGE_ALPHA);
@@ -69,8 +62,7 @@ export function addNavMesh3D(scene: OverlayScene, frame: Frame3D): void {
   const game = scene.game;
   if (!navShown(game)) return;
   let index = 0;
-  const meshes = (game.nav as { meshes: Map<string, DebugMesh> }).meshes;
-  for (const mesh of meshes.values()) {
+  for (const mesh of game.nav.meshes.values()) {
     const color = COLORS[index++ % COLORS.length]!;
     if (!mesh.overlayGeometry) {
       const { positions, indices } = mesh.debug;
@@ -89,7 +81,7 @@ export function addNavMesh3D(scene: OverlayScene, frame: Frame3D): void {
         indices: index32 ? new Uint32Array(indices) : new Uint16Array(indices)
       };
     }
-    frame.add(mesh.overlayGeometry!, {
+    frame.add(mesh.overlayGeometry, {
       position: { x: 0, y: 0, z: 0 },
       rotation: { x: 0, y: 0, z: 0, w: 1 },
       scale: { x: 1, y: 1, z: 1 },

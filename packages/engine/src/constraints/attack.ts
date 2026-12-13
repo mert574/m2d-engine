@@ -1,6 +1,5 @@
 import { Constraint } from '../core/constraint.ts';
 import type { Entity } from '../core/entity.ts';
-import type { PhysicsBody } from '../core/physics/index.ts';
 import { s } from '../core/schema.ts';
 import { Angle } from '../core/math.ts';
 
@@ -196,12 +195,7 @@ export class Attack extends Constraint {
     const position = this.entity.position;
     const game = this.entity.game;
     const mask = this.targets ? game.collisionLayers!.mask(this.targets) : null;
-    // The union's overlaps signatures disagree on the shape until phase 10;
-    // the receiver is cast, never the method — detached, it loses `this`.
-    const physics = game.physics as unknown as {
-      overlaps(shape: { x: number; y: number; radius: number }, keep: (body: PhysicsBody) => boolean): PhysicsBody[];
-    };
-    const hits = physics.overlaps(
+    const hits = game.physics.overlaps(
       { x: position.x, y: position.y, radius: this.range },
       (body) => (mask === null
         ? Boolean(body.entity?.getConstraint?.('health')) && !game.players!.isAvatar(body.entity!)

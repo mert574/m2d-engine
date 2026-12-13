@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { M2D } from '../src/core/m2d.js';
+import { M2D } from '../src/core/m2d.ts';
 import { initPhysics } from '../src/core/physics/index.ts';
 import { Entity } from '../src/core/entity.ts';
 import { AssetDatabase, AssetManifestError } from '../src/core/assets.ts';

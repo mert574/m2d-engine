@@ -13,7 +13,7 @@ import type { Abilities } from '../constraints/abilities.ts';
 import type { SceneCounters } from './counters.ts';
 import type { Entity } from './entity.ts';
 import type { RoutedEvent } from './input/router.ts';
-import type { M2D } from './m2d.js';
+import type { M2D } from './m2d.ts';
 import type { TextureSource } from './renderers/baseRenderer.ts';
 import type { Scene } from './scene.ts';
 import type { ButtonProperties, HudElementConfig } from './sceneSchema.ts';

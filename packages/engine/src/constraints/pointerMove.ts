@@ -6,17 +6,10 @@ import { groundCircle } from '../core/ui/worldOverlay.ts';
 /** A point either dimension's ground hands around. */
 interface Point3ish { x: number; y: number; z?: number }
 
-/** The members of `game.nav` the walk asks; core/nav is JavaScript until phase 6. */
-interface NavRoutes {
-  has(agent?: string): boolean;
-  findPath(from: Point3ish, to: Point3ish, options: { agent?: string; maxLength?: number }): { points: Point3ish[] } | null;
-  routeBlocked(points: Point3ish[]): boolean;
-}
-
 /**
  * Click to move: a press on the world sets a destination on the ground, and
  * the entity walks there and stops. With a navmesh loaded (the scene's
- * `assets.navmeshes`; see core/nav/nav.js) the walk follows a route around
+ * `assets.navmeshes`; see core/nav/nav.ts) the walk follows a route around
  * the walls, and a click that cannot be reached — off the mesh, walled in,
  * or further along the route than `maxPathLength` — does nothing at all.
  * Without one, the walk is the straight line it always was.
@@ -121,7 +114,7 @@ export class PointerMove extends Constraint {
 
   /** Whether this game's ground plane is (x, z): a 3D scene. */
   get #solid(): boolean {
-    return ((this.entity.game.options as { dimensions?: number }).dimensions ?? 2) === 3;
+    return (this.entity.game.options.dimensions ?? 2) === 3;
   }
 
   /** A point's ground coordinates: (x, y) flat, (x, z) in 3D. */
@@ -135,7 +128,7 @@ export class PointerMove extends Constraint {
    * the current walk as it was.
    */
   #head(target: Point3ish): boolean {
-    const nav = this.entity.game.nav as NavRoutes | null | undefined;
+    const nav = this.entity.game.nav;
     if (nav?.has(this.agent)) {
       const route = nav.findPath(this.entity.position, target, { agent: this.agent, maxLength: this.maxPathLength });
       if (!route) return false;
@@ -155,8 +148,7 @@ export class PointerMove extends Constraint {
   override fixedUpdate(dt: number): void {
     if (this.entity.dead) return;
     const input = this.entity.input;
-    // The snapshot's pointer shape; core/input is JavaScript until phase 6.
-    const pointer = input.pointer as { world: Point3ish; buttons: number; pressed?: boolean; pressedButtons?: number };
+    const { pointer } = input;
     // The press edge carries its buttons, so a click that was released
     // before this tick still counts.
     const pressedMask = pointer.pressedButtons ?? (pointer.pressed ? pointer.buttons : 0);
@@ -182,7 +174,7 @@ export class PointerMove extends Constraint {
     if (last && distance <= this.arrive) {
       this.stop();
       const body = this.entity.body;
-      body.setVelocity((solid ? { x: 0, y: body.velocity.y, z: 0 } : { x: 0, y: 0 }) as { x: number; y: number });
+      body.setVelocity(solid ? { x: 0, y: body.velocity.y, z: 0 } : { x: 0, y: 0 });
       this.onArrive?.();
       return;
     }
@@ -200,12 +192,12 @@ export class PointerMove extends Constraint {
       this.obstacleWatch += dt;
       if (this.obstacleWatch >= 0.25) {
         this.obstacleWatch = 0;
-        const nav = this.entity.game.nav as NavRoutes | null | undefined;
+        const nav = this.entity.game.nav;
         if (nav?.routeBlocked([this.entity.position, ...this.path.slice(this.waypoint)])) {
           const destination = this.destination;
           if (!this.#head(destination)) {
             this.stop();
-            body.setVelocity((solid ? { x: 0, y: body.velocity.y, z: 0 } : { x: 0, y: 0 }) as { x: number; y: number });
+            body.setVelocity(solid ? { x: 0, y: body.velocity.y, z: 0 } : { x: 0, y: 0 });
             return;
           }
         }
@@ -223,7 +215,7 @@ export class PointerMove extends Constraint {
         this.stalled = 0;
         if (!this.#head(destination)) {
           this.stop();
-          body.setVelocity((solid ? { x: 0, y: body.velocity.y, z: 0 } : { x: 0, y: 0 }) as { x: number; y: number });
+          body.setVelocity(solid ? { x: 0, y: body.velocity.y, z: 0 } : { x: 0, y: 0 });
           return;
         }
       }

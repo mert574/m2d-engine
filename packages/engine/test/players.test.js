@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { SCENE_VERSION } from '../src/core/sceneLoader.ts';
-import { M2D } from '../src/core/m2d.js';
+import { M2D } from '../src/core/m2d.ts';
 import { InputSchema, InputGate, ViolationMeter } from '../src/net/input.ts';
 import { defineIntents, reject, slot, entity } from '../src/net/intents.ts';
 import { InputSnapshot } from '../src/core/input/snapshot.ts';

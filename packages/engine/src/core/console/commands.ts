@@ -22,7 +22,7 @@
 import { positionText } from '../ui/performanceStats.ts';
 import type { CVarEntry, CVarRegistry, CVarValue } from './cvars.ts';
 import type { Entity } from '../entity.ts';
-import type { M2D } from '../m2d.js';
+import type { M2D } from '../m2d.ts';
 
 /** Where a command's output goes. */
 export interface CommandIO {
@@ -313,9 +313,10 @@ export function registerBuiltins(commands: CommandRegistry, game: M2D): void {
       if (values.length !== axes.length || values.some((value) => !Number.isFinite(value))) {
         return io.error(`usage: teleport ${axes.map((axis) => `<${axis}>`).join(' ')}`);
       }
-      const point = Object.fromEntries(axes.map((axis, i) => [axis, values[i]!])) as { x: number; y: number; z?: number };
+      const [x, y, z] = values as [x: number, y: number, z?: number];
+      const point = { x, y, ...(z !== undefined && { z }) };
       body.setPosition(point);
-      body.setVelocity(Object.fromEntries(axes.map((axis) => [axis, 0])));
+      body.setVelocity({ x: 0, y: 0 });
       io.print(`teleported to ${positionText(point)}`);
     }
   });

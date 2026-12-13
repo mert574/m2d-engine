@@ -211,7 +211,7 @@ export class RapierBody extends RapierBodyMaterial {
   /**
    * A drawn transform supplied from outside, in place of interpolating
    * between solver steps: `{ x, y, angle }`, or null. A replica's
-   * interpolator writes it; nothing else does. See net/interpolation.js.
+   * interpolator writes it; nothing else does. See net/interpolation.ts.
    */
   renderOverride: { x: number; y: number; angle: number } | null;
   /** Interpolation baseline; see `renderPosition`. */
@@ -365,7 +365,7 @@ export class RapierBody extends RapierBodyMaterial {
   get renderPosition(): Vector2 {
     // A replica draws a world it never steps: its transforms come from the
     // server, interpolated between states rather than between solver steps.
-    // See net/interpolation.js.
+    // See net/interpolation.ts.
     const override = this.renderOverride;
     if (override) return { x: override.x, y: override.y };
 

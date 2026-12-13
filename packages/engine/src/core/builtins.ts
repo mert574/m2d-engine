@@ -35,7 +35,7 @@ import { PointerMove } from '../constraints/pointerMove.ts';
 import { ProximityPrompt } from '../constraints/proximityPrompt.ts';
 import type { Constraint } from './constraint.ts';
 import type { Entity } from './entity.ts';
-import type { M2D } from './m2d.js';
+import type { M2D } from './m2d.ts';
 import type { PhysicsBody } from './physics/index.ts';
 import type { SpriteSheet } from './spriteSheet.ts';
 

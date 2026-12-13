@@ -13,15 +13,15 @@
  * player reach `game.players.local.on(name, ...)` listeners.
  *
  * Remote entities are drawn between the server's states, a little behind
- * the newest one, by the `ReplicaView` (see net/interpolation.js). The
+ * the newest one, by the `ReplicaView` (see net/interpolation.ts). The
  * player's own avatar is run here, on the tick its input is sent, and
- * corrected against the server's answer (see net/prediction.js).
+ * corrected against the server's answer (see net/prediction.ts).
  *
  * ## Messages
  *
  * To the server: `{ t: 'in', m: <input message> }` per tick,
  * `{ t: 'do', m: { seq, name, args } }` per intent and `{ t: 'ping', m: ms }`
- * every second. From it: `welcome` once, `state` (see net/replication.js),
+ * every second. From it: `welcome` once, `state` (see net/replication.ts),
  * `pong` and `bye` with a reason before the server closes.
  *
  * ## Watching it work
@@ -40,7 +40,7 @@ import { ReplicaView } from './interpolation.ts';
 import { Predictor } from './prediction.ts';
 import { InputSnapshot } from '../core/input/snapshot.ts';
 import type { InputSchema } from './input.ts';
-import type { M2D } from '../core/m2d.js';
+import type { M2D } from '../core/m2d.ts';
 import type { Entity } from '../core/entity.ts';
 
 /** What a client needs of a socket: a browser WebSocket or a Node one. */
@@ -373,7 +373,7 @@ export class NetClient {
   /** Point `game.player` at this client's avatar, once the server has made it. */
   #follow(): void {
     const game = this.game;
-    const avatar = (this.avatarId == null ? null : game.entityById(this.avatarId)) as Entity | null;
+    const avatar = this.avatarId == null ? null : game.entityById(this.avatarId);
     const local = game.players!.local;
     if (local.avatar === avatar && game.player === avatar) return;
     local.avatar = avatar;
@@ -495,7 +495,7 @@ export class NetClient {
       return;
     }
     this.predictor = new Predictor(this.game, { tickRate: this.tickRate });
-    this.predictor.follow(this.game.players!.local.avatar as Entity | null);
+    this.predictor.follow(this.game.players!.local.avatar);
     if (this.predictor.entity) this.view?.predicted.add(this.predictor.entity.netId!);
     this.log(1, `prediction on${this.predictor.entity ? '' : ' (nothing to predict yet)'}`);
   }
@@ -550,7 +550,7 @@ export class NetClient {
         const sent = t === from ? first : snapshot;
         this.#send('in', this.schema.encode(t, sent));
         // The same input, run here for the same tick: what the server will
-        // do with it, done early. See net/prediction.js.
+        // do with it, done early. See net/prediction.ts.
         this.predictor?.predict(t, sent);
       }
       this.lastSent = target;

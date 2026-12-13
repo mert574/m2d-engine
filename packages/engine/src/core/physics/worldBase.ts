@@ -208,7 +208,7 @@ export class PhysicsWorldBase {
   /**
    * Advance one body as a tick would, without stepping the world.
    *
-   * For a client predicting its own avatar (see net/prediction.js): the
+   * For a client predicting its own avatar (see net/prediction.ts): the
    * rest of the world is the server's and must not move, so the whole
    * solver cannot run. Only a body whose motion is entirely its own —
    * a character body, moved by its controller against the colliders around

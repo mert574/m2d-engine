@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 
 // A spy on the console is undone however the test ends, so a failure cannot mute the rest of the file.
 afterEach(() => vi.restoreAllMocks());
-import { M2D } from '../src/core/m2d.js';
+import { M2D } from '../src/core/m2d.ts';
 import { Entity } from '../src/core/entity.ts';
 import { Constraint } from '../src/core/constraint.ts';
 import { SceneLoader, SCENE_VERSION } from '../src/core/sceneLoader.ts';

@@ -33,10 +33,10 @@
 import { validate, type RefScope } from './schema.ts';
 import {
   SCENE_VERSION, schemaForType,
-  type Fail, type LayerConfig, type LevelDocument, type ObjectConfig, type PrefabConfig, type SceneDocument
+  type Fail, type LayerConfig, type LevelDocument, type ObjectConfig, type SceneDocument
 } from './sceneSchema.ts';
-import { Quat, type Quaternion, type Vector3 } from './math.ts';
-import type { M2D } from './m2d.js';
+import { Quat, type Quaternion } from './math.ts';
+import type { M2D } from './m2d.ts';
 
 export { SCENE_VERSION };
 

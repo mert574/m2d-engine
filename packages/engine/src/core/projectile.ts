@@ -1,7 +1,7 @@
 import { Entity } from './entity.ts';
 import { Vec2 } from './math.ts';
 import type { Vector2 } from './math.ts';
-import type { M2D } from './m2d.js';
+import type { M2D } from './m2d.ts';
 import type { PhysicsBody } from './physics/index.ts';
 import type { SpriteSheet } from './spriteSheet.ts';
 

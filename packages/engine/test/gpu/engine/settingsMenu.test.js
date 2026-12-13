@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import { SCENE_VERSION } from '../../../src/core/sceneLoader.ts';
 import { createCanvasElement, installWindowStub, displayCanvas, stubDocumentListeners } from '../../../src/testing/environment.js';
-import { M2D } from '../../../src/core/m2d.js';
+import { M2D } from '../../../src/core/m2d.ts';
 import { SettingsMenu } from '../../../src/core/ui/settingsMenu.ts';
 import { UIOptionRow } from '../../../src/core/ui/optionRow.ts';
 import { UIScreen } from '../../../src/core/ui/screen.ts';

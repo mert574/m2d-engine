@@ -13,7 +13,7 @@
 
 import { Quat } from '../math.ts';
 import type { Quaternion } from '../math.ts';
-import type { M2D } from '../m2d.js';
+import type { M2D } from '../m2d.ts';
 import type { NavAgent, NavGeometry } from './stamp.ts';
 import type { Entity } from '../entity.ts';
 
@@ -103,7 +103,7 @@ function obstructs(body: BakeBody): boolean {
  * rise; `scene` is the built level, the current one when unset.
  */
 export function navGeometryOf(game: M2D, agent: NavAgent, scene = game.sceneManager?.getCurrentScene()): BakeGeometry {
-  const dimensions = ((game.options as { dimensions?: number }).dimensions ?? 2) === 3 ? 3 : 2;
+  const dimensions = (game.options.dimensions ?? 2) === 3 ? 3 : 2;
   const out: BakeGeometry = { positions: [], indices: [], volumes: [], dimensions };
   const profile = AGENT_DEFAULTS(agent);
   const rise = profile.height * WALL_RISE;
@@ -114,7 +114,7 @@ export function navGeometryOf(game: M2D, agent: NavAgent, scene = game.sceneMana
     if ((entity.constructor as { navArea?: boolean }).navArea === undefined) continue;
     volumeEntities.add(entity.body);
     const area = entity.area ?? 'blocked';
-    const body = entity.body as unknown as BakeBody;
+    const body = entity.body as BakeBody;
     const { x, y } = body.position;
     const z = body.position.z ?? 0;
     const size = (body.size ?? { x: 0, y: 0, z: 0 }) as { x: number; y: number; z?: number };
@@ -145,7 +145,7 @@ export function navGeometryOf(game: M2D, agent: NavAgent, scene = game.sceneMana
   }
 
   for (const raw of game.physics.bodies) {
-    const body = raw as unknown as BakeBody;
+    const body = raw as BakeBody;
     if (!obstructs(body) || volumeEntities.has(raw)) continue;
     const half = halfOf(body);
     if (dimensions === 3) {

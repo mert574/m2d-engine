@@ -105,7 +105,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 export function createServer(session: Session, options: ServerOptions = {}, assets?: Assets): McpServer {
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION });
   const registries = async () => {
-    const game = (await options.game?.()) as { actors?: Map<string, unknown>; constraintTypes?: Map<string, unknown>; prefabTemplates?: Map<string, unknown> } | null;
+    const game = await options.game?.();
     return game ? { actors: game.actors, constraintTypes: game.constraintTypes, prefabTemplates: game.prefabTemplates } : undefined;
   };
   const scenePath = z.string().describe('Project-relative path, as list_scenes gives it');

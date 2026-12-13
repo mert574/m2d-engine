@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { rayBox, raySphere, rayCylinder, rayShape, isBackdrop3D, bestHit, slopOffsets, type Hit } from '../src/picking.ts';
+import { rayBox, raySphere, rayCylinder, rayShape, isBackdrop2D, isBackdrop3D, bestHit, offsetOf, slopOffsets, type Hit } from '../src/picking.ts';
 
 /**
  * The geometry and the ranking behind a pick. The viewport brings each
@@ -48,6 +48,17 @@ describe('ranking', () => {
     expect(isBackdrop3D({ x: 16, y: 2.5, z: 0.6 }, 12)).toBe(false);
     // The same floor seen whole from far away is just a thing to click.
     expect(isBackdrop3D({ x: 450, y: 0.5, z: 450 }, 100)).toBe(false);
+  });
+
+  it('calls a 2D object that covers a quarter of the view a backdrop', () => {
+    const view = { left: 100, top: 50, right: 1100, bottom: 850 };
+    expect(isBackdrop2D({ x: 3000, y: 2000 }, view)).toBe(true);
+    expect(isBackdrop2D({ x: 64, y: 64 }, view)).toBe(false);
+  });
+
+  it('reads an axis an offset leaves out as zero', () => {
+    expect(offsetOf({ offset: { y: 2 } })).toEqual({ x: 0, y: 2, z: 0 });
+    expect(offsetOf({})).toEqual({ x: 0, y: 0, z: 0 });
   });
 
   it('prefers the nearest among equals', () => {

@@ -1,11 +1,10 @@
 # TypeScript
 
 The repository is moving to TypeScript throughout, one phase at a time
-(`knowledge-base/projects/types`). The editor packages and the kit are
-TypeScript already; the engine is being converted file by file, with its
-unconverted modules still JavaScript with JSDoc. The engine and the kit
-publish compiled JavaScript with declarations. One toolchain checks both
-languages.
+(`knowledge-base/projects/types`). The sources of the engine, the kit and
+the editor packages are TypeScript; the server, the examples, the docs'
+demos and the tests follow. The engine and the kit publish compiled
+JavaScript with declarations. One toolchain checks both languages.
 
 ## The shared config
 
@@ -148,15 +147,11 @@ are stale and substitutes them for its source. A `tsconfig.build.json`
 that extends a referencing config restates the reference: `references` is
 never inherited through `extends`.
 
-While part of the engine is JavaScript, its declarations come from its
-JSDoc, and an untyped parameter declares as `any`. That is the engine's
-debt, paid as each module converts. When a consumer proves a JSDoc type
-wrong, fix the JSDoc, true to the code rather than to the intention — the
-kit's conversion found four such gaps, and phase 0 of this one found more
-(`SceneLoader` taking `null`, `static params` taking `null`, the `M2D`
-registries typed as possibly undefined). No package describes the engine
-to itself: where the engine says too little, derive the type from what it
-does say rather than writing a second description that drifts:
+Only `m2d-engine/testing` is still JavaScript, so its declarations come
+from its JSDoc and an untyped parameter there declares as `any`. No package
+describes the engine to itself: where the engine says too little, derive
+the type from what it does say rather than writing a second description
+that drifts:
 
 ```ts
 export type ActorBody = ConstructorParameters<typeof Entity>[0];
@@ -172,7 +167,23 @@ refuses to strip a file under `node_modules`, which is one more reason a
 published package ships `dist`; inside the repo the workspace links
 resolve to `packages/`, so it never applies.
 
-## The engine's conversion
+## Code for 2D and 3D
+
+`M2D` is one class for both dimensions, so `game.physics`, `game.camera`
+and `entity.body` are each a union of the 2D and the 3D class:
+
+- What both answer is called on the union as it is: `game.physics.raycast`,
+  `overlaps` and `surfacesWith`, `game.camera.screenToWorld`,
+  `body.setVelocity`. The points they return have an optional `z`.
+- `game.physics.dimensions` narrows the physics world to its class.
+- Code that only one dimension runs says so once, with a cast of the value:
+  `game.camera as Camera3D`. Cast the object, never the method: a method
+  taken off its object loses `this`.
+
+What a 2D renderer lacks (`createFrame`, `createView`, `unloadModel`) is
+optional on `game.renderer`.
+
+## Converting a module
 
 A module converts by becoming `.ts` under the strict config, with its
 JSDoc types turned into TypeScript and its prose kept. The JavaScript

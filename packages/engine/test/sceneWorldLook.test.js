@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { M2D } from '../src/core/m2d.js';
+import { M2D } from '../src/core/m2d.ts';
 import { Entity } from '../src/core/entity.ts';
 import { RecordingRenderer } from '../src/testing/recordingRenderer.js';
 import { displayCanvas, installWindowStub, stubDocumentListeners } from '../src/testing/environment.js';

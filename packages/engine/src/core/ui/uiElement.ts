@@ -2,7 +2,7 @@ import { UIPainter } from './painter.ts';
 import { resolveStateStyle } from './theme.ts';
 import type { InteractionState, StatefulStyle, Theme } from './theme.ts';
 import type { InputTarget, RoutedEvent } from '../input/router.ts';
-import type { M2D } from '../m2d.js';
+import type { M2D } from '../m2d.ts';
 
 /** A rectangle in UI space, from its top-left corner. */
 export interface Box {

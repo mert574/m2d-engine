@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { createCanvasElement, displayCanvas, installWindowStub, stubDocumentListeners } from '../src/testing/environment.js';
 import { RecordingRenderer } from '../src/testing/recordingRenderer.js';
 import { holdKeys, releaseKeys } from '../src/testing/input.js';
-import { M2D } from '../src/core/m2d.js';
+import { M2D } from '../src/core/m2d.ts';
 import { Camera } from '../src/core/camera.ts';
 import {
   SCENE, OTHER, ARENA_ACTORS, fingerprint, CAPTURE_AT, prepareCoverage, scriptedInput, gatedInput

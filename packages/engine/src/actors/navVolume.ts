@@ -1,5 +1,5 @@
 import { Entity } from '../core/entity.ts';
-import type { M2D } from '../core/m2d.js';
+import type { M2D } from '../core/m2d.ts';
 import type { PhysicsBody } from '../core/physics/index.ts';
 import type { SpriteSheet } from '../core/spriteSheet.ts';
 import { s } from '../core/schema.ts';
@@ -13,7 +13,7 @@ import { s } from '../core/schema.ts';
  */
 export class NavVolume extends Entity {
   static override description = 'A nav area over the ground it covers: blocked, or a declared costly area';
-  /** Drawn as a violet box in the editor and under `r_showtools`; see core/toolVolumes.js. */
+  /** Drawn as a violet box in the editor and under `r_showtools`; see core/toolVolumes.ts. */
   static override tool = { color: '#9a6bff', label: 'nav' };
   /** What marks this class to the bake's geometry walk. */
   static navArea = true;

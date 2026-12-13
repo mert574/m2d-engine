@@ -34,7 +34,6 @@ import type { RapierBody3D, RapierPhysicsWorld3D } from './physics/rapier3dBacke
 import type { Model } from './gltf.ts';
 import type { ConvertedLight, Mesh3D } from './presentation3d.ts';
 import type { Geometry3D, Material3D } from './renderers/frame3d.ts';
-import type { WebGPURenderer } from './renderers/webgpuRenderer.ts';
 import type { Scene } from './scene.ts';
 import type { PropConfig } from './sceneSchema.ts';
 
@@ -275,7 +274,7 @@ export class SceneProps {
     const game = this.scene.game;
     const asset = this.scene.config.assets!.models![key]!;
     const url = game.quality?.url(asset) ?? asset.url;
-    return loadModel(game.options.basePath + url, { transcodeTarget: (game.renderer as WebGPURenderer | null)?.transcodeTarget! });
+    return loadModel(game.options.basePath + url, { transcodeTarget: game.renderer?.transcodeTarget! });
   }
 
   /**
@@ -298,7 +297,7 @@ export class SceneProps {
         scene.models.set(key, model);
         this.batches = this.batches.filter((batch) => batch.modelKey !== key);
         this.addModelBatches(key);
-        (scene.game.renderer as WebGPURenderer | null)?.unloadModel?.(old);
+        scene.game.renderer?.unloadModel?.(old);
       }, (error) => {
         console.warn(`M2D: model '${key}' failed to load at the new quality; the old one stays: ${error.message}`);
       });
@@ -312,7 +311,7 @@ export class SceneProps {
     if (!model) return;
     scene.models.delete(key);
     this.batches = this.batches.filter((batch) => batch.modelKey !== key);
-    (scene.game.renderer as WebGPURenderer | null)?.unloadModel?.(model);
+    scene.game.renderer?.unloadModel?.(model);
   }
 
   /**

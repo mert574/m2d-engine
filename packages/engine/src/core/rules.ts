@@ -1,6 +1,6 @@
 import type { Camera, CameraBounds } from './camera.ts';
 import type { Entity } from './entity.ts';
-import type { M2D } from './m2d.js';
+import type { M2D } from './m2d.ts';
 import type { Scene } from './scene.ts';
 import type { RuleConfig } from './sceneSchema.ts';
 import type { Timer } from './time.ts';

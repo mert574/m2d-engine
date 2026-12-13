@@ -51,12 +51,6 @@ export interface InteractiveOptions extends InteractiveHandlers {
   enabled?: boolean;
 }
 
-/** The input-router members this constraint registers with. */
-interface InteractiveRouter {
-  addInteractive(interactive: Interactive): void;
-  removeInteractive(interactive: Interactive): void;
-}
-
 /**
  * Makes an entity respond to the pointer.
  *
@@ -73,7 +67,7 @@ interface InteractiveRouter {
  *   }));
  *
  * Handlers are bound to the entity, like every other constraint's callbacks,
- * and receive the full input event (see input/inputManager.js).
+ * and receive the full input event (see input/inputManager.ts).
  *
  * ## Hit area
  *
@@ -154,7 +148,7 @@ export class Interactive extends Constraint {
       if (handler) this.handlers.set(type, handler.bind(entity));
     }
 
-    (entity.game.input as unknown as InteractiveRouter).addInteractive(this);
+    entity.game.input.addInteractive(this);
   }
 
   /** Event type -> option name. Also defines what `handles()` can report. */
@@ -293,11 +287,11 @@ export class Interactive extends Constraint {
   }
 
   override destroy(): void {
-    (this.entity.game.input as unknown as InteractiveRouter).removeInteractive(this);
+    this.entity.game.input.removeInteractive(this);
   }
 
   /** Back in the world after a snapshot restore: hit-tested again. */
   override revive(): void {
-    (this.entity.game.input as unknown as InteractiveRouter).addInteractive(this);
+    this.entity.game.input.addInteractive(this);
   }
 }

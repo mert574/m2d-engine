@@ -2,7 +2,7 @@ import { parseColor } from './renderers/geometry/color.ts';
 import { geometryFor } from './renderers/geometry/primitives.ts';
 import { toLinear } from './presentation3d.ts';
 import { entityInView } from './viewCull.ts';
-import type { M2D } from './m2d.js';
+import type { M2D } from './m2d.ts';
 import type { Entity } from './entity.ts';
 import type { Frame3D, Material3D } from './renderers/frame3d.ts';
 import type { Vector3 } from './math.ts';

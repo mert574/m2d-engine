@@ -1,5 +1,5 @@
 import type { Camera } from './camera.ts';
-import type { M2D } from './m2d.js';
+import type { M2D } from './m2d.ts';
 import type { Projection } from './projection.ts';
 import type { SpriteSheet } from './spriteSheet.ts';
 

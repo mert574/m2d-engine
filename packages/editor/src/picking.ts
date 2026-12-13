@@ -115,6 +115,19 @@ export function isBackdrop3D(size: V3, t: number): boolean {
 }
 
 /**
+ * Whether a 2D object is a backdrop: it covers a quarter of the view or
+ * more. `view` is the camera's visible rectangle.
+ */
+export function isBackdrop2D(size: { x: number; y: number }, view: { left: number; top: number; right: number; bottom: number }): boolean {
+  return size.x * size.y >= (view.right - view.left) * (view.bottom - view.top) / 4;
+}
+
+/** A mesh or light block's offset, with an axis the document leaves out at zero. */
+export function offsetOf(block: { offset?: Partial<V3> }): V3 {
+  return { x: block.offset?.x ?? 0, y: block.offset?.y ?? 0, z: block.offset?.z ?? 0 };
+}
+
+/**
  * The pick among hits: drawn before hidden, a direct hit before a near
  * miss, the nearest first — and a backdrop only when nothing else was
  * hit at all.

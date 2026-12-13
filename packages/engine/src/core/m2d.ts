@@ -1,4 +1,5 @@
 import { createPhysicsWorld } from './physics/index.ts';
+import type { PhysicsBody, PhysicsWorld } from './physics/index.ts';
 import { Registry, BUILTIN_ACTORS, BUILTIN_CONSTRAINTS } from './builtins.ts';
 
 import { CollisionLayers } from './collisionLayers.ts';
@@ -28,12 +29,34 @@ import { CVarRegistry } from './console/cvars.ts';
 import { CommandRegistry, registerBuiltins } from './console/commands.ts';
 import { DevConsole } from './console/devConsole.ts';
 import { PerformanceStats } from './ui/performanceStats.ts';
-import { presentationGuard, createHeadlessInput, SilentSound } from './headless.ts';
+import { presentationGuard, createHeadlessInput, createSilentSound } from './headless.ts';
 import { WorldEvents } from './events.ts';
 import { baselineOf } from '../net/replication.ts';
 import { Players } from './players.ts';
 import { takeSnapshot, restoreSnapshot } from './snapshot.ts';
 import { Quality } from './quality.ts';
+import type { ActorClass, ConstraintClass, RegistryOrigin } from './builtins.ts';
+import type { ChoiceSpec } from './choices.ts';
+import type { Entity } from './entity.ts';
+import type { NavAgent } from './nav/stamp.ts';
+import type { Projection } from './projection.ts';
+import type { QualityAxis, QualityDeclaration } from './quality.ts';
+import type { EntitySpec, Scene, UIComponentFactory } from './scene.ts';
+import type { PrefabConfig } from './sceneSchema.ts';
+import type { GameSnapshot, TrackedState } from './snapshot.ts';
+import type { ClipSpec } from './soundManager.ts';
+import type { SpriteSheet } from './spriteSheet.ts';
+import type { AspectMode, Point, Resolution, Viewport } from './viewport.ts';
+import type { BaseRenderer, Filter } from './renderers/baseRenderer.ts';
+import type { RendererClass } from './renderers/index.ts';
+import type { View3D, WebGPURenderer } from './renderers/webgpuRenderer.ts';
+import type { BackdropLayer } from './ui/backdrop.ts';
+import type { UIFontsResult } from './ui/fonts.ts';
+import type { SettingsMenu } from './ui/settingsMenu.ts';
+import type { Token, TokenTree } from './ui/theme.ts';
+import type { NetClient } from '../net/client.ts';
+import type { IntentSet } from '../net/intents.ts';
+import type { Baseline } from '../net/replication.ts';
 
 /** Restart and menu keys on the game-over screen, by physical key code. */
 const KEY_RESTART = 'KeyR';
@@ -47,41 +70,43 @@ const KEY_MENU = 'KeyM';
  */
 const MAX_FRAME_DELTA = 0.1;
 
-
-const defaultOptions = {
-  renderer: DEFAULT_RENDERER,
+/** What `new M2D(canvas, options)` takes. Every option has a default or may be left out. */
+export interface M2DOptions {
+  /** The backend: a registered name, a class or an instance. WebGL, or WebGPU for a 3D game, when not given. */
+  renderer?: string | RendererClass | BaseRenderer;
   /**
    * The line shown in the canvas's place when the browser lacks the GPU
    * API the renderer needs. Null for the engine's own wording; `false` to
    * leave the page as it is and only throw.
-   * @type {string|false|null}
    */
-  unsupportedText: null,
-  basePath: '',
-  initialScene: null,
+  unsupportedText?: string | false | null;
+  /** Prefix for the scenes' asset URLs. */
+  basePath?: string;
+  /** The scene `start` switches to. */
+  initialScene?: string | null;
   /**
    * The texture and model levels the game's models are built at: the
-   * project's `quality` block (see core/quality.js). Null for none.
-   * @type {object|null}
+   * project's `quality` block (see core/quality.ts). Null for none.
    */
-  quality: null,
+  quality?: QualityDeclaration | null;
   /**
    * Offer the quality levels as settings (`r_textures`, `r_models`). Off
    * pins the defaults: what a build that ships only the default files sets.
    */
-  offerQuality: true,
-  width: 1280,
-  height: 720,
-  worldWidth: 1920,
-  worldHeight: 1080,
+  offerQuality?: boolean;
+  /** Visible world, in world units. */
+  width?: number;
+  height?: number;
+  /** World size; a level's own `world.width` and `height` replace it while it shows. */
+  worldWidth?: number;
+  worldHeight?: number;
   /**
    * What happens when the display's aspect ratio differs from width:height.
    * 'letterbox' keeps the designed view and adds bars, so nothing past the
    * edge of the designed view is ever revealed; 'expand' widens the view to
    * fill the display, showing more world. The UI fills the display either way.
-   * @type {import('./viewport.ts').AspectMode}
    */
-  aspectMode: 'letterbox',
+  aspectMode?: AspectMode;
   /**
    * World render resolution — a fidelity/performance setting, like a game's
    * resolution menu. 'native' matches the display. A number is a fraction
@@ -90,28 +115,29 @@ const defaultOptions = {
    * coarser or finer *without* changing how much world is visible. See
    * `setResolution`.
    */
-  resolution: 'native',
+  resolution?: Resolution;
   /** 'nearest' keeps pixel art crisp when the world is upscaled. */
-  worldFilter: 'linear',
-  textureFilter: 'linear',
+  worldFilter?: Filter;
+  /** How sprites and images are sampled when drawn at another size. */
+  textureFilter?: Filter;
   /** Track the canvas's displayed size and follow it automatically. */
-  autoResize: true,
+  autoResize?: boolean;
   /**
    * Confine the pointer to the canvas and draw a virtual cursor instead of
    * the system one. Off by default; a full-screen game that wants the
    * pointer kept inside the play area opts in. Locking needs a user
    * gesture, so the engine acquires it on a press and re-acquires after the
-   * player presses Escape. See core/input/cursor.js.
+   * player presses Escape. See core/input/cursor.ts.
    */
-  pointerLock: false,
+  pointerLock?: boolean;
   /**
    * What each gamepad control stands for, as a key code, over the arcade
    * defaults (the d-pad and left stick are the arrows, A is Space, B and
    * Start are Escape...): `{ Y: 'Enter' }`. `false` reads no pads. A
    * project declares it in `m2d.project.json` (`input.gamepad`). See
-   * core/input/gamepad.js.
+   * core/input/gamepad.ts.
    */
-  gamepad: {},
+  gamepad?: Record<string, string> | false;
   /**
    * Seconds per simulation tick. Every `fixedUpdate` and every physics step
    * sees exactly this dt no matter how long a frame took: the loop runs as
@@ -119,60 +145,60 @@ const defaultOptions = {
    * play the same at any frame rate, and what keeps resting contacts from
    * jittering. Live at `game.time.fixedTimestep`.
    */
-  fixedTimestep: 1 / 60,
+  fixedTimestep?: number;
   /**
    * Most ticks one frame may run. Bounds catch-up work after a stall so a
    * slow frame cannot cascade into slower ones. Six ticks of 1/60s is 0.1s —
    * exactly the cap the loop clamps a frame's delta to, so an ordinary
    * frame, however slow, is always simulated in full.
    */
-  maxSubSteps: 6,
+  maxSubSteps?: number;
   /**
    * Seed for `game.rng`, the generator simulation code draws from. The
    * sequence restarts from it on every scene load and `reset()`, so a level
    * plays the same each time it is entered. Pass `Date.now()` for a game
    * that should differ between sessions.
    */
-  seed: 1,
+  seed?: number;
   /** Whether a level's player starts at a free spawn point; false leaves it where the scene places it. */
-  startAtSpawnPoint: true,
+  startAtSpawnPoint?: boolean;
   /**
    * Multiplier on game time — 0.5 is slow motion, 2 runs the game at double
    * speed. Physics, entity updates and game-time timers all follow it; UI
    * and screen transitions do not. Live at `game.time.scale`; `g_timescale`
    * in the console. `physicsTimeScale` is accepted as an older spelling.
    */
-  timeScale: 1,
+  timeScale?: number;
   /**
    * Draw bodies blended between physics steps instead of snapping to the
    * latest one. Without this, a display faster than `fixedTimestep` shows
    * each solver position for several frames and motion visibly stair-steps.
    * Costs up to one step of render latency.
    */
-  interpolatePhysics: true,
+  interpolatePhysics?: boolean;
   /**
    * Show the frame-rate and draw-call readout in the engine's debug layer.
    * Turn it off for a game that draws its own HUD or embeds in a page.
    */
-  performanceStats: true,
+  performanceStats?: boolean;
   /**
    * Physical key code that expands the readout into the full counter list.
    * F3 by convention, and the engine suppresses the browser's own handling
    * of it (find-in-page) because it consumes the press. `null` binds no key.
    */
-  performanceStatsHotkey: 'F3',
+  performanceStatsHotkey?: string | null;
   /**
    * Mount the developer console, toggled with backquote: cvars, commands,
    * history, completion, and the engine's own logs. `false` for a release
    * that should not ship a console; the cvar and command registries exist
    * either way, since the settings menu is a view onto them.
    */
-  devConsole: true,
+  devConsole?: boolean;
   /**
    * Scope for persisted settings (cvars with `persist`), so two games on one
    * origin keep separate values. Defaults to the page's pathname.
    */
-  saveId: null,
+  saveId?: string | null;
   /**
    * Design tokens for every piece of UI — colours, type, spacing, radii,
    * motion. A partial token tree is merged over the engine's default, so
@@ -180,21 +206,23 @@ const defaultOptions = {
    * panel and readout without touching a component. Pass a `Theme` to
    * share one instance across games. See `ui/theme.ts`.
    */
-  theme: null,
-  sounds: {},
-  music: {},
+  theme?: Theme | TokenTree | null;
+  /** Clips by name, loaded in `start`. */
+  sounds?: Record<string, ClipSpec>;
+  /** Looping tracks by name, loaded in `start`. */
+  music?: Record<string, ClipSpec>;
   /**
    * Named input actions: action name to the physical key codes that
    * perform it, `{ menu: ['Escape'], interact: ['KeyE'] }`. A project
    * declares them in `m2d.project.json` (`input.actions`). Live at
-   * `game.actions`. See core/input/actions.js.
+   * `game.actions`. See core/input/actions.ts.
    */
-  actions: {},
+  actions?: Record<string, string[]>;
   /**
    * The colour the view is cleared to each frame, under everything. A
    * scene's `world.clearColor` wins while it shows.
    */
-  clearColor: '#000',
+  clearColor?: string;
   /**
    * Edit mode: the scene is presentation without game. The world is built
    * from the scene document exactly as a load builds it — entities,
@@ -207,18 +235,131 @@ const defaultOptions = {
    * an editor's viewport runs; playing in an editor is a *fresh* game
    * without this flag. See knowledge-base/projects/editor/editor-e0.md (E0.6).
    */
+  editMode?: boolean;
+  /** How many axes the simulation has: 2 when not given. Must match what `initPhysics` loaded. */
+  dimensions?: 2 | 3;
+  /** Build the simulation only, with no display: for a server or a test. The canvas must be null. */
+  headless?: boolean;
+  /** An older spelling of `timeScale`, which it wins over. */
+  physicsTimeScale?: number;
+  /** Key codes whose browser default is suppressed, in place of the built-in list. */
+  preventDefaultKeys?: Iterable<string>;
+  /** What the player picks on a screen and keeps. A project declares them. */
+  choices?: Record<string, ChoiceSpec>;
+  /** Collision layer names, in bit order. A project declares them. */
+  layers?: string[];
+  /** Nav areas by name. A project declares them. */
+  navAreas?: Record<string, { cost?: number }>;
+  /** Nav agent profiles by name. A project declares them. */
+  navAgents?: Record<string, NavAgent>;
+}
+
+const defaultOptions = {
+  renderer: DEFAULT_RENDERER,
+  unsupportedText: null,
+  basePath: '',
+  initialScene: null,
+  quality: null,
+  offerQuality: true,
+  width: 1280,
+  height: 720,
+  worldWidth: 1920,
+  worldHeight: 1080,
+  aspectMode: 'letterbox',
+  resolution: 'native',
+  worldFilter: 'linear',
+  textureFilter: 'linear',
+  autoResize: true,
+  pointerLock: false,
+  gamepad: {},
+  fixedTimestep: 1 / 60,
+  maxSubSteps: 6,
+  seed: 1,
+  startAtSpawnPoint: true,
+  timeScale: 1,
+  interpolatePhysics: true,
+  performanceStats: true,
+  performanceStatsHotkey: 'F3',
+  devConsole: true,
+  saveId: null,
+  theme: null,
+  sounds: {},
+  music: {},
+  actions: {},
+  clearColor: '#000',
   editMode: false
-};
+} satisfies M2DOptions;
+
+/** `game.options`: the game's own over the defaults. */
+export type ResolvedOptions = M2DOptions & Required<Pick<M2DOptions, keyof typeof defaultOptions>>;
+
+/**
+ * The renderer as the game drives it. The members of a 3D backend are
+ * optional: a 2D one has none of them.
+ */
+export type GameRenderer = BaseRenderer & Partial<Pick<WebGPURenderer,
+  'uiBackend' | 'effects' | 'shadowQuality' | 'setShadowQuality' | 'fullscreenElement' | 'transcodeTarget' |
+  'createFrame' | 'render' | 'createView' | 'resizeView' | 'removeView' | 'unloadModel'>>;
+
+/** A live view of the world beside the game's own canvas. See `M2D.addView`. */
+export type GameView =
+  | { dimensions: 2; canvas: HTMLCanvasElement; camera: Camera; renderer: BaseRenderer }
+  | { dimensions: 3; canvas: HTMLCanvasElement; camera: Camera3D; handle: View3D };
+
+/** What `game.spawn` takes: `createEntity`'s recipe with the sheet by name, and who it belongs to. */
+export interface SpawnSpec extends Omit<EntitySpec, 'spritesheet'> {
+  /** A sprite sheet key of the current scene. */
+  sprite?: string | null;
+  /** The animation to start in. */
+  animation?: string | null;
+  /** The owning player. */
+  playerId?: string | null;
+  /** Take this network id: a client replaying a server's spawn. */
+  netId?: number;
+}
+
+/** Either dimension's camera: what both answer is called as it is, and the rest after narrowing by class. */
+export type GameCamera = (Camera | Camera3D) & SharedCamera;
+
+interface SharedCamera {
+  screenToWorld(x: number, y: number): Point3;
+  worldToScreen(x: number, y: number, z?: number): Point3;
+}
+
+/** A point in either dimension. */
+interface Point3 {
+  x: number;
+  y: number;
+  z?: number;
+}
+
+/** A ready-made `prefabs` entry the editor offers. See `M2D.registerPrefabTemplate`. */
+export interface PrefabTemplate {
+  description: string;
+  /** The one dimension it fits; left out for one that fits both. */
+  dimensions?: 2 | 3;
+  /** Exactly what would stand under the scene's `prefabs`. */
+  prefab: PrefabConfig;
+}
+
+/** Who is registering a class or a template, for the editor's catalog. */
+interface Registration {
+  origin?: RegistryOrigin;
+}
+
+/** The fields a headless game has a guard in place of. */
+const PRESENTATION = ['viewport', 'renderer', 'uiRenderer', 'theme', 'motion', 'ui', 'camera',
+  'worldOverlay', 'layers', 'cvars', 'commands', 'console', 'onResizeHandlers'] as const;
 
 /** `game.resolution` as console text: 'native', a scale, or 'WxH'. */
-function serializeResolution(resolution) {
+function serializeResolution(resolution: Resolution): string {
   if (resolution === 'native' || resolution == null) return 'native';
   if (typeof resolution === 'object') return `${resolution.width ?? '?'}x${resolution.height}`;
   return String(resolution);
 }
 
 /** Console text back into what `setResolution` takes. Throws on nonsense. */
-function parseResolution(text) {
+function parseResolution(text: string): Resolution {
   const value = String(text).trim().toLowerCase();
   if (value === 'native') return 'native';
   const preset = value.match(/^(\d+)x(\d+)$/);
@@ -229,7 +370,7 @@ function parseResolution(text) {
 }
 
 /** Settings scope when the game gives none: the page, not the whole origin. */
-function defaultSaveId() {
+function defaultSaveId(): string {
   return typeof location !== 'undefined' ? location.pathname : '';
 }
 
@@ -241,40 +382,282 @@ export class M2D {
    */
   static EDIT_IDLE_FPS = 20;
 
-  constructor(canvas, options = {}) {
+  options: ResolvedOptions;
+  constructorOptions: M2DOptions;
+  /** The world size the game was made with, which a scene without its own falls back to. */
+  defaultWorldSize: { width: number; height: number };
+  /**
+   * True for a game with no display: the simulation only. See
+   * core/headless.ts and `#initHeadless`.
+   */
+  headless: boolean;
+  /** The levels the models are built at, and the one shown. See core/quality.ts. */
+  quality: Quality;
+  /**
+   * True when the world is being edited rather than played. One
+   * authoritative flag the tick, the hooks, input routing and cvar
+   * persistence all consult; see the `editMode` option.
+   */
+  editMode: boolean;
+  /** Whether tool entities (triggers, spawn points) draw in play: the `r_showtools` cvar. The editor always shows them. */
+  showTools: boolean;
+  /** Whether the baked navmesh draws over the ground: the `r_shownav` cvar. */
+  showNav: boolean;
+  /** Whether entities outside the view are skipped in the 2D draw pass: the `r_cull` cvar. See core/viewCull.ts. */
+  cullEntities: boolean;
+  /**
+   * Edit mode draws on demand: when something said the picture changed
+   * (`invalidate`), and otherwise at `EDIT_IDLE_FPS`. See `update`.
+   */
+  invalidated: boolean;
+  lastEditDraw: number;
+  /**
+   * Whether edit mode draws on demand (the default) or every frame like
+   * play — an editor's power-saving switch.
+   */
+  drawOnDemand: boolean;
+  /** Null in a headless game. */
+  canvas!: HTMLCanvasElement | null;
+  /** What the world is rendered at. */
+  resolution!: Resolution;
+  aspectMode!: AspectMode;
+  /** Listeners registered on window/document, torn down by destroy(). */
+  resizeListeners!: Array<() => void>;
+  /** Callbacks invoked after every viewport change. */
+  onResizeHandlers!: Set<(width: number, height: number, viewport: Viewport) => void>;
+  /** Set by a resize event, applied at the top of the next frame. */
+  pendingResize!: boolean;
+  /**
+   * The sizes everything renders at. A headless game's is a guard that
+   * throws on read, as every presentation field here is; see
+   * `#initHeadless`.
+   */
+  viewport!: Viewport;
+  renderer!: GameRenderer;
+  uiRenderer!: UIRenderer;
+  /**
+   * Design tokens every UI element resolves against. Elements reach it by
+   * walking to the root rather than holding a copy, so replacing this
+   * restyles the whole game on the next frame.
+   */
+  theme!: Theme;
+  /**
+   * UI tweens: screen transitions, staggered menus, per-state micro
+   * animation. Ticked outside the pause gate, so a menu over a frozen
+   * game still animates. See `ui/motion.ts`.
+   */
+  motion!: MotionManager;
+  /**
+   * Engine-level UI above the scene: a stack of screens (pause, settings,
+   * dialogs) plus a debug layer that outlives scene switches. Push a
+   * screen over a live game rather than switching to a menu scene, which
+   * would unload it. See `ui/screenStack.ts`.
+   */
+  ui!: ScreenStack;
+  /** The frame-rate readout in the debug layer, or null when the game shows none. */
+  stats!: PerformanceStats | null;
+  camera!: GameCamera;
+  /**
+   * Extra live views of the world from `addView`: an editor's side
+   * viewports, each a canvas and a camera of its own over the same
+   * running scene. Empty for a game that never asks.
+   */
+  views!: GameView[];
+  /**
+   * Annotations drawn *on* the world rather than in it: debug geometry
+   * (ranges, target dots, facing vectors) and world-anchored readouts.
+   * Submitted in world coordinates, rasterized in the overlay pass at
+   * display resolution, so they stay sharp however coarse the world's
+   * render resolution is. See ui/worldOverlay.ts.
+   */
+  worldOverlay!: WorldOverlay;
+  /**
+   * Keyboard, mouse, touch and pen, and everything derived from them:
+   * gestures, hit testing and the pointer-lock cursor. The engine
+   * registers no other input listener anywhere. See core/input/.
+   */
+  input!: InputManager;
+  /**
+   * Decoded images by URL, kept for the game's life: a level entered a
+   * second time pays for its art once. See core/imageCache.ts.
+   */
+  imageCache!: ImageCache;
+  soundManager!: SoundManager;
+  /**
+   * Console variables: every engine knob with a name, a type and a
+   * description, plus whatever the game registers. The settings menu reads
+   * and writes these; so does the developer console. See console/cvars.ts.
+   */
+  cvars!: CVarRegistry;
+  /** Console commands over those cvars and the engine. */
+  commands!: CommandRegistry;
+  /**
+   * The developer console, mounted in the debug layer. Opens with
+   * backquote.
+   */
+  console!: DevConsole | null;
+  statsHotkey?: () => void;
+  layers!: LayerManager;
+  fonts?: UIFontsResult;
+  /**
+   * The clocks and the scheduler: game time (pauses, scales) and wall
+   * time (does neither), plus `after` / `every` timers measured against
+   * them. Ticked once per frame at the top of `update`. See core/time.ts.
+   */
+  time!: Time;
+  /**
+   * Seeded random numbers for simulation code. Reseeded on every scene
+   * load and `reset()`. See core/rng.ts.
+   */
+  rng!: Rng;
+  /**
+   * The game's own UI widgets, by name: what a level's `hud` or a UI
+   * scene's `elements` place with `{ "type": "component", "component":
+   * name }`. See `registerUIComponent`.
+   */
+  uiComponents!: Map<string, UIComponentFactory>;
+  /**
+   * Painting of the game's own behind a UI scene, by name: what a
+   * `backdrop` element's `layers` list. See `registerBackdropLayer`.
+   */
+  backdropLayers!: Map<string, () => BackdropLayer>;
+  /**
+   * Named input actions (`menu`, `interact`) to the keys that perform
+   * them, from the project's `input.actions`: what rules fire on and
+   * the settings menu rebinds. Read against a tick's snapshot. See
+   * core/input/actions.ts.
+   */
+  actions!: InputActions;
+  /** The player's choices, from the project's `choices`. See core/choices.ts. */
+  choices!: Choices;
+  /**
+   * The simulation. Games and actors reach physics only through this; see
+   * core/physics/index.ts for the contract it implements. It shares the
+   * engine clock: the step settings, the time scale and the accumulator
+   * are `game.time`'s, and the loop steps it once per tick from
+   * `fixedUpdate`.
+   */
+  physics!: PhysicsWorld;
+  /**
+   * The project's collision layers (the `layers` option), name to bit;
+   * `none` is the engine's own and is 0. See core/collisionLayers.ts.
+   */
+  collisionLayers!: CollisionLayers;
+  /**
+   * Navigation over the scene's baked navmesh: `findPath` for the player
+   * and NPCs alike, per project-declared agent profile. Empty until a
+   * level with `assets.navmeshes` loads. See core/nav/nav.ts.
+   */
+  nav!: Nav;
+  entities!: Set<Entity>;
+  /** The entity the scene calls its player, or null. */
+  player!: Entity | null;
+  actors!: Registry<ActorClass>;
+  /** Ready-made prefab entries games and kits offer; see registerPrefabTemplate. */
+  prefabTemplates!: Registry<PrefabTemplate>;
+  /**
+   * Constraint classes a scene may attach by name: what the game
+   * registered with `registerConstraint`, and behind them the engine's own
+   * (`core/builtins.ts`), so a scene may name `Hover` without the game
+   * having to know. The game's registration wins for a shared name.
+   */
+  constraintTypes!: Registry<ConstraintClass>;
+  /**
+   * Assets the game owns, by uid. Empty until `loadAssets`; a game whose
+   * scenes declare everything inline never needs it. See `assets.ts`.
+   */
+  assets!: AssetDatabase;
+  isGameOver!: boolean;
+  /**
+   * Network ids: one per entity, in creation order, reset with the scene.
+   * `entityById` looks one up among the live entities.
+   */
+  nextNetId!: number;
+  entitiesById!: Map<number, Entity>;
+  /** A network id the next entity constructed takes instead of the next free one. See `spawn`. */
+  pendingNetId!: number | null;
+  /** Ids a replica hands to entities only it has (negative, so they never meet the server's). */
+  nextLocalNetId!: number;
+  /**
+   * The network ids the scene's own objects were built with, and a hash of
+   * their actor names in order. A client checks the server's against its
+   * own: the same scene module must build the same entities.
+   */
+  sceneNetIds!: number[];
+  sceneSignature!: number;
+  sceneBuilt!: boolean;
+  /**
+   * Each scene-built entity's replicated state as it was built, by id.
+   * A joining client is seeded with it rather than sent the level it has
+   * just built itself.
+   */
+  sceneBaseline!: Map<number, Baseline> | null;
+  /**
+   * A replica shows a simulation it does not run: a client of a server.
+   * Set by `NetClient`. Its ticks sample input and hand it to the
+   * connection; entities, scene simulation hooks and physics do not run.
+   */
+  replica!: boolean;
+  /** The connection, while this game is a client. */
+  net!: NetClient | null;
+  /**
+   * How much the net layer logs: the `net_log` cvar's home, kept on the
+   * game so it survives connecting and disconnecting.
+   */
+  netLogLevel!: number;
+  /**
+   * The players: the local one, and on a server one per connection. See
+   * core/players.ts.
+   */
+  players!: Players;
+  /**
+   * Things the simulation says happened that presentation should show: a
+   * hit, a death, a footstep. Raised in `fixedUpdate`, delivered after
+   * the frame's ticks, and on a server sent to the clients they concern.
+   * See core/events.ts.
+   */
+  events!: WorldEvents;
+  /**
+   * State outside entities that snapshots carry, by key. Belongs to the
+   * scene: cleared whenever one loads. See `trackState`.
+   */
+  trackedState!: Map<string, TrackedState>;
+  /**
+   * While true the engine loop stops simulating — no physics, no entity or
+   * camera updates — but keeps drawing, so the frozen frame stays visible
+   * under overlays like the settings menu. Toggle it directly; the settings
+   * menu's Paused row does. A game that replaces the engine loop honours it
+   * itself.
+   */
+  paused!: boolean;
+  /**
+   * The mounted settings menu, if the game created one. Set by the menu's
+   * constructor; scene UI reaches it through the 'settings' button action.
+   */
+  settings!: SettingsMenu | null;
+  /**
+   * The scene's ground-to-render projection, or null for a view straight
+   * down at the plane. Set from `world.projection` when a scene loads.
+   */
+  projection!: Projection | null;
+  sceneManager!: SceneManager;
+  lastTime!: number;
+  /** rAF handle, so the loop can be cancelled by destroy(). */
+  frameHandle!: number | null;
+  running!: boolean;
+
+  constructor(canvas: HTMLCanvasElement | null, options: M2DOptions = {}) {
     this.options = { ...defaultOptions, ...options };
     this.constructorOptions = options;
-    /** The world size the game was made with, which a scene without its own falls back to. */
     this.defaultWorldSize = { width: this.options.worldWidth, height: this.options.worldHeight };
-    /**
-     * True for a game with no display: the simulation only. See
-     * core/headless.js and `#initHeadless`.
-     */
     this.headless = this.options.headless === true;
-    /** The levels the models are built at, and the one shown. See core/quality.js. */
     this.quality = new Quality(this.options.quality);
-    /**
-     * True when the world is being edited rather than played. One
-     * authoritative flag the tick, the hooks, input routing and cvar
-     * persistence all consult; see the `editMode` option.
-     */
     this.editMode = this.options.editMode === true;
-    /** Whether tool entities (triggers, spawn points) draw in play: the `r_showtools` cvar. The editor always shows them. */
     this.showTools = false;
-    /** Whether the baked navmesh draws over the ground: the `r_shownav` cvar. */
     this.showNav = false;
-    /** Whether entities outside the view are skipped in the 2D draw pass: the `r_cull` cvar. See core/viewCull.js. */
     this.cullEntities = true;
-    /**
-     * Edit mode draws on demand: when something said the picture changed
-     * (`invalidate`), and otherwise at `EDIT_IDLE_FPS`. See `update`.
-     */
     this.invalidated = true;
     this.lastEditDraw = -Infinity;
-    /**
-     * Whether edit mode draws on demand (the default) or every frame like
-     * play — an editor's power-saving switch.
-     */
     this.drawOnDemand = true;
     if (this.headless) {
       if (canvas) throw new Error('M2D headless: pass null for the canvas; a headless game has no display');
@@ -282,170 +665,91 @@ export class M2D {
       this.#initHeadless();
       return;
     }
-    
+
+    if (!canvas) throw new Error('M2D: a game needs a canvas to draw on, unless it is headless');
     // Initialize renderer backend and its screen-space (UI) view.
     this.canvas = canvas;
     // A 3D frame is many passes over many pixels; half of native is the
     // sane default and the menu is right there for more. 2D keeps native.
     if (!('resolution' in options) && (this.options.dimensions ?? 2) === 3) this.options.resolution = 0.5;
-    /** What the world is rendered at. @type {import('./viewport.ts').Resolution} */
     this.resolution = this.options.resolution;
     this.aspectMode = this.options.aspectMode;
-    /** Listeners registered on window/document, torn down by destroy(). */
     this.resizeListeners = [];
-    /** Callbacks invoked after every viewport change. */
     this.onResizeHandlers = new Set();
-    /**
-     * Scene-independent UI drawn above everything: the screen stack and the
-     * debug layer. Set up after the renderer, since it needs UI sizes.
-     * @type {ScreenStack}
-     */
-    this.ui = null;
-    /** Set by a resize event, applied at the top of the next frame. */
     this.pendingResize = false;
 
-    /**
-     * The sizes everything renders at. A headless game's is a guard that
-     * throws on read, as every presentation field here is; see
-     * `#initHeadless`.
-     * @type {import('./viewport.ts').Viewport}
-     */
     this.viewport = this.#computeViewport();
-    /** @type {import('./renderers/baseRenderer.ts').BaseRenderer} */
     this.renderer = this.#initRenderer(canvas, this.#rendererOption());
     // A 3D renderer draws the HUD through a 2D backend of its own, on a
     // canvas laid over the world; see WebGPURenderer.
-    /** @type {UIRenderer} */
     this.uiRenderer = new UIRenderer(this.renderer.uiBackend ?? this.renderer);
 
-    /**
-     * Design tokens every UI element resolves against. Elements reach it by
-     * walking to the root rather than holding a copy, so replacing this
-     * restyles the whole game on the next frame.
-     * @type {Theme}
-     */
     this.theme = this.options.theme instanceof Theme
       ? this.options.theme
-      : createTheme(this.options.theme);
+      : createTheme(this.options.theme ?? {});
 
-    /**
-     * UI tweens: screen transitions, staggered menus, per-state micro
-     * animation. Ticked outside the pause gate, so a menu over a frozen
-     * game still animates. See `ui/motion.ts`.
-     * @type {MotionManager}
-     */
     this.motion = new MotionManager(this);
 
-    /**
-     * Engine-level UI above the scene: a stack of screens (pause, settings,
-     * dialogs) plus a debug layer that outlives scene switches. Push a
-     * screen over a live game rather than switching to a menu scene, which
-     * would unload it. See `ui/screenStack.ts`.
-     */
     this.ui = new ScreenStack(this);
 
-    if (this.options.performanceStats !== false) {
-      // The debug layer, not the scene's container: a readout cleared and
-      // rebuilt on every scene switch, and hit-tested alongside game UI,
-      // was never what anyone wanted.
-      this.stats = this.ui.debug.add(new PerformanceStats({
-        x: 16, y: -16, anchor: 'bottom-left', pivot: 'bottom-left'
-      }));
-    }
+    // The debug layer, not the scene's container: a readout cleared and
+    // rebuilt on every scene switch, and hit-tested alongside game UI,
+    // was never what anyone wanted.
+    this.stats = this.options.performanceStats !== false
+      ? this.ui.debug.add(new PerformanceStats({ x: 16, y: -16, anchor: 'bottom-left', pivot: 'bottom-left' }))
+      : null;
 
     // A 3D game looks through a different camera: an eye and a projection
     // rather than a window onto a plane. Same lifecycle, same call sites.
-    /** @type {Camera|Camera3D} */
     this.camera = this.renderer.dimensions === 3
       ? new Camera3D(this.viewport.viewWidth, this.viewport.viewHeight)
-      : new Camera(this.viewport.viewWidth, this.viewport.viewHeight, {
-        worldWidth: this.options.worldWidth,
-        worldHeight: this.options.worldHeight,
-        lerp: 0.1
-      });
+      : new Camera(this.viewport.viewWidth, this.viewport.viewHeight, { lerp: 0.1 });
 
-    /**
-     * Extra live views of the world from `addView`: an editor's side
-     * viewports, each a canvas and a camera of its own over the same
-     * running scene. Empty for a game that never asks.
-     * @type {Array<{canvas: HTMLCanvasElement, camera: object, dimensions: number}>}
-     */
     this.views = [];
 
-    /**
-     * Annotations drawn *on* the world rather than in it: debug geometry
-     * (ranges, target dots, facing vectors) and world-anchored readouts.
-     * Submitted in world coordinates, rasterized in the overlay pass at
-     * display resolution, so they stay sharp however coarse the world's
-     * render resolution is. See ui/worldOverlay.ts.
-     */
-    /** @type {WorldOverlay} */
     this.worldOverlay = new WorldOverlay(this);
 
     if (this.options.autoResize) this.#watchDisplaySize();
 
     this.#initSimulation();
 
-    /**
-     * Keyboard, mouse, touch and pen, and everything derived from them:
-     * gestures, hit testing and the pointer-lock cursor. The engine
-     * registers no other input listener anywhere. See core/input/.
-     * @type {InputManager}
-     */
     this.input = new InputManager(this, {
       pointerLock: this.options.pointerLock,
       preventDefault: this.options.preventDefaultKeys,
       gamepad: this.options.gamepad
     });
 
-    /**
-     * Decoded images by URL, kept for the game's life: a level entered a
-     * second time pays for its art once. See core/imageCache.ts.
-     * @type {ImageCache}
-     */
     this.imageCache = new ImageCache();
 
     // Before the cvars: `s_music` and `s_effects` are the view onto its
     // live volumes, and a saved volume is replayed as they are registered.
-    /** @type {SoundManager} */
     this.soundManager = new SoundManager();
 
-    /**
-     * Console variables: every engine knob with a name, a type and a
-     * description, plus whatever the game registers. The settings menu reads
-     * and writes these; so does the developer console. See console/cvars.ts.
-     * @type {CVarRegistry}
-     */
     this.cvars = new CVarRegistry({
       saveId: this.options.saveId ?? defaultSaveId(),
       // Editing is not playing: cvar changes made while editing live for
       // the session and never reach the player's persisted settings.
       ...(this.editMode && { storage: null })
     });
-    /** Console commands over those cvars and the engine. @type {CommandRegistry} */
     this.commands = new CommandRegistry(this.cvars);
     registerBuiltins(this.commands, this);
     this.#registerEngineCvars();
 
-    /**
-     * The developer console, mounted in the debug layer. Opens with
-     * backquote. @type {DevConsole|null}
-     */
     this.console = this.options.devConsole !== false ? new DevConsole(this) : null;
 
     // The readout's own hotkey, registered once the input system exists.
     // Consuming the press is also what keeps the browser from acting on it:
-    // bare F3 opens the find bar otherwise. See core/input/keyboard.js.
+    // bare F3 opens the find bar otherwise. See core/input/keyboard.ts.
     const statsKey = this.options.performanceStatsHotkey;
-    if (this.stats && statsKey) {
+    const stats = this.stats;
+    if (stats && statsKey) {
       this.statsHotkey = this.input.on('keydown', (event) => {
         if (event.code !== statsKey) return;
-        this.stats.toggle();
+        stats.toggle();
         event.consume();
       }, { band: 'overlay' });
     }
 
-    /** @type {LayerManager} */
     this.layers = new LayerManager();
     this.layers.setGame(this);
   }
@@ -455,13 +759,7 @@ export class M2D {
    * clocks, the generator, physics, the entity set and the scenes. Shared
    * by a displayed game and a headless one, so the two cannot drift apart.
    */
-  #initSimulation() {
-    /**
-     * The clocks and the scheduler: game time (pauses, scales) and wall
-     * time (does neither), plus `after` / `every` timers measured against
-     * them. Ticked once per frame at the top of `update`. See core/time.js.
-     * @type {Time}
-     */
+  #initSimulation(): void {
     this.time = new Time({
       scale: this.constructorOptions.physicsTimeScale ?? this.options.timeScale,
       fixedTimestep: this.options.fixedTimestep,
@@ -469,41 +767,17 @@ export class M2D {
       maxDelta: MAX_FRAME_DELTA
     });
 
-    /**
-     * Seeded random numbers for simulation code. Reseeded on every scene
-     * load and `reset()`. See core/rng.js.
-     * @type {Rng}
-     */
     this.rng = new Rng(this.options.seed);
 
-    /**
-     * The game's own UI widgets, by name: what a level's `hud` or a UI
-     * scene's `elements` place with `{ "type": "component", "component":
-     * name }`. See `registerUIComponent`.
-     * @type {Map<string, import('./scene.ts').UIComponentFactory>}
-     */
     this.uiComponents = new Map();
 
-    /**
-     * Painting of the game's own behind a UI scene, by name: what a
-     * `backdrop` element's `layers` list. See `registerBackdropLayer`.
-     * @type {Map<string, () => import('./ui/backdrop.ts').BackdropLayer>}
-     */
     this.backdropLayers = new Map();
 
-    /**
-     * Named input actions (`menu`, `interact`) to the keys that perform
-     * them, from the project's `input.actions`: what rules fire on and
-     * the settings menu rebinds. Read against a tick's snapshot. See
-     * core/input/actions.js.
-     * @type {InputActions}
-     */
     this.actions = new InputActions(this.options.actions ?? {}, {
       // A player's rebinding is theirs, per game; an edited or headless game keeps none.
       storageKey: this.editMode || this.headless ? null : `m2d.actions:${this.options.saveId ?? defaultSaveId()}`
     });
 
-    /** The player's choices, from the project's `choices`. See core/choices.ts. @type {Choices} */
     this.choices = new Choices(this.options.choices ?? {}, {
       storageKey: this.editMode || this.headless ? null : `m2d.choices:${this.options.saveId ?? defaultSaveId()}`,
       onChange: (name, value) => {
@@ -515,145 +789,43 @@ export class M2D {
       }
     });
 
-    /**
-     * The simulation. Games and actors reach physics only through this; see
-     * core/physics/index.ts for the contract it implements. It shares the
-     * engine clock: the step settings, the time scale and the accumulator
-     * are `game.time`'s, and the loop steps it once per tick from
-     * `fixedUpdate`.
-     * @type {import('./physics/index.ts').PhysicsWorld}
-     */
     this.physics = createPhysicsWorld({
       clock: this.time,
       interpolate: this.options.interpolatePhysics,
       dimensions: this.options.dimensions ?? 2
     });
-    /**
-     * The project's collision layers (the `layers` option), name to bit;
-     * `none` is the engine's own and is 0. See core/collisionLayers.ts.
-     * @type {CollisionLayers}
-     */
     this.collisionLayers = new CollisionLayers(this.options.layers ?? []);
-    /**
-     * Navigation over the scene's baked navmesh: `findPath` for the player
-     * and NPCs alike, per project-declared agent profile. Empty until a
-     * level with `assets.navmeshes` loads. See core/nav/nav.ts.
-     * @type {Nav}
-     */
     this.nav = new Nav(this, { navAreas: this.options.navAreas, navAgents: this.options.navAgents });
 
-    /** @type {Set<import('./entity.ts').Entity>} */
     this.entities = new Set();
     this.player = null;
-    /** @type {Registry<import('./builtins.ts').ActorClass>} */
     this.actors = new Registry(BUILTIN_ACTORS);
-    /**
-     * Ready-made prefab entries games and kits offer; see registerPrefabTemplate.
-     * @type {Registry}
-     */
     this.prefabTemplates = new Registry();
-    /**
-     * Constraint classes a scene may attach by name: what the game
-     * registered with `registerConstraint`, and behind them the engine's own
-     * (`core/builtins.ts`), so a scene may name `Hover` without the game
-     * having to know. The game's registration wins for a shared name.
-     * @type {Registry<import('./builtins.ts').ConstraintClass>}
-     */
     this.constraintTypes = new Registry(BUILTIN_CONSTRAINTS);
-    /**
-     * Assets the game owns, by uid. Empty until `loadAssets`; a game whose
-     * scenes declare everything inline never needs it. See `assets.js`.
-     * @type {AssetDatabase}
-     */
     this.assets = new AssetDatabase();
-    /** @type {boolean} */
     this.isGameOver = false;
-    /**
-     * Network ids: one per entity, in creation order, reset with the scene.
-     * `entityById` looks one up among the live entities.
-     * @type {number}
-     */
     this.nextNetId = 1;
-    /** @type {Map<number, import('./entity.ts').Entity>} */
     this.entitiesById = new Map();
-    /** A network id the next entity constructed takes instead of the next free one. See `spawn`. @type {number|null} */
     this.pendingNetId = null;
-    /** Ids a replica hands to entities only it has (negative, so they never meet the server's). */
     this.nextLocalNetId = -1;
-    /**
-     * The network ids the scene's own objects were built with, and a hash of
-     * their actor names in order. A client checks the server's against its
-     * own: the same scene module must build the same entities.
-     */
     this.sceneNetIds = [];
     this.sceneSignature = 0;
     this.sceneBuilt = false;
-    /**
-     * Each scene-built entity's replicated state as it was built, by id.
-     * A joining client is seeded with it rather than sent the level it has
-     * just built itself. @type {Map<number, object>|null}
-     */
     this.sceneBaseline = null;
-    /**
-     * A replica shows a simulation it does not run: a client of a server.
-     * Set by `NetClient`. Its ticks sample input and hand it to the
-     * connection; entities, scene simulation hooks and physics do not run.
-     * @type {boolean}
-     */
     this.replica = false;
-    /** The connection, while this game is a client. @type {import('../net/client.ts').NetClient|null} */
     this.net = null;
-    /**
-     * How much the net layer logs: the `net_log` cvar's home, kept on the
-     * game so it survives connecting and disconnecting.
-     */
     this.netLogLevel = 1;
-    /**
-     * The players: the local one, and on a server one per connection. See
-     * core/players.ts. @type {Players}
-     */
     this.players = new Players(this);
-    /**
-     * Things the simulation says happened that presentation should show: a
-     * hit, a death, a footstep. Raised in `fixedUpdate`, delivered after
-     * the frame's ticks, and on a server sent to the clients they concern.
-     * See core/events.ts.
-     * @type {WorldEvents}
-     */
     this.events = new WorldEvents(this);
-    /**
-     * State outside entities that snapshots carry, by key. Belongs to the
-     * scene: cleared whenever one loads. See `trackState`.
-     * @type {Map<string, import('./snapshot.ts').TrackedState>}
-     */
     this.trackedState = new Map();
-    /**
-     * While true the engine loop stops simulating — no physics, no entity or
-     * camera updates — but keeps drawing, so the frozen frame stays visible
-     * under overlays like the settings menu. Toggle it directly; the settings
-     * menu's Paused row does. A game that replaces the engine loop honours it
-     * itself.
-     */
     this.paused = false;
-    /**
-     * The mounted settings menu, if the game created one. Set by the menu's
-     * constructor; scene UI reaches it through the 'settings' button action.
-     * @type {import('./ui/settingsMenu.ts').SettingsMenu|null}
-     */
     this.settings = null;
-    /**
-     * The scene's ground-to-render projection, or null for a view straight
-     * down at the plane. Set from `world.projection` when a scene loads.
-     * @type {import('./projection.ts').Projection|null}
-     */
     this.projection = null;
-    /** @type {SceneManager} */
     this.sceneManager = new SceneManager(this);
 
     this.update = this.update.bind(this);
     this.fixedUpdate = this.fixedUpdate.bind(this);
     this.lastTime = 0;
-    /** rAF handle, so the loop can be cancelled by destroy(). */
     this.frameHandle = null;
     this.running = false;
   }
@@ -661,23 +833,20 @@ export class M2D {
   /**
    * A headless game's stand-ins for presentation. Each guard throws on
    * first use, naming itself; sound is silent; input is fed by a snapshot
-   * source. See core/headless.js.
+   * source. See core/headless.ts.
    */
-  #initHeadless() {
+  #initHeadless(): void {
     this.canvas = null;
     this.resizeListeners = [];
     this.pendingResize = false;
-    for (const name of ['viewport', 'renderer', 'uiRenderer', 'theme', 'motion', 'ui', 'camera',
-      'worldOverlay', 'layers', 'cvars', 'commands', 'console', 'onResizeHandlers']) {
-      this[name] = presentationGuard(`game.${name}`);
-    }
+    Object.assign(this, Object.fromEntries(PRESENTATION.map((name) => [name, presentationGuard(`game.${name}`)])));
     this.stats = null;
     this.input = createHeadlessInput();
-    this.soundManager = new SilentSound();
+    this.soundManager = createSilentSound();
   }
 
   /** The `renderer` option, defaulting by dimension when the game did not choose. */
-  #rendererOption() {
+  #rendererOption(): string | RendererClass | BaseRenderer {
     if ('renderer' in (this.constructorOptions || {})) return this.options.renderer;
     return (this.options.dimensions ?? 2) === 3 ? DEFAULT_RENDERER_3D : DEFAULT_RENDERER;
   }
@@ -687,7 +856,7 @@ export class M2D {
    * backends have no mesh and the 3D one has no sprite, so a mismatch is
    * caught here with the line that fixes it rather than at the first draw.
    */
-  #checkRendererDimension(renderer) {
+  #checkRendererDimension(renderer: GameRenderer): void {
     const wanted = this.options.dimensions ?? 2;
     const has = renderer.dimensions ?? 2;
     if (has === wanted) return;
@@ -698,7 +867,7 @@ export class M2D {
     throw new Error(`M2D: the '${name}' renderer draws in ${has}D but the game runs ${wanted}D physics — ${fix}`);
   }
 
-  #initRenderer(canvas, selection) {
+  #initRenderer(canvas: HTMLCanvasElement, selection: string | RendererClass | BaseRenderer): GameRenderer {
     const size = {
       width: this.options.width,
       height: this.options.height,
@@ -724,7 +893,7 @@ export class M2D {
    * convention the completion is built around: `r_` render, `g_` game,
    * `cl_` client-side presentation, `net_` the connection.
    */
-  #registerEngineCvars() {
+  #registerEngineCvars(): void {
     const cvars = this.cvars;
 
     cvars.register('r_resolution', {
@@ -743,7 +912,7 @@ export class M2D {
       persist: true,
       description: 'Letterbox keeps the designed view; expand reveals more world',
       get: () => this.aspectMode,
-      set: (value) => this.setAspectMode(value)
+      set: (value) => this.setAspectMode(value as AspectMode)
     });
 
     cvars.register('r_worldfilter', {
@@ -753,7 +922,7 @@ export class M2D {
       persist: true,
       description: 'How the world is filtered when upscaled; nearest keeps pixel art crisp',
       get: () => this.worldFilter,
-      set: (value) => this.setWorldFilter(value)
+      set: (value) => this.setWorldFilter(value as Filter)
     });
 
     cvars.register('r_fullscreen', {
@@ -808,7 +977,7 @@ export class M2D {
     if (this.renderer.effects) {
       // The 3D post stack, one switch each; the scene sets the strengths.
       const effects = this.renderer.effects;
-      const toggles = [
+      const toggles: Array<[name: string, key: keyof typeof effects, description: string]> = [
         ['r_taa', 'taa', 'Temporal anti-aliasing'],
         ['r_ao', 'ao', 'Ambient occlusion'],
         ['r_dof', 'dof', 'Depth of field, where the scene focuses'],
@@ -845,7 +1014,7 @@ export class M2D {
     });
 
     if (this.quality.declared && this.options.offerQuality) {
-      const axes = [['r_textures', 'textures', 'Texture quality: the largest texture a model keeps'], ['r_models', 'models', 'Model quality: the most triangles a model keeps up close']];
+      const axes: Array<[name: string, axis: QualityAxis, description: string]> = [['r_textures', 'textures', 'Texture quality: the largest texture a model keeps'], ['r_models', 'models', 'Model quality: the most triangles a model keeps up close']];
       for (const [name, axis, description] of axes.filter(([, axis]) => this.quality.levels(axis).length)) {
         cvars.register(name, {
           type: 'string',
@@ -853,7 +1022,7 @@ export class M2D {
           default: this.quality.choice[axis],
           persist: true,
           description,
-          get: () => this.quality.choice[axis],
+          get: () => this.quality.choice[axis]!,
           set: (value) => {
             this.quality.set(axis, value);
             this.sceneManager?.currentScene?.props?.requality();
@@ -869,8 +1038,8 @@ export class M2D {
         default: 'medium',
         persist: true,
         description: 'Shadow quality: cascades and map sizes for the sun, how many spot lights cast',
-        get: () => this.renderer.shadowQuality,
-        set: (value) => this.renderer.setShadowQuality(value)
+        get: () => this.renderer.shadowQuality!,
+        set: (value) => this.renderer.setShadowQuality!(value as NonNullable<GameRenderer['shadowQuality']>)
       });
     }
 
@@ -930,14 +1099,15 @@ export class M2D {
       }
     });
 
-    if (this.stats) {
+    const stats = this.stats;
+    if (stats) {
       cvars.register('cl_showfps', {
         type: 'boolean',
         default: true,
         persist: true,
         description: 'The frame-rate readout',
-        get: () => this.stats.visible,
-        set: (value) => { this.stats.visible = value; }
+        get: () => stats.visible,
+        set: (value) => { stats.visible = value; }
       });
 
       cvars.register('cl_showpos', {
@@ -945,8 +1115,8 @@ export class M2D {
         default: true,
         persist: true,
         description: 'The player\'s position in the readout, as `teleport` takes it',
-        get: () => this.stats.showPosition,
-        set: (value) => { this.stats.showPosition = value; }
+        get: () => stats.showPosition,
+        set: (value) => { stats.showPosition = value; }
       });
 
       cvars.register('cl_statsexpanded', {
@@ -954,8 +1124,8 @@ export class M2D {
         default: false,
         persist: true,
         description: 'Expand the readout into the full counter list (F3)',
-        get: () => this.stats.expanded,
-        set: (value) => { this.stats.expanded = value; }
+        get: () => stats.expanded,
+        set: (value) => { stats.expanded = value; }
       });
     }
   }
@@ -963,11 +1133,11 @@ export class M2D {
   // === Display lifecycle ===
 
   /** Resolve the current display state into a viewport. */
-  #computeViewport() {
+  #computeViewport(): Viewport {
     const dpr = typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1;
     return computeViewport({
-      displayWidth: this.canvas.clientWidth,
-      displayHeight: this.canvas.clientHeight,
+      displayWidth: this.canvas!.clientWidth,
+      displayHeight: this.canvas!.clientHeight,
       designWidth: this.options.width,
       designHeight: this.options.height,
       pixelRatio: dpr,
@@ -985,14 +1155,14 @@ export class M2D {
    * unavailable. `fullscreenchange` is observed too because entering
    * fullscreen can change the pixel ratio without changing the CSS size.
    */
-  #watchDisplaySize() {
+  #watchDisplaySize(): void {
     if (typeof window === 'undefined') return;
 
     const schedule = () => { this.pendingResize = true; };
 
     if (typeof ResizeObserver !== 'undefined') {
       const observer = new ResizeObserver(schedule);
-      observer.observe(this.canvas);
+      observer.observe(this.canvas!);
       this.resizeListeners.push(() => observer.disconnect());
     } else {
       window.addEventListener('resize', schedule);
@@ -1005,7 +1175,7 @@ export class M2D {
     // A matchMedia query on the current ratio fires exactly when the ratio
     // leaves it (moving the window to another monitor, zooming the page).
     if (typeof window.matchMedia === 'function') {
-      let query = null;
+      let query: MediaQueryList | null = null;
       const watchRatio = () => {
         query?.removeEventListener?.('change', onChange);
         const dpr = window.devicePixelRatio || 1;
@@ -1024,7 +1194,7 @@ export class M2D {
    * Safe to call at any time; the engine coalesces display events and calls
    * this at the top of a frame so a resize never lands mid-draw.
    */
-  resize(force = false) {
+  resize(force = false): void {
     this.pendingResize = false;
     const viewport = this.#computeViewport();
     // Dropping no-op resizes also breaks the feedback loop a ResizeObserver
@@ -1049,11 +1219,9 @@ export class M2D {
 
   /**
    * Subscribe to viewport changes, for HUD and layout code that has to
-   * recompute positions itself.
-   * @param {(width: number, height: number, viewport: object) => void} handler
-   * @returns {() => void} Unsubscribe
+   * recompute positions itself. Returns the unsubscribe.
    */
-  onResize(handler) {
+  onResize(handler: (width: number, height: number, viewport: Viewport) => void): () => void {
     this.onResizeHandlers.add(handler);
     return () => this.onResizeHandlers.delete(handler);
   }
@@ -1066,12 +1234,11 @@ export class M2D {
    * game's design size, so lowering the resolution makes the world coarser,
    * never wider. The UI is unaffected and stays at display resolution.
    *
-   * @param {'native'|number|{width?: number, height: number}} resolution -
-   *   'native' to match the display, a `{width, height}` preset for an
+   * @param resolution - 'native' to match the display, a `{width, height}` preset for an
    *   absolute surface, or a scale factor as a fraction of native (0.5
    *   renders at half the linear resolution this display would show).
    */
-  setResolution(resolution) {
+  setResolution(resolution: Resolution): void {
     this.resolution = resolution;
     this.resize(true);
   }
@@ -1081,15 +1248,14 @@ export class M2D {
    * resolution to the screen. `'nearest'` keeps pixel art crisp; `'linear'`
    * (the default) smooths it. Only visible below `'native'`, where there is
    * something to upscale.
-   * @param {'linear'|'nearest'} filter
    */
-  setWorldFilter(filter) {
+  setWorldFilter(filter: Filter): void {
     this.options.worldFilter = filter;
     this.renderer.setWorldFilter(filter);
   }
 
-  /** The filter the world is upscaled with. @type {'linear'|'nearest'} */
-  get worldFilter() {
+  /** The filter the world is upscaled with. */
+  get worldFilter(): Filter {
     return this.renderer.worldFilter;
   }
 
@@ -1097,9 +1263,8 @@ export class M2D {
    * Choose what happens when the display's aspect ratio differs from the
    * design aspect: 'letterbox' (bars, nothing extra revealed) or 'expand'
    * (the view widens and more world becomes visible).
-   * @param {import('./viewport.ts').AspectMode} mode
    */
-  setAspectMode(mode) {
+  setAspectMode(mode: AspectMode): void {
     this.aspectMode = mode;
     this.resize(true);
   }
@@ -1110,30 +1275,27 @@ export class M2D {
    * asks for their parent; a canvas alone on the screen would leave the HUD
    * behind.
    */
-  get fullscreenElement() {
-    return this.renderer.fullscreenElement ?? this.canvas;
+  get fullscreenElement(): HTMLElement {
+    return this.renderer.fullscreenElement ?? this.canvas!;
   }
 
   /** Whether the game is currently the fullscreen element. */
-  get isFullscreen() {
+  get isFullscreen(): boolean {
     return typeof document !== 'undefined' && document.fullscreenElement === this.fullscreenElement;
   }
 
-  /**
-   * Enter fullscreen. The resize lifecycle handles the rest.
-   * @returns {Promise<void>}
-   */
-  async requestFullscreen() {
+  /** Enter fullscreen. The resize lifecycle handles the rest. */
+  async requestFullscreen(): Promise<void> {
     await this.fullscreenElement.requestFullscreen?.();
   }
 
   /** Leave fullscreen if this canvas is the fullscreen element. */
-  async exitFullscreen() {
+  async exitFullscreen(): Promise<void> {
     if (this.isFullscreen) await document.exitFullscreen?.();
   }
 
   /** Enter fullscreen if not in it, otherwise leave. */
-  async toggleFullscreen() {
+  async toggleFullscreen(): Promise<void> {
     if (this.isFullscreen) await this.exitFullscreen();
     else await this.requestFullscreen();
   }
@@ -1143,7 +1305,7 @@ export class M2D {
    * and input listeners, audio, the renderer's GPU resources and the current
    * scene. After this the instance is inert and holds nothing global.
    */
-  destroy() {
+  destroy(): void {
     if (this.headless) {
       this.running = false;
       this.time.clear();
@@ -1168,7 +1330,7 @@ export class M2D {
     this.motion?.destroy();
     // 2D views own a renderer each; 3D view resources go down with the
     // renderer itself below.
-    for (const view of this.views.splice(0)) view.renderer?.destroy();
+    for (const view of this.views.splice(0)) if (view.dimensions === 2) view.renderer.destroy();
     this.worldOverlay.destroy();
     this.input.destroy();
     this.soundManager.destroy();
@@ -1186,20 +1348,18 @@ export class M2D {
    * element, positioned from the element's `x`, `y` and `anchor` (passed
    * in `element`). Presentation: a headless game never calls it. A scene
    * naming a component nobody registered is refused at load.
-   * @param {string} name
-   * @param {(scene: import('./scene.ts').Scene, element: object) => import('./ui/uiElement.ts').UIElement} make
    */
-  registerUIComponent(name, make) {
+  registerUIComponent(name: string, make: UIComponentFactory): void {
     this.uiComponents.set(name, make);
   }
 
   /** Alias of `registerUIComponent`, kept for published callers. */
-  registerHudComponent(name, make) {
+  registerHudComponent(name: string, make: UIComponentFactory): void {
     this.registerUIComponent(name, make);
   }
 
   /** Alias of `uiComponents`, kept for published callers. */
-  get hudComponents() {
+  get hudComponents(): Map<string, UIComponentFactory> {
     return this.uiComponents;
   }
 
@@ -1211,20 +1371,18 @@ export class M2D {
    * `{ draw(paint, frame), update?(deltaTime, frame) }` (see
    * `ui/backdrop.ts`), so two scenes never share one's state. A scene
    * naming a layer nobody registered is refused at load.
-   * @param {string} name
-   * @param {() => {draw: Function, update?: Function}} make
    */
-  registerBackdropLayer(name, make) {
+  registerBackdropLayer(name: string, make: () => BackdropLayer): void {
     this.backdropLayers.set(name, make);
   }
 
   /**
-   * @param {string} type - The name scenes use.
-   * @param {Function} ActorClass
-   * @param {{origin?: 'game'|'kit'}} [options] - Who is registering, for the
-   *   editor's catalog; a library of reusable pieces passes 'kit'.
+   * Make an actor available to scene files.
+   * @param type - The name scenes use.
+   * @param options.origin - Who is registering, for the editor's catalog; a
+   *   library of reusable pieces passes 'kit'.
    */
-  registerActor(type, ActorClass, { origin = 'game' } = {}) {
+  registerActor(type: string, ActorClass: ActorClass, { origin = 'game' }: Registration = {}): void {
     this.actors.set(type, ActorClass, origin);
   }
 
@@ -1235,11 +1393,8 @@ export class M2D {
    * would stand under the scene's `prefabs` and `dimensions` is the one
    * dimension it fits, left out for a template that fits both. The game
    * plays none of it: a scene that took the copy carries its own.
-   * @param {string} name
-   * @param {{description: string, dimensions?: 2|3, prefab: Object}} template
-   * @param {{origin?: 'game'|'kit'}} [options]
    */
-  registerPrefabTemplate(name, template, { origin = 'game' } = {}) {
+  registerPrefabTemplate(name: string, template: PrefabTemplate, { origin = 'game' }: Registration = {}): void {
     this.prefabTemplates.set(name, template, origin);
   }
 
@@ -1251,10 +1406,9 @@ export class M2D {
    * validates against it and an editor reads it to draw an inspector. A
    * constraint's callbacks are not in `params` and stay the actor's job.
    *
-   * @param {string} type - The name scenes use, conventionally the class name.
-   * @param {typeof import('./constraint.ts').Constraint} ConstraintClass
+   * @param type - The name scenes use, conventionally the class name.
    */
-  registerConstraint(type, ConstraintClass, { origin = 'game' } = {}) {
+  registerConstraint(type: string, ConstraintClass: ConstraintClass, { origin = 'game' }: Registration = {}): void {
     this.constraintTypes.set(type, ConstraintClass, origin);
   }
 
@@ -1266,20 +1420,18 @@ export class M2D {
    * registered first, so a prefab asset naming an unregistered actor
    * fails here rather than when some level eventually places one.
    *
-   * @param {object} manifest - A parsed manifest document.
-   * @returns {import('./assets.ts').AssetDatabase}
-   * @throws {import('./assets.ts').AssetManifestError}
+   * @param manifest - A parsed manifest document; one that is not valid
+   *   throws an `AssetManifestError`.
    */
-  loadAssets(manifest) {
+  loadAssets(manifest: unknown): AssetDatabase {
     return this.assets.load(manifest, { actors: this.actors });
   }
 
   /**
    * Install the game's intents, declared with `defineIntents`. Every player
    * gets a queue; the local one sends through `game.players.local.send`.
-   * @param {import('../net/intents.ts').IntentSet|null} intentSet
    */
-  registerIntents(intentSet) {
+  registerIntents(intentSet: IntentSet | null): void {
     this.players.useIntents(intentSet);
   }
 
@@ -1287,7 +1439,7 @@ export class M2D {
    * The whole simulation as it is now, to come back to with `restore`.
    * Taken between ticks. See core/snapshot.ts for what it holds.
    */
-  snapshot() {
+  snapshot(): GameSnapshot {
     return takeSnapshot(this);
   }
 
@@ -1296,7 +1448,7 @@ export class M2D {
    * ticks that follow, given the same input, are the ticks that followed
    * when it was taken.
    */
-  restore(snapshot) {
+  restore(snapshot: GameSnapshot): void {
     restoreSnapshot(this, snapshot);
   }
 
@@ -1305,11 +1457,8 @@ export class M2D {
    * counter, a director's queue. `save` returns a copy of it; `load` puts a
    * copy back. Registrations belong to the scene and are dropped when the
    * next one loads, so register in `onEnter`.
-   *
-   * @param {string} key
-   * @param {import('./snapshot.ts').TrackedState} hooks
    */
-  trackState(key, hooks) {
+  trackState(key: string, hooks: TrackedState): void {
     if (typeof hooks?.save !== 'function' || typeof hooks?.load !== 'function') {
       throw new Error('M2D trackState: needs { save, load } functions');
     }
@@ -1317,8 +1466,8 @@ export class M2D {
   }
 
   /** Hand out the next network id. The Entity constructor calls this. */
-  allocateNetId(entity) {
-    let id;
+  allocateNetId(entity: Entity): number {
+    let id: number;
     if (this.pendingNetId !== null) {
       id = this.pendingNetId;
       this.pendingNetId = null;
@@ -1332,13 +1481,13 @@ export class M2D {
   }
 
   /** The live entity with this network id, or null. */
-  entityById(id) {
+  entityById(id: number): Entity | null {
     const entity = this.entitiesById.get(id);
     return entity && this.entities.has(entity) ? entity : null;
   }
 
   /** Start network ids over. Scene setup and `reset()` call this. */
-  resetNetIds() {
+  resetNetIds(): void {
     this.nextNetId = 1;
     this.nextLocalNetId = -1;
     this.entitiesById.clear();
@@ -1352,18 +1501,18 @@ export class M2D {
    * Record the scene's own entities once they are built: their ids, and a
    * hash of `id:name;` in id order (FNV-1a over UTF-16 units).
    */
-  markSceneBuilt() {
+  markSceneBuilt(): void {
     this.sceneBuilt = true;
     this.sceneNetIds = [...this.entitiesById.keys()].filter((id) => id > 0).sort((a, b) => a - b);
     // What the build produced, which is also what a client joining later
-    // will have built for itself. See net/replication.js.
+    // will have built for itself. See net/replication.ts.
     this.sceneBaseline = new Map();
     for (const id of this.sceneNetIds) {
-      this.sceneBaseline.set(id, baselineOf(this.entitiesById.get(id)));
+      this.sceneBaseline.set(id, baselineOf(this.entitiesById.get(id)!));
     }
     let hash = 0x811c9dc5;
     for (const id of this.sceneNetIds) {
-      const text = `${id}:${this.entitiesById.get(id).name};`;
+      const text = `${id}:${this.entitiesById.get(id)!.name};`;
       for (let i = 0; i < text.length; i++) {
         hash ^= text.charCodeAt(i);
         hash = Math.imul(hash, 0x01000193) >>> 0;
@@ -1373,73 +1522,21 @@ export class M2D {
   }
 
   /**
-   * The collider a prefab's `shape` asks for, in two dimensions.
+   * The collider a prefab's `shape` asks for, in the world's dimension.
    *
    * Prefabs size every actor as a box, so `shape` only chooses which
    * collider that box is filled with: a circle takes its diameter from the
    * width, a capsule is the box it fits inside. Width and height are left
    * off the circle spec on purpose — `createCircle` derives both from the
    * radius, and passing them too would let a non-square prefab end up with
-   * a size that disagrees with its collider.
+   * a size that disagrees with its collider. A 3D box gains a `depth`,
+   * defaulting to its width so a cube needs only two numbers.
    */
-  #createBody2D({ x, y, width, height, material, physics }) {
-    if (physics.shape === 'circle') {
-      return this.physics.createCircle({ x, y, radius: width / 2, ...material });
-    }
-    if (physics.shape === 'capsule') {
-      return this.physics.createCapsule({ x, y, width, height, ...material });
-    }
-    return this.physics.createBox({ x, y, width, height, ...material });
-  }
-
-  /**
-   * The same, in three. A prefab's box gains a `depth`, defaulting to its
-   * width so a cube needs only two numbers, and the round shapes take a
-   * radius from the width exactly as their 2D counterparts do.
-   */
-  #createBody3D({ x, y, z, width, height, depth, material, physics }) {
-    const spec = { x, y, z, ...material };
-    if (physics.shape === 'sphere') {
-      return this.physics.createSphere({ ...spec, radius: width / 2 });
-    }
-    if (physics.shape === 'capsule') {
-      return this.physics.createCapsule({ ...spec, radius: width / 2, height });
-    }
-    if (physics.shape === 'cylinder') {
-      return this.physics.createCylinder({ ...spec, radius: width / 2, height });
-    }
-    return this.physics.createBox({ ...spec, width, height, depth: depth ?? width });
-  }
-
-  /**
-   * Build an entity from a registered actor, without adding it to the
-   * world. `game.spawn` is the one simulation code wants; this is the
-   * lower-level half, for a scene building its objects.
-   *
-   * @param {import('./scene.ts').EntitySpec} spec
-   * @returns {import('./entity.ts').Entity|null}
-   */
-  createEntity({
-    type, x, y, z = 0, width, height, depth, spritesheet = null, mesh, light, options = {}, physics = {}
-  }) {
-    const ActorClass = this.actors.get(type);
-    if (!ActorClass) {
-      console.error(`Actor type not registered: ${type}`);
-      return null;
-    }
-
-
-    // Prefabs size every actor as a box, so `shape` only changes which
-    // collider that box is filled with: a circle takes its diameter from the
-    // width, a capsule is the box it fits inside. Width and height are left
-    // off the circle spec on purpose — `createCircle` derives both from the
-    // radius, and passing them too would let a non-square prefab end up with
-    // a size that disagrees with its collider.
+  #createBody({ x, y, z, width, height, depth }: { x: number; y: number; z: number; width: number; height: number; depth?: number },
+    physics: NonNullable<EntitySpec['physics']>): PhysicsBody {
+    const world = this.physics;
     const material = {
       bodyType: physics.bodyType || 'dynamic',
-      ...(this.physics.dimensions === 3
-        ? physics.rotation && { rotation: physics.rotation }
-        : { angle: physics.angle || 0 }),
       lockRotation: physics.lockRotation || false,
       isSensor: physics.isSensor || false,
       friction: physics.friction || 0.1,
@@ -1450,13 +1547,42 @@ export class M2D {
       ...(physics.layer !== undefined && { category: this.collisionLayers.bit(physics.layer) }),
       ...(physics.collidesWith !== undefined && { mask: this.collisionLayers.mask(physics.collidesWith) })
     };
+
+    if (world.dimensions === 3) {
+      const spec = { x, y, z, ...(physics.rotation && { rotation: physics.rotation }), ...material };
+      if (physics.shape === 'sphere') return world.createSphere({ ...spec, radius: width / 2 });
+      if (physics.shape === 'capsule') return world.createCapsule({ ...spec, radius: width / 2, height });
+      if (physics.shape === 'cylinder') return world.createCylinder({ ...spec, radius: width / 2, height });
+      return world.createBox({ ...spec, width, height, depth: depth ?? width });
+    }
+
+    const spec = { x, y, angle: physics.angle || 0, ...material };
+    if (physics.shape === 'circle') return world.createCircle({ ...spec, radius: width / 2 });
+    if (physics.shape === 'capsule') return world.createCapsule({ ...spec, width, height });
+    return world.createBox({ ...spec, width, height });
+  }
+
+  /**
+   * Build an entity from a registered actor, without adding it to the
+   * world. `game.spawn` is the one simulation code wants; this is the
+   * lower-level half, for a scene building its objects.
+   * Null when no actor is registered under `type`.
+   */
+  createEntity({
+    type, x, y, z = 0, width, height, depth, spritesheet = null, mesh, light, options = {}, physics = {}
+  }: EntitySpec): Entity | null {
+    const ActorClass = this.actors.get(type);
+    if (!ActorClass) {
+      console.error(`Actor type not registered: ${type}`);
+      return null;
+    }
+
     // A footprint splits the collider from the drawn frame: the body is a
     // short box at the bottom of the object (the feet) and the sprite stands
     // above it. That is what lets a 3/4-view character walk behind a tree
     // whose trunk is the only solid part. `body.frame` carries the full
     // size and where it sits relative to the body, for the Entity
     // constructor to pick up. See Entity.frameOffset.
-    let bodyX = x;
     let bodyY = y;
     let bodyWidth = width;
     let bodyHeight = height;
@@ -1468,9 +1594,7 @@ export class M2D {
       frame = { width, height, offsetX: 0, offsetY: -(height - bodyHeight) / 2, headroom: physics.footprint.headroom ?? 0 };
     }
 
-    const body = this.physics.dimensions === 3
-      ? this.#createBody3D({ x: bodyX, y: bodyY, z, width: bodyWidth, height: bodyHeight, depth, material, physics })
-      : this.#createBody2D({ x: bodyX, y: bodyY, width: bodyWidth, height: bodyHeight, material, physics });
+    const body = this.#createBody({ x, y: bodyY, z, width: bodyWidth, height: bodyHeight, depth }, physics);
     if (frame) body.frame = frame;
 
     const entity = new ActorClass(
@@ -1513,7 +1637,7 @@ export class M2D {
     return entity;
   }
 
-  #sheetKey(sheet) {
+  #sheetKey(sheet: SpriteSheet | null): string | null {
     if (!sheet || this.headless) return null;
     for (const [key, value] of this.sceneManager.getCurrentScene()?.spriteSheets ?? []) {
       if (value === sheet) return key;
@@ -1524,27 +1648,14 @@ export class M2D {
   /**
    * Create an entity from a registered actor and put it in the world: the
    * way simulation code adds something at runtime that clients must see.
-   *
-   * @param {object} spec
-   * @param {string} spec.type - A registered actor name
-   * @param {number} spec.x - Centre, world units
-   * @param {number} spec.y
-   * @param {number} spec.width
-   * @param {number} spec.height
-   * @param {string|null} [spec.sprite] - A sprite sheet key of the current scene
-   * @param {string} [spec.animation] - The animation to start in
-   * @param {object} [spec.options] - Passed to the actor; plain data
-   * @param {object} [spec.physics] - Prefab physics keys
-   * @param {string|null} [spec.playerId] - The owning player
-   * @param {number} [spec.netId] - Take this network id (a client replaying a server's spawn)
    */
   spawn({
     type, x, y, z = 0, width, height, depth, mesh, light,
     sprite = null, animation, options = {}, physics = {}, playerId = null, netId
-  }) {
+  }: SpawnSpec): Entity {
     const sheet = sprite && !this.headless ? this.sceneManager.getCurrentScene()?.spriteSheets.get(sprite) ?? null : null;
     if (netId !== undefined) this.pendingNetId = netId;
-    let entity;
+    let entity: Entity | null;
     try {
       entity = this.createEntity({
         type, x, y, z, width, height, depth, mesh, light, spritesheet: sheet, options, physics
@@ -1553,8 +1664,8 @@ export class M2D {
       this.pendingNetId = null;
     }
     if (!entity) throw new Error(`M2D spawn: actor '${type}' is not registered`);
-    entity.spawnInfo.sprite = sprite;
-    entity.spawnInfo.animation = animation ?? null;
+    entity.spawnInfo!.sprite = sprite;
+    entity.spawnInfo!.animation = animation ?? null;
     if (animation) entity.setAnimation(animation);
     entity.playerId = playerId;
     this.entities.add(entity);
@@ -1568,15 +1679,14 @@ export class M2D {
    * started (a sound loop, an input registration). What a `remove` rule
    * and `Health.whenDead` do. Removing one that has gone already does
    * nothing.
-   * @param {import('./entity.ts').Entity} entity
    */
-  removeEntity(entity) {
+  removeEntity(entity: Entity): void {
     if (!this.entities.delete(entity)) return;
     this.physics.remove(entity.body);
     entity.destroy();
   }
 
-  gameOver() {
+  gameOver(): void {
     // Inert in edit mode, like every other transition: nothing may take
     // the editor's viewport to the game-over screen or on to 'mainMenu'.
     if (this.editMode) return;
@@ -1599,11 +1709,11 @@ export class M2D {
    * (a debugger's step button). Not gated on `paused`: the caller decides
    * whether a tick happens, this decides what one is.
    *
-   * @param {number} dt - Seconds; always `game.time.fixedTimestep`.
-   * @returns {boolean} False once a scene switch is pending, which tells
+   * @param dt - Seconds; always `game.time.fixedTimestep`.
+   * @returns False once a scene switch is pending, which tells
    *   `time.tick` to run no further ticks this frame.
    */
-  fixedUpdate(dt) {
+  fixedUpdate(dt: number): boolean {
     // Edit mode never simulates: not from the frame loop, not from
     // `step()`, not from a custom loop. One gate here covers every caller,
     // so a world being edited cannot move however it is driven.
@@ -1634,12 +1744,10 @@ export class M2D {
    * Run whole ticks now, outside any frame loop: what a server's clock
    * calls, headless or not. Not gated on `paused`, like `fixedUpdate`.
    * Stops early once a tick requests a scene switch, since the next scene
-   * is not built until the switch has run; await it and step on.
-   *
-   * @param {number} [ticks=1]
-   * @returns {number} Ticks run.
+   * is not built until the switch has run; await it and step on. Returns
+   * the ticks run.
    */
-  step(ticks = 1) {
+  step(ticks = 1): number {
     if (!Number.isInteger(ticks) || ticks < 0) {
       throw new Error(`M2D step: ticks must be a whole number from 0 up, got ${ticks}`);
     }
@@ -1660,20 +1768,17 @@ export class M2D {
    * timers continue. The same flag the settings menu and `g_paused` toggle,
    * so the three agree.
    */
-  pause() {
+  pause(): void {
     this.paused = true;
   }
 
   /** Let the simulation run again. No time is owed for the pause. */
-  resume() {
+  resume(): void {
     this.paused = false;
   }
 
-  /**
-   * Flip the pause state.
-   * @returns {boolean} The new state.
-   */
-  togglePause() {
+  /** Flip the pause state, and return the new one. */
+  togglePause(): boolean {
     this.paused = !this.paused;
     return this.paused;
   }
@@ -1687,31 +1792,31 @@ export class M2D {
    * theme, so they match the rest of the UI. The screen stack replaces them
    * with real screens.
    */
-  drawUIBackground(fillStyle = '$color.bg.scrim') {
+  drawUIBackground(fillStyle: Token = '$color.bg.scrim'): void {
     this.uiRenderer.drawRect({
       x: 0,
       y: 0,
       width: this.uiRenderer.width,
       height: this.uiRenderer.height,
-      fillStyle: this.theme.resolve(fillStyle)
+      fillStyle: this.theme.resolve(fillStyle) as string
     });
   }
 
-  drawUIText(text, y, size = '$font.size.heading', weight = '$font.weight.regular') {
+  drawUIText(text: string, y: number, size: Token = '$font.size.heading', weight: Token = '$font.weight.regular'): void {
     this.uiRenderer.drawText({
       text,
       x: this.uiRenderer.width / 2,
       y,
-      fillStyle: this.theme.resolve('$color.text.primary'),
-      fontSize: this.theme.resolve(size),
-      fontFamily: this.theme.get('font.family'),
-      fontWeight: this.theme.resolve(weight),
+      fillStyle: this.theme.resolve('$color.text.primary') as string,
+      fontSize: this.theme.resolve(size) as string,
+      fontFamily: this.theme.get('font.family') as string,
+      fontWeight: this.theme.resolve(weight) as string,
       textAlign: 'center',
       textBaseline: 'middle'
     });
   }
 
-  drawGameOver() {
+  drawGameOver(): void {
     this.uiRenderer.beginFrame();
     this.drawUIBackground();
     const midY = this.uiRenderer.height / 2;
@@ -1721,14 +1826,14 @@ export class M2D {
     this.uiRenderer.endFrame();
   }
 
-  drawLoading() {
+  drawLoading(): void {
     this.uiRenderer.beginFrame();
     this.drawUIBackground('$color.bg.base');
     this.drawUIText('Loading', this.uiRenderer.height / 2, '$font.size.display', '$font.weight.light');
     this.uiRenderer.endFrame();
   }
 
-  drawWorld(currentScene, deltaTime = 0) {
+  drawWorld(currentScene: Scene, deltaTime = 0): void {
     // Overlay annotations are per-frame submissions made during the world
     // pass below; clearing here (not when they are drawn) means a game loop
     // that never reaches drawOverlays cannot accumulate them across frames.
@@ -1737,11 +1842,11 @@ export class M2D {
       // A 3D renderer is retained: the scene describes the frame and the
       // renderer draws it, instead of entities calling draw primitives —
       // once per view, with the heavy half of the frame shared.
-      this.renderer.render(currentScene.frame3D(deltaTime));
+      this.renderer.render!(currentScene.frame3D(deltaTime));
       return;
     }
     this.renderer.beginFrame();
-    this.renderer.applyCamera(this.camera);
+    this.renderer.applyCamera(this.camera as Camera);
     currentScene.draw(deltaTime);
     this.renderer.endFrame();
 
@@ -1750,6 +1855,7 @@ export class M2D {
     // `game.renderer` under `game.camera`, so both are swapped for the
     // walk and restored — the one place that indirection is serviced.
     for (const view of this.views) {
+      if (view.dimensions !== 2) continue;
       const renderer = this.renderer;
       const camera = this.camera;
       this.renderer = view.renderer;
@@ -1767,7 +1873,7 @@ export class M2D {
     }
   }
 
-  drawUI(currentScene, deltaTime = 0) {
+  drawUI(currentScene: Scene, deltaTime = 0): void {
     this.uiRenderer.beginFrame();
     currentScene.drawUI(deltaTime);
     this.uiRenderer.endFrame();
@@ -1790,43 +1896,38 @@ export class M2D {
    * No game UI, HUD or overlay draws on a view's canvas, and views take no
    * input; they are cameras, not screens.
    *
-   * @param {HTMLCanvasElement} canvas - Sized by the caller; after changing
-   *   its backing size, size the camera too (and in 3D call
-   *   `renderer.resizeView(view.handle)`)
-   * @returns {{canvas: HTMLCanvasElement, camera: object, dimensions: number}}
+   * @param canvas - Sized by the caller; after changing its backing size,
+   *   size the camera too (and in 3D call `renderer.resizeView(view.handle)`)
    */
-  addView(canvas) {
+  addView(canvas: HTMLCanvasElement): GameView {
     if (this.headless) throw new Error('M2D headless: a headless game has no display to view');
     const width = Math.max(1, canvas.width);
     const height = Math.max(1, canvas.height);
     if (this.renderer.dimensions === 3) {
       const camera = new Camera3D(width, height);
-      const handle = this.renderer.createView(canvas, camera);
-      const view = { canvas, camera, handle, dimensions: 3 };
+      const handle = this.renderer.createView!(canvas, camera);
+      const view: GameView = { canvas, camera, handle, dimensions: 3 };
       this.views.push(view);
       return view;
     }
-    const renderer = new this.renderer.constructor();
+    const renderer = new (this.renderer.constructor as RendererClass)();
     renderer.init(canvas, {
       width, height,
       worldFilter: this.options.worldFilter,
       textureFilter: this.options.textureFilter
     });
-    const camera = new Camera(width, height, {
-      worldWidth: this.options.worldWidth,
-      worldHeight: this.options.worldHeight
-    });
-    const view = { canvas, camera, renderer, dimensions: 2 };
+    const camera = new Camera(width, height);
+    const view: GameView = { canvas, camera, renderer, dimensions: 2 };
     this.views.push(view);
     return view;
   }
 
   /** Drop a view from `addView` and everything it holds. The canvas stays. */
-  removeView(view) {
+  removeView(view: GameView): void {
     const index = this.views.indexOf(view);
     if (index < 0) return;
     this.views.splice(index, 1);
-    if (view.handle) this.renderer.removeView(view.handle);
+    if (view.dimensions === 3) this.renderer.removeView!(view.handle);
     else view.renderer.destroy();
   }
 
@@ -1837,7 +1938,7 @@ export class M2D {
    * frame — otherwise, under pointer lock, there is no cursor on screen at
    * all, since the system one is hidden while the canvas holds the lock.
    */
-  drawOverlays(deltaTime = 0) {
+  drawOverlays(deltaTime = 0): void {
     const hasOverlay = this.worldOverlay.hasSubmissions;
     if (this.ui.isEmpty && !hasOverlay && !this.input.cursor.locked) return;
     this.uiRenderer.beginFrame();
@@ -1855,11 +1956,12 @@ export class M2D {
    * edit applied in place, a camera moved, a selection drawn) reaches the
    * screen without waiting for the idle rate. Cheap; call it freely.
    */
-  invalidate() {
+  invalidate(): void {
     this.invalidated = true;
   }
 
-  update(currentTime) {
+  /** One frame. `start` draws the first, whose time is not known and which only starts the clock. */
+  update(currentTime = 0): void {
     if (this.headless) throw new Error('M2D headless: there is no frame loop; drive the simulation with game.step()');
     // Display events are coalesced and applied here, between frames, so a
     // resize can never land in the middle of a draw.
@@ -1869,7 +1971,7 @@ export class M2D {
     // one update per pointer, and let time-based gestures fire. Presses and
     // key events were already delivered inside their own DOM handler — they
     // have to be, or the browser refuses the fullscreen and pointer-lock
-    // requests they trigger. See core/input/inputManager.js.
+    // requests they trigger. See core/input/inputManager.ts.
     this.input.beginFrame(currentTime);
 
     if (!this.lastTime) {
@@ -1993,11 +2095,11 @@ export class M2D {
   }
 
   /** What the view is cleared to: the scene's `world.clearColor`, else the `clearColor` option. */
-  get clearColor() {
+  get clearColor(): string {
     return this.sceneManager?.getCurrentScene()?.config?.world?.clearColor ?? this.options.clearColor ?? '#000';
   }
 
-  async start() {
+  async start(): Promise<void> {
     if (this.headless) {
       // No fonts, no sounds, no loop: the caller owns the clock and calls
       // `step()`. See `#initHeadless`.
@@ -2030,7 +2132,7 @@ export class M2D {
     this.update();
   }
 
-  reset() {
+  reset(): void {
     // Collision handlers survive the reset — they belong to the engine, not
     // to the scene being torn down.
     this.physics.reset();
@@ -2054,7 +2156,7 @@ export class M2D {
   }
 
   /** Route collisions to the entities involved. Idempotent — it replaces. */
-  setupCollisionHandlers() {
+  setupCollisionHandlers(): void {
     this.physics.setCollisionHandlers({
       onStart: (a, b) => {
         a.entity?.onCollisionStart(b);
@@ -2076,19 +2178,15 @@ export class M2D {
    * markers, off-screen indicators — to a world object. In 3D the point is
    * `x, y, z` and goes through the camera's perspective; one behind the eye
    * has no place on the view and gives null.
-   * @param {number} x - World X
-   * @param {number} y - World Y
-   * @param {number} [z] - World Z, in 3D
-   * @returns {{x: number, y: number}|null}
    */
-  worldToUI(x, y, z = 0) {
+  worldToUI(x: number, y: number, z = 0): Point | null {
     if (this.renderer.dimensions === 3) {
       const view = this.camera.worldToScreen(x, y, z);
-      if (!(view.z >= 0 && view.z <= 1)) return null;
+      if (!(view.z! >= 0 && view.z! <= 1)) return null;
       return viewToUI({ x: view.x, y: view.y, viewport: this.viewport });
     }
     const render = this.projection ? this.projection.toScreen(x, y) : { x, y };
     const view = this.camera.worldToScreen(render.x, render.y);
     return viewToUI({ x: view.x, y: view.y, viewport: this.viewport });
   }
-} 
+}

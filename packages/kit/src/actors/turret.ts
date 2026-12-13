@@ -132,12 +132,7 @@ export class Turret extends Entity {
     const start = this.position;
     // Only scenery blocks sight — never another dynamic actor, and never
     // the turret itself.
-    // The union's raycast signatures disagree on the body until the engine's
-    // phase 10; the receiver is cast, never the method — detached, it loses `this`.
-    const physics = this.game.physics as unknown as {
-      raycast(from: Point, to: Point, keep: (body: { bodyType: string; entity?: { name?: string } | null }) => boolean): unknown[];
-    };
-    const blockers = physics.raycast(start, targetPos, (body) =>
+    const blockers = this.game.physics.raycast(start, targetPos, (body) =>
       body.bodyType !== 'dynamic' &&
       body !== this.body &&
       body.entity?.name === 'Platform'

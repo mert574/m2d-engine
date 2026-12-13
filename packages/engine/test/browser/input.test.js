@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 
-import { M2D } from '../../src/core/m2d.js';
+import { M2D } from '../../src/core/m2d.ts';
 import { SettingsMenu } from '../../src/core/ui/settingsMenu.ts';
 
 /**

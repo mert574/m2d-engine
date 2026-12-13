@@ -42,12 +42,12 @@ import type { ConstraintClass } from './builtins.ts';
 import type { Camera } from './camera.ts';
 import type { Camera3D } from './camera3d.ts';
 import type { Entity } from './entity.ts';
-import type { M2D } from './m2d.js';
-import type { RapierBody, RapierPhysicsWorld } from './physics/rapierBackend.ts';
+import type { M2D } from './m2d.ts';
+import type { Viewport } from './viewport.ts';
 import type { RapierBody3D } from './physics/rapier3dBackend.ts';
 import type { Player } from './players.ts';
 import type { ConvertedLight, Mesh3D } from './presentation3d.ts';
-import type { BaseRenderer, PostEffects, TextureSource } from './renderers/baseRenderer.ts';
+import type { PostEffects, TextureSource } from './renderers/baseRenderer.ts';
 import type { Frame3D, Material3D, ParticleField as FrameParticles, StaticBatch } from './renderers/frame3d.ts';
 import type { WebGPURenderer } from './renderers/webgpuRenderer.ts';
 import type { UIElement } from './ui/uiElement.ts';
@@ -70,6 +70,8 @@ export interface SceneHooks {
   onDrawBackground?(deltaTime: number): void;
   /** Adds to a 3D frame, or changes it, before it is drawn. */
   onRender?(frame: Frame3D, deltaTime: number): void;
+  /** The display changed size or resolution. */
+  onResize?(width: number, height: number, viewport: Viewport): void;
   /** A button's `action` the engine does not answer itself. */
   onAction?(action: string): void;
   /** A model has arrived: how many of how many, and which. */
@@ -430,7 +432,7 @@ export class Scene {
 
   #lastLook: string | null = null;
   #apply2DLook({ lighting, post }: Look): void {
-    const renderer = this.game.renderer as BaseRenderer;
+    const renderer = this.game.renderer;
     const key = JSON.stringify([lighting?.ambient ?? null, post ?? null]);
     if (key === this.#lastLook) return;
     this.#lastLook = key;
@@ -559,7 +561,8 @@ export class Scene {
           // The focus follows the camera's target: the eye-to-target distance.
           const camera = this.game.camera as Camera3D;
           const eye = camera.position;
-          const at: Vector3 = this.game.player?.body?.renderPosition ?? camera.lookAt;
+          const body = this.game.player?.body as RapierBody3D | null | undefined;
+          const at = body?.renderPosition ?? camera.lookAt;
           grading.dof = { focus: Math.hypot(at.x - eye.x, at.y - eye.y, at.z - eye.z), ...value };
         } else {
           const current = grading[key];
@@ -888,7 +891,7 @@ export class Scene {
     const cycle = this.config.world?.cycle;
     this.cycle = cycle ? cycleState(cycle) : null;
     if (this.#lookApplied) {
-      const renderer = this.game.renderer as BaseRenderer;
+      const renderer = this.game.renderer;
       renderer.setAmbientLight(null);
       renderer.setPostEffects(null);
       this.#lookApplied = false;
@@ -996,7 +999,7 @@ export class Scene {
     if (object.zIndex !== undefined) entity.zIndex = object.zIndex;
     this.game.entities.add(entity);
     // Either world takes the body it made.
-    (this.game.physics as RapierPhysicsWorld).add(entity.body as RapierBody);
+    this.game.physics.add(entity.body);
     return entity;
   }
 
@@ -1171,7 +1174,7 @@ export class Scene {
     if (old) {
       old.destroy();
       entities.delete(old);
-      (this.game.physics as RapierPhysicsWorld).remove(old.body as RapierBody);
+      this.game.physics.remove(old.body);
       this.entitiesById.delete(id!);
       if (this.game.player === old) this.game.player = null;
     }
@@ -1570,7 +1573,7 @@ export class Scene {
     // is what used to leak a level's worth on each scene change.
     this.props.unload();
     this.game.nav.unload();
-    for (const model of this.models.values()) (this.game.renderer as WebGPURenderer | null)?.unloadModel?.(model);
+    for (const model of this.models.values()) this.game.renderer?.unloadModel?.(model);
     this.models.clear();
     // The level's rules, HUD and cycle are this scene's; headless too.
     this.#release();
@@ -1591,7 +1594,7 @@ export class Scene {
     this.game.camera.resetConfig();
     // So does the look the document set, and the music it started.
     if (this.#lookApplied) {
-      const renderer = this.game.renderer as BaseRenderer;
+      const renderer = this.game.renderer;
       renderer.setAmbientLight(null);
       renderer.setPostEffects(null);
       this.#lookApplied = false;
@@ -1747,7 +1750,7 @@ export class Scene {
     const { x, y } = entity.renderPosition;
     const offset = light.offset ?? {};
     const direction = light.type === 'spot' ? light.direction : undefined;
-    (this.game.renderer as BaseRenderer).drawLight({
+    this.game.renderer.drawLight({
       x: x + (offset.x ?? 0), y: y + (offset.y ?? 0),
       radius: light.range ?? Math.max(entity.size.x, entity.size.y) * 2,
       color: light.color, intensity: light.intensity ?? 1,

@@ -1,7 +1,7 @@
 import { UIElement } from '../ui/uiElement.ts';
 import type { TextStyle } from '../renderers/baseRenderer.ts';
 import type { RoutedEvent } from '../input/router.ts';
-import type { M2D } from '../m2d.js';
+import type { M2D } from '../m2d.ts';
 import type { CommandIO } from './commands.ts';
 
 /**

@@ -63,10 +63,7 @@ const MAX_QUEUED = 256;
 /** An event's payload: plain data, since it crosses a wire. */
 export type WorldEventData = Record<string, unknown>;
 
-/**
- * What `WorldEvents` reads off the game. `m2d.js` is still JavaScript;
- * this names only the members this module touches.
- */
+/** What `WorldEvents` reads off the game. */
 interface EventsGame {
   replica?: unknown;
   entityById?: (id: number) => { onWorldEvent?: (name: string, data: WorldEventData) => void } | null | undefined;

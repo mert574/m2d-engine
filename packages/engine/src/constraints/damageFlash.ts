@@ -37,7 +37,7 @@ export class DamageFlash extends Constraint {
     this.timeLeft = this.duration;
   }
 
-  /** A hit, wherever it was simulated. See core/events.js. */
+  /** A hit, wherever it was simulated. See core/events.ts. */
   override onWorldEvent(name: string): void {
     if (name === 'damage') this.flash();
   }

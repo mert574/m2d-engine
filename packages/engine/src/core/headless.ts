@@ -20,6 +20,7 @@
 
 import { InputSnapshot } from './input/snapshot.ts';
 import type { SnapshotJSON } from './input/snapshot.ts';
+import type { InputManager } from './input/inputManager.ts';
 import { SoundManager } from './soundManager.ts';
 
 const DOCS = 'docs/contributing/determinism.md';
@@ -53,11 +54,18 @@ export function presentationGuard(name: string): unknown {
 }
 
 /** Every `SoundManager` method, as a no-op. `loop` reports an unknown sound. */
-export class SilentSound {}
+class SilentSound {}
 for (const [name, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(SoundManager.prototype))) {
   if (name === 'constructor' || typeof descriptor.value !== 'function') continue;
   (SilentSound.prototype as Record<string, unknown>)[name] = name === 'loop' ? () => null : () => {};
 }
+
+export function createSilentSound(): SoundManager {
+  return new SilentSound() as SoundManager;
+}
+
+/** What a snapshot source returns: a built snapshot, its JSON, or nothing. */
+type SnapshotSource = () => InputSnapshot | SnapshotJSON | null | undefined;
 
 /**
  * `game.input` without devices. The simulation reads `snapshot`, which a
@@ -65,10 +73,7 @@ for (const [name, descriptor] of Object.entries(Object.getOwnPropertyDescriptors
  * The live device API (`isDown`, `on`, the pointer) is presentation and
  * throws, as do the guards.
  */
-/** What a snapshot source returns: a built snapshot, its JSON, or nothing. */
-type SnapshotSource = () => InputSnapshot | SnapshotJSON | null | undefined;
-
-class HeadlessInputState {
+class HeadlessInputState implements Partial<InputManager> {
   snapshot: InputSnapshot;
   snapshotSource: SnapshotSource | null;
 
@@ -99,7 +104,7 @@ class HeadlessInputState {
   destroy() {}
 }
 
-export function createHeadlessInput(): HeadlessInputState {
+export function createHeadlessInput(): InputManager {
   const state = new HeadlessInputState();
   return new Proxy(state, {
     get(target, key, receiver) {
@@ -109,5 +114,5 @@ export function createHeadlessInput(): HeadlessInputState {
         `A headless game has none; simulation code reads game.input.snapshot. See ${DOCS}.`
       );
     }
-  });
+  }) as Partial<InputManager> as InputManager;
 }

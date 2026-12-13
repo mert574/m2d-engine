@@ -1,6 +1,6 @@
 import { Scene } from './scene.ts';
 import { SceneLoader } from './sceneLoader.ts';
-import type { M2D } from './m2d.js';
+import type { M2D } from './m2d.ts';
 import type { SceneHooks } from './scene.ts';
 
 /** A scene as a game registers it: where its JSON comes from, and its hooks. */

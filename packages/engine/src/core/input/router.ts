@@ -34,7 +34,7 @@
  * per event answers for all of them at once.
  */
 
-import type { M2D } from '../m2d.js';
+import type { M2D } from '../m2d.ts';
 import type { Interactive } from '../../constraints/interactive.ts';
 
 /** Anything input can land on: a UI element, an Interactive, an overlay. */
@@ -253,13 +253,8 @@ export class InputRouter {
   #worldTarget(event: RoutedEvent, exclude: InputTarget | null): InputTarget | null {
     if (this.interactives.size === 0) return null;
 
-    // One query answers for every body-shaped interactive at once. The
-    // receiver is cast (the union's point types disagree until phase 10).
-    let bodies: Set<unknown> | null = null;
-    if (this.needsPhysicsQuery) {
-      const physics = this.game.physics as unknown as { queryPoint(point: { x: number; y: number; z?: number }): unknown[] };
-      bodies = new Set(physics.queryPoint(event.world));
-    }
+    // One query answers for every body-shaped interactive at once.
+    const bodies = this.needsPhysicsQuery ? new Set(this.game.physics.queryPoint(event.world)) : null;
 
     let best: InputTarget | null = null;
     let bestPriority = -Infinity;

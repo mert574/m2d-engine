@@ -4,7 +4,7 @@ Small pieces a game is built from that are neither entities nor UI. Each is docu
 
 ## Quest
 
-`core/quest.js`. A line of stages: `new Quest([{ id, objective }, ...], { onStage })`. Starts on the first; `advance()` moves to the next, `complete(id)` moves past a named stage if it is the current one (so an event can report "the part where you talk to Oswin is done" without knowing what follows), `goTo(id)` jumps. `stage`, `id`, `objective` and `done` describe where it is; `is(id)` and `passed(id)` test it. `onStage(stage, previous)` fires on every change. Who says what, what unlocks and what the HUD shows hang off that hook in the game.
+`core/quest.ts`. A line of stages: `new Quest([{ id, objective }, ...], { onStage })`. Starts on the first; `advance()` moves to the next, `complete(id)` moves past a named stage if it is the current one (so an event can report "the part where you talk to Oswin is done" without knowing what follows), `goTo(id)` jumps. `stage`, `id`, `objective` and `done` describe where it is; `is(id)` and `passed(id)` test it. `onStage(stage, previous)` fires on every change. Who says what, what unlocks and what the HUD shows hang off that hook in the game.
 
 ```javascript
 const quest = new Quest([

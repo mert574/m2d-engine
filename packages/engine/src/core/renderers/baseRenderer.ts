@@ -408,7 +408,7 @@ export interface RendererState {
 export interface RendererStats {
   primitives: number;
   drawCalls: number;
-  /** Entities the view cull skipped this frame; see core/viewCull.js. */
+  /** Entities the view cull skipped this frame; see core/viewCull.ts. */
   culled: number;
   stateChanges: number;
   spritesDrawn: number;
@@ -480,7 +480,7 @@ export class BaseRenderer {
     this.stats = {
       primitives: 0,
       drawCalls: 0,
-      /** Entities the view cull skipped this frame; see core/viewCull.js. */
+      /** Entities the view cull skipped this frame; see core/viewCull.ts. */
       culled: 0,
       stateChanges: 0,
       spritesDrawn: 0,

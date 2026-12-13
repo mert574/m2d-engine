@@ -2,7 +2,7 @@ import { viewToUI } from '../viewport.ts';
 import type {
   ArcOptions, ImageOptions, LineOptions, PathOptions, RectOptions, SpriteOptions, TextOptions
 } from '../renderers/baseRenderer.ts';
-import type { M2D } from '../m2d.js';
+import type { M2D } from '../m2d.ts';
 
 /** A point on the ground plane; `z` is the third axis in a 3D game. */
 export interface GroundPoint {

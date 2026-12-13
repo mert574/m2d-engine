@@ -9,7 +9,7 @@
  * WebGPU device per thumbnail, made and destroyed in turn.
  */
 
-import { M2D } from 'm2d-engine';
+import { M2D, type Camera3D } from 'm2d-engine';
 import { initPhysics } from 'm2d-engine/physics';
 import { initWebGPU, webgpuSupported } from 'm2d-engine/renderers';
 import { Prop } from 'm2d-engine/actors';
@@ -63,16 +63,16 @@ async function draw(file: AssetFileEntry, basePath: string): Promise<string | nu
     basePath, aspectMode: 'letterbox', performanceStats: false, devConsole: false
   });
   try {
-    game.registerActor('Prop', Prop as never);
+    game.registerActor('Prop', Prop);
     game.sceneManager.addScene('thumb', { fetch: async () => scene.data });
     await game.start();
     await game.sceneManager.switchTo('thumb');
-    const camera = game.camera as unknown as { lookAt?: { x: number; y: number; z: number }; yaw?: number; pitch?: number; distance?: number; update?(dt: number): void };
-    if (camera.lookAt) Object.assign(camera.lookAt, scene.lookAt);
+    const camera = game.camera as Camera3D;
+    Object.assign(camera.lookAt, scene.lookAt);
     camera.yaw = scene.yaw;
     camera.pitch = scene.pitch;
     camera.distance = scene.distance;
-    camera.update?.(0);
+    camera.update(0);
     game.drawOnDemand = false;
     // Two frames: the first uploads, the second draws what it uploaded.
     for (let i = 0; i < 3; i++) await new Promise((done) => requestAnimationFrame(done));

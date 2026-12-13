@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { M2D } from '../src/core/m2d.js';
+import { M2D } from '../src/core/m2d.ts';
 import { SCENE_VERSION } from '../src/core/sceneLoader.ts';
 import { navGeometryOf } from '../src/core/nav/navGeometry.ts';
 import { bakeNavMesh } from '../src/core/nav/navBake.ts';

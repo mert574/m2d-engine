@@ -12,6 +12,7 @@
 import { readFile, writeFile, readdir, stat, mkdir, rename, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { join, relative, resolve, sep } from 'node:path';
+import type { ProjectDeclaration } from 'm2d-engine/schema';
 import { SceneDocument, project as projectFile, type Op } from 'm2d-editor-core';
 
 /** A scene file found in a project. */
@@ -50,7 +51,7 @@ export interface ProjectConfig {
   /** Named input actions to the key codes that perform them. */
   actions: Record<string, string[]>;
   /** The player's choices the project declares, each `{ values, initial }`. */
-  choices: Record<string, unknown>;
+  choices: NonNullable<ProjectDeclaration['choices']>;
   /** The collision layers the project declares, in bit order; empty for none. */
   layers: string[];
   /** The nav areas the project declares, name to `{ cost }`; empty for none. */
@@ -110,7 +111,7 @@ export class Project {
       initialScene: typeof raw.initialScene === 'string' && raw.initialScene ? raw.initialScene : null,
       display: isRecord(raw.display) ? raw.display : {},
       actions: isRecord(raw.input) && isRecord(raw.input.actions) ? raw.input.actions as Record<string, string[]> : {},
-      choices: isRecord(raw.choices) ? raw.choices : {},
+      choices: isRecord(raw.choices) ? raw.choices as ProjectConfig['choices'] : {},
       layers: Array.isArray(raw.layers) ? raw.layers.filter((name): name is string => typeof name === 'string') : [],
       navAreas: isRecord(raw.navAreas) ? raw.navAreas as ProjectConfig['navAreas'] : {},
       navAgents: isRecord(raw.navAgents) ? raw.navAgents as ProjectConfig['navAgents'] : {}

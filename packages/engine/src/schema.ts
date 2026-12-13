@@ -22,5 +22,6 @@ export { MANIFEST_VERSION, ASSET_TYPES, MANIFEST_SCHEMA } from './core/assetSche
 export {
   PROJECT_FILE, PROJECT_SCHEMA, DISPLAY_KEYS, choiceValue, checkProject, projectIssues, sceneNameOf
 } from './core/projectSchema.ts';
+export type { ProjectDeclaration } from './core/projectSchema.ts';
 export { SceneLoader, SceneValidationError } from './core/sceneLoader.ts';
 export type { LoadOptions } from './core/sceneLoader.ts';

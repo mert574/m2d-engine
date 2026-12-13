@@ -12,7 +12,7 @@ import type { RoutedEvent } from '../input/router.ts';
 import type { QualityAxis } from '../quality.ts';
 import type { Style } from '../renderers/baseRenderer.ts';
 import type { Resolution } from '../viewport.ts';
-import type { M2D } from '../m2d.js';
+import type { M2D } from '../m2d.ts';
 
 /** A row of the menu: a value to change, or an action to take. */
 export interface SettingsOption {

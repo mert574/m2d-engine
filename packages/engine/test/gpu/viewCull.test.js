@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterEach } from 'vitest';
-import { M2D } from '../../src/core/m2d.js';
+import { M2D } from '../../src/core/m2d.ts';
 import { Entity } from '../../src/core/entity.ts';
 import { initPhysics } from '../../src/core/physics/index.ts';
 import { SCENE_VERSION } from '../../src/core/sceneLoader.ts';

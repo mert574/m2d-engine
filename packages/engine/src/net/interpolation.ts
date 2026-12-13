@@ -43,12 +43,12 @@
  * Past the newest sample the track extrapolates along the last known
  * velocity, for at most one send interval. Beyond that it holds still:
  * guessing further is how a remote body walks through a wall and snaps
- * back. An entity the local player predicts (see net/prediction.js) is not
+ * back. An entity the local player predicts (see net/prediction.ts) is not
  * interpolated at all; its own simulation is ahead of the server, not
  * behind it.
  */
 
-import type { M2D } from '../core/m2d.js';
+import type { M2D } from '../core/m2d.ts';
 import type { Entity } from '../core/entity.ts';
 
 /** One server transform of an entity, at a tick. */
@@ -214,7 +214,7 @@ export class ReplicaView {
       track.tickRate = this.tickRate;
     }
     // 2D only: a 3D replica is never recorded (see applyState).
-    const body = entity.body as unknown as ViewBody;
+    const body = entity.body as ViewBody;
     const { x, y } = body.position;
     const v = body.velocity;
     track.record(tick, { x, y, angle: body.angle, vx: v.x, vy: v.y, e: entity.elevation ?? 0 });
@@ -270,7 +270,7 @@ export class ReplicaView {
     for (const entity of this.game.entities) {
       const id = entity.netId!;
       const track = this.tracks.get(id);
-      const body = entity.body as unknown as ViewBody;
+      const body = entity.body as ViewBody;
       if (!track || this.predicted.has(id)) {
         body.renderOverride = null;
         entity.renderElevationOverride = null;

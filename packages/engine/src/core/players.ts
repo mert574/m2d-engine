@@ -28,7 +28,7 @@ import { IntentQueue } from '../net/intents.ts';
 import type { ChoiceValue } from './choices.ts';
 import type { Entity } from './entity.ts';
 import type { SnapshotJSON } from './input/snapshot.ts';
-import type { M2D } from './m2d.js';
+import type { M2D } from './m2d.ts';
 import type { IntentAnswer } from '../net/client.ts';
 import type { ViolationMeter } from '../net/input.ts';
 import type { IntentSet } from '../net/intents.ts';

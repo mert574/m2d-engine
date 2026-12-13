@@ -1,15 +1,7 @@
 import { Constraint } from '../core/constraint.ts';
 import type { Entity } from '../core/entity.ts';
 import { s } from '../core/schema.ts';
-
-/** The body as an obstacle box, in world terms; z and halfZ ride along in 3D. */
-interface ObstacleBox { x: number; y: number; z?: number; halfX: number; halfY: number; halfZ?: number; angle: number }
-/** The members of `game.nav` this constraint drives. */
-interface NavCuts {
-  addObstacle(box: ObstacleBox): number;
-  moveObstacle(id: number, box: ObstacleBox): void;
-  removeObstacle(id: number): void;
-}
+import type { ObstacleBox } from '../core/nav/nav.ts';
 
 /**
  * The entity cuts the navmesh: a crate dragged across a hall, a gate
@@ -60,7 +52,7 @@ export class NavObstacle extends Constraint {
     };
     const { x, y } = body.position;
     const size = body.size;
-    const flat = ((this.entity.game.options as { dimensions?: number }).dimensions ?? 2) !== 3;
+    const flat = (this.entity.game.options.dimensions ?? 2) !== 3;
     if (flat) {
       return { x, y, halfX: size.x / 2 + this.margin, halfY: size.y / 2 + this.margin, angle: body.angle ?? 0 };
     }
@@ -74,7 +66,7 @@ export class NavObstacle extends Constraint {
 
   override fixedUpdate(): void {
     if (this.inert || this.entity.dead) return;
-    const nav = this.entity.game.nav as NavCuts;
+    const nav = this.entity.game.nav;
     const box = this.#box();
     if (!this.obstacleId) {
       this.obstacleId = nav.addObstacle(box);
@@ -96,7 +88,7 @@ export class NavObstacle extends Constraint {
 
   /** The entity goes, the cut heals. */
   override destroy(): void {
-    if (this.obstacleId) (this.entity.game.nav as NavCuts).removeObstacle(this.obstacleId);
+    if (this.obstacleId) this.entity.game.nav.removeObstacle(this.obstacleId);
     this.obstacleId = 0;
   }
 }

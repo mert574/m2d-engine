@@ -3,7 +3,8 @@
 // (`m2d-engine/schema`, `/physics`, `/actors`, `/constraints`, `/ui`,
 // `/renderers`, `/net`, `/nav`, `/quality`, `/testing`); nothing else
 // in the package is public.
-export { M2D } from './core/m2d.js';
+export { M2D } from './core/m2d.ts';
+export type { GameCamera, GameRenderer, GameView, M2DOptions, PrefabTemplate, ResolvedOptions, SpawnSpec } from './core/m2d.ts';
 export { Entity } from './core/entity.ts';
 export { Constraint, KEY_BINDINGS } from './core/constraint.ts';
 export { Projectile } from './core/projectile.ts';
@@ -11,7 +12,8 @@ export { Scene } from './core/scene.ts';
 export type { EntitySpec, PrefabPlacement, SceneConfig, SceneHooks, UIComponentFactory } from './core/scene.ts';
 export type { SceneSource } from './core/sceneManager.ts';
 export type { Player } from './core/players.ts';
-export { bootProject, projectOptions, combineSceneHooks } from './core/project.js';
+export { bootProject, projectOptions, combineSceneHooks } from './core/project.ts';
+export type { GameDefinition, GameHooks, ProjectParts, SceneHooksByName } from './core/project.ts';
 export { BUILTIN_ACTORS, BUILTIN_CONSTRAINTS, Registry } from './core/builtins.ts';
 export type { ActorClass, ConstraintClass } from './core/builtins.ts';
 export { Vec2, Vec3, Quat, Angle, DIRECTIONS_8 } from './core/math.ts';

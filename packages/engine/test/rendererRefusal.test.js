@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { createCanvasElement, stubDocumentListeners } from '../src/testing/environment.js';
-import { M2D } from '../src/core/m2d.js';
+import { M2D } from '../src/core/m2d.ts';
 
 /**
  * A browser without WebGL2 gets no game. @napi-rs/canvas has no WebGL2, so

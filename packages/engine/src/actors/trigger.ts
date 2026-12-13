@@ -1,12 +1,12 @@
 import { Entity } from '../core/entity.ts';
-import type { M2D } from '../core/m2d.js';
+import type { M2D } from '../core/m2d.ts';
 import type { PhysicsBody } from '../core/physics/index.ts';
 import type { SpriteSheet } from '../core/spriteSheet.ts';
 import { s } from '../core/schema.ts';
 
 export class Trigger extends Entity {
   static override description = 'An invisible sensor that fires when something enters it';
-  /** Drawn as an orange box in the editor and under `r_showtools`; see core/toolVolumes.js. */
+  /** Drawn as an orange box in the editor and under `r_showtools`; see core/toolVolumes.ts. */
   static override tool = { color: '#ff8a1c', label: 'trigger' };
   override name = 'Trigger';
   active: boolean;

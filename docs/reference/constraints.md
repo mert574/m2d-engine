@@ -84,7 +84,7 @@ The attack draws nothing of its own: what a swing looks like depends on the game
 
 ## Abilities
 
-`constraints/abilities.js`. A set of `abilities`, each `{ id, key, cooldown, cast, locked, label, icon, color }`: on the key's press edge in the tick's input snapshot, if not `locked` and not cooling, `cast(entity, ability)` runs and the cooldown (seconds) starts. `unlock(id)`, `lock(id)`, `cast(id)` and `get(id)` from code; `canCast()` is an extra gate (not while talking); `onCast(ability, ok)` reports every press, with `ok` false for a locked or cooling one. `UIAbilityBar` draws the set.
+`constraints/abilities.ts`. A set of `abilities`, each `{ id, key, cooldown, cast, locked, label, icon, color }`: on the key's press edge in the tick's input snapshot, if not `locked` and not cooling, `cast(entity, ability)` runs and the cooldown (seconds) starts. `unlock(id)`, `lock(id)`, `cast(id)` and `get(id)` from code; `canCast()` is an extra gate (not while talking); `onCast(ability, ok)` reports every press, with `ok` false for a locked or cooling one. `UIAbilityBar` draws the set.
 
 ## ProximityPrompt
 

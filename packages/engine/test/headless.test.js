@@ -3,7 +3,7 @@ import { SCENE_VERSION } from '../src/core/sceneLoader.ts';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
-import { M2D } from '../src/core/m2d.js';
+import { M2D } from '../src/core/m2d.ts';
 import { Entity } from '../src/core/entity.ts';
 import { InputSnapshot } from '../src/core/input/snapshot.ts';
 import {

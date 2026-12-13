@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import { createCanvasElement, installWindowStub, displayCanvas, stubDocumentListeners } from '../src/testing/environment.js';
 import { RecordingRenderer } from '../src/testing/recordingRenderer.js';
 import { makeTestGame, makeBody } from '../src/testing/testGame.js';
-import { M2D } from '../src/core/m2d.js';
+import { M2D } from '../src/core/m2d.ts';
 import { Scene } from '../src/core/scene.ts';
 import { Camera } from '../src/core/camera.ts';
 import { Entity } from '../src/core/entity.ts';

@@ -1,6 +1,6 @@
 import { UIElement } from './uiElement.ts';
 import type { Box, UIElementOptions } from './uiElement.ts';
-import type { M2D } from '../m2d.js';
+import type { M2D } from '../m2d.ts';
 
 /**
  * The root of a scene's screen-space UI.

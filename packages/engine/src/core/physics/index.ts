@@ -90,8 +90,34 @@ export type { CollisionHandler, PhysicsWorldBaseOptions } from './worldBase.ts';
  */
 export type PhysicsBody = RapierBody | RapierBody3D;
 
-/** A world, whichever dimension it simulates in. */
-export type PhysicsWorld = RapierPhysicsWorld | RapierPhysicsWorld3D;
+/** A point in either dimension. */
+export interface PhysicsPoint {
+  x: number;
+  y: number;
+  z?: number;
+}
+
+/**
+ * What code written for both dimensions asks a world. Each backend's own
+ * methods take its own bodies and points, so a call on the plain union of
+ * the two would accept neither.
+ */
+interface SharedPhysicsWorld {
+  add(body: PhysicsBody): unknown;
+  remove(body: PhysicsBody): unknown;
+  advanceBody(body: PhysicsBody, dt: number): boolean;
+  contactsWith(body: PhysicsBody, filter?: (body: PhysicsBody) => boolean): PhysicsBody[];
+  surfacesWith(body: PhysicsBody, filter?: (body: PhysicsBody) => boolean): Array<{ body: PhysicsBody; normal: PhysicsPoint }>;
+  overlaps(shape: PhysicsPoint & { radius: number }, filter?: (body: PhysicsBody) => boolean): PhysicsBody[];
+  queryPoint(point: PhysicsPoint, filter?: (body: PhysicsBody) => boolean): PhysicsBody[];
+  raycast(start: PhysicsPoint, end: PhysicsPoint, filter?: (body: PhysicsBody) => boolean): Array<{ body: PhysicsBody; distance: number }>;
+}
+
+/**
+ * A world, whichever dimension it simulates in. What both answer is called
+ * as it is; `dimensions` narrows it to the backend for the rest.
+ */
+export type PhysicsWorld = SharedPhysicsWorld & (RapierPhysicsWorld | RapierPhysicsWorld3D);
 
 /**
  * What `createPhysicsWorld` takes. The dimension picks the rest: gravity is

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initPhysics } from '../src/core/physics/index.ts';
 import { SCENE_VERSION } from '../src/core/sceneLoader.ts';
-import { M2D } from '../src/core/m2d.js';
+import { M2D } from '../src/core/m2d.ts';
 import { InputSchema, InputGate, ViolationMeter } from '../src/net/input.ts';
 import { Replicator } from '../src/net/replication.ts';
 import { NetClient } from '../src/net/client.ts';

@@ -1,12 +1,12 @@
 import { describe, it, expect, vi } from 'vitest';
-import { M2D } from '../src/core/m2d.js';
+import { M2D } from '../src/core/m2d.ts';
 import { Entity } from '../src/core/entity.ts';
 import { s } from '../src/core/schema.ts';
 import { RecordingRenderer } from '../src/testing/recordingRenderer.js';
 import { createCanvasElement, displayCanvas, installWindowStub, stubDocumentListeners } from '../src/testing/environment.js';
 import { scroll, keyDown } from '../src/testing/input.js';
 import { SCENE_VERSION, SceneLoader } from '../src/core/sceneLoader.ts';
-import { PROJECT_SCHEMA, projectIssues, projectOptions, bootProject, sceneNameOf, combineSceneHooks } from '../src/core/project.js';
+import { PROJECT_SCHEMA, projectIssues, projectOptions, bootProject, sceneNameOf, combineSceneHooks } from '../src/core/project.ts';
 
 /**
  * What a scene says about how it looks, sounds and moves, applied by the
@@ -496,6 +496,13 @@ describe('scene hooks from both modules', () => {
     combined.level.onShow();
     expect(order).toEqual(['simulation', 'presentation', 'tick', 'show']);
     expect(Object.keys(combined).sort()).toEqual(['level', 'menu']);
+  });
+
+  it('keep `this` as each module\'s own hooks when both name one', () => {
+    const seen = [];
+    const own = (name) => ({ name, onEnter() { seen.push(this.name); } });
+    combineSceneHooks({ level: own('simulation') }, { level: own('presentation') }).level.onEnter();
+    expect(seen).toEqual(['simulation', 'presentation']);
   });
 
   it('boot with a definition that has simulation hooks of its own', async () => {

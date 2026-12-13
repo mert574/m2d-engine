@@ -120,7 +120,7 @@ export class PathFollow extends Constraint {
 
   /** The arrive radius for this game's units. */
   get #arrive(): number {
-    return ((this.entity.game.options as { dimensions?: number }).dimensions ?? 2) === 3 ? ARRIVE_DISTANCE_3D : ARRIVE_DISTANCE;
+    return (this.entity.game.options.dimensions ?? 2) === 3 ? ARRIVE_DISTANCE_3D : ARRIVE_DISTANCE;
   }
 
   /** With `face`: point `entity.heading` along the velocity; a halt keeps the last heading. */

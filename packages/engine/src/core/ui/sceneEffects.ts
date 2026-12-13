@@ -2,7 +2,7 @@ import { resolveTransition, transitionTiming } from './transitions.ts';
 import type { MotionManager, MotionValues, Tween } from './motion.ts';
 import type { Easing } from './theme.ts';
 import type { UIElement } from './uiElement.ts';
-import type { M2D } from '../m2d.js';
+import type { M2D } from '../m2d.ts';
 
 /** One motion of an element, as its document gives it. */
 interface ElementMotion {

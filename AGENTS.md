@@ -16,7 +16,7 @@ camera or a renderer:
 
 | Workspace | Contents |
 | --- | --- |
-| `packages/engine` | The engine, published to npm as `m2d-engine`: compiled `dist/` behind named entries (`m2d-engine`, `/schema`, `/physics`, `/actors`, `/constraints`, `/ui`, `/renderers`, `/net`, `/nav`, `/quality`, `/testing`). Source in `src/`, being converted from JavaScript to TypeScript (`knowledge-base/projects/types`), tests in `test/` |
+| `packages/engine` | The engine, published to npm as `m2d-engine`: compiled `dist/` behind named entries (`m2d-engine`, `/schema`, `/physics`, `/actors`, `/constraints`, `/ui`, `/renderers`, `/net`, `/nav`, `/quality`, `/testing`). TypeScript source in `src/`; `src/testing/` and the tests in `test/` are still JavaScript (`knowledge-base/projects/types`) |
 | `packages/server` | The authoritative multiplayer host, published as `m2d-server` |
 | `packages/kit` | `m2d-kit`: the stock cast, scenery (sky, particles, ambient sound), prefab templates and helpers — too opinionated for the engine, too reusable for one game. TypeScript, published as compiled JavaScript with declarations; no DOM at load |
 | `packages/editor-core` | The editor's headless core (document, writer, commands, validation). TypeScript, no DOM |
@@ -193,7 +193,7 @@ npx playwright install chromium   # once, for test:browser
   `sceneHooks(game)` with each scene's presentation hooks, and may export
   `OPTIONS` (M2D options for the look, such as `textureFilter`). Every
   demo with scene files has one. `main.js` boots the project with
-  `bootProject` (`core/project.js`), and the editor's checks and play mode
+  `bootProject` (`core/project.ts`), and the editor's checks and play mode
   use the same modules. See `docs/guide/editor.md`.
 - The asset pipeline (Poly Haven fetch, model compiler) lives in
   `packages/editor-host/src/pipeline/`. The examples' `fetchPolyHaven.mjs`

@@ -2,10 +2,10 @@
  * What `m2d.project.json` may hold, as schema descriptors: the project's
  * single definition, which `bootProject`, the editor's project panel and
  * the MCP `read_project` and `edit_project` tools all read. Pure data, so
- * a tool can import it without the engine. See project.js.
+ * a tool can import it without the engine. See project.ts.
  */
 
-import { s, validate, type SchemaOptions, type RefineContext } from './schema.ts';
+import { s, validate, type Infer, type SchemaOptions, type RefineContext } from './schema.ts';
 import { qualityIssues, type QualityDeclaration } from './quality.ts';
 
 /** The file that makes a folder a project. */
@@ -20,19 +20,14 @@ const qualityAxis = (label: string, unit: string, description: string) => s.obje
 }, { label, description });
 
 /**
- * What `m2d.project.json` may hold. The editor's project panel and the
- * MCP `read_project` tool both draw from this, and `bootProject` refuses
- * a file that fails it.
- */
-/**
  * A choice's value: a name, a number or a flag, as the game likes. Each
  * branch says what it matches, or the first would claim every value.
  */
-export const choiceValue = (options: SchemaOptions = {}) => s.union([
+export const choiceValue = <const O extends SchemaOptions = {}>(options?: O) => s.union([
   s.string({ match: (value: unknown): boolean => typeof value === 'string' }),
   s.number({ match: (value: unknown): boolean => typeof value === 'number' }),
   s.boolean({ match: (value: unknown): boolean => typeof value === 'boolean' })
-], { message: 'must be a string, a number or a boolean', ...options });
+], { message: 'must be a string, a number or a boolean', ...options } as NoInfer<O>);
 
 /** A choice starts on one of its own values. */
 function refineChoice(choice: { initial?: unknown; values?: unknown }, { path, fail }: RefineContext) {
@@ -41,6 +36,11 @@ function refineChoice(choice: { initial?: unknown; values?: unknown }, { path, f
   }
 }
 
+/**
+ * What `m2d.project.json` may hold. The editor's project panel and the
+ * MCP `read_project` tool both draw from this, and `bootProject` refuses
+ * a file that fails it.
+ */
 export const PROJECT_SCHEMA = s.object({
   name: s.string({ required: true, nonEmpty: true }),
   definition: s.string({ nonEmpty: true, description: 'The game-definition module: exports register(game), and may export GAME (its simulation options)' }),
@@ -112,18 +112,21 @@ export const PROJECT_SCHEMA = s.object({
   }), { label: 'Music', description: 'Tracks loaded at boot, for screens that are not scenes' })
 }, { label: 'Project' });
 
+/** A project declaration: `m2d.project.json`, checked. */
+export type ProjectDeclaration = Infer<typeof PROJECT_SCHEMA>;
+
 /** Display options as `M2D` takes them. */
-export const DISPLAY_KEYS = ['width', 'height', 'aspectMode', 'textureFilter', 'worldFilter', 'pointerLock', 'performanceStats', 'clearColor'];
+export const DISPLAY_KEYS = ['width', 'height', 'aspectMode', 'textureFilter', 'worldFilter', 'pointerLock', 'performanceStats', 'clearColor'] as const;
 
 /**
  * Check a project declaration — `m2d.project.json`, parsed — throwing on
  * the first problem with its path. Returns the declaration, validated.
  */
-export function checkProject<T>(project: T): T {
+export function checkProject(project: unknown): ProjectDeclaration {
   const issues = projectIssues(project);
   const first = issues[0];
   if (first) throw new Error(`M2D project: ${first.path || '(file)'}: ${first.message}`);
-  return project;
+  return project as ProjectDeclaration;
 }
 
 /** Every problem with a project declaration, each with its path. */

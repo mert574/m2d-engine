@@ -158,14 +158,15 @@ function hostPlugin(companion: Companion, config: ProjectConfig, appRoot: string
   type Engine = typeof import('m2d-engine');
   type Physics = typeof import('m2d-engine/physics');
   type HeadlessGame = import('m2d-engine').M2D;
-  let modules: Promise<{ engine: Engine; physics: Physics; definition: { register?: (game: unknown) => void; GAME?: Record<string, unknown> } } | null> | null = null;
+  type GameDefinition = import('m2d-engine').GameDefinition;
+  let modules: Promise<{ engine: Engine; physics: Physics; definition: GameDefinition } | null> | null = null;
   const loadModules = () => {
     if (!definition || !server) return Promise.resolve(null);
     const vite = server;
     modules ??= (async () => ({
-      engine: await vite.ssrLoadModule('m2d-engine') as unknown as Engine,
-      physics: await vite.ssrLoadModule('m2d-engine/physics') as unknown as Physics,
-      definition: await vite.ssrLoadModule(definition) as { register?: (game: unknown) => void; GAME?: Record<string, unknown> }
+      engine: await vite.ssrLoadModule('m2d-engine') as Engine,
+      physics: await vite.ssrLoadModule('m2d-engine/physics') as Physics,
+      definition: await vite.ssrLoadModule(definition) as GameDefinition
     }))().catch((error: unknown) => {
       console.warn(`m2d-editor: the game's code did not load in the host (${(error as Error).message}); MCP checks are structural only`);
       modules = null;
@@ -181,7 +182,7 @@ function hostPlugin(companion: Companion, config: ProjectConfig, appRoot: string
     await loaded.physics.initPhysics(options.dimensions === 3 ? { dimensions: 3 } : undefined);
     // Booted as the page boots it: the project's actions, choices and collision layers are what its scenes may name.
     const made = new loaded.engine.M2D(null, { ...options, actions: declared.actions, choices: declared.choices, layers: declared.layers, navAreas: declared.navAreas, navAgents: declared.navAgents, headless: true });
-    loaded.definition.register?.(made);
+    loaded.definition.register(made);
     // The project's scenes as the session holds them: cross-scene refs (a
     // button's onClick, a rule's switch) check as registered, and a level
     // that instances another composes from its real document.
@@ -237,7 +238,7 @@ function hostPlugin(companion: Companion, config: ProjectConfig, appRoot: string
   const bakeNavScene: NonNullable<Parameters<typeof companion.provide>[0]['bakeNav']> = (file, bakeOptions, origin) => bakeNav(
     companion.session, companion.project,
     {
-      makeGame: async () => (await makeGame()) as unknown as import('./nav.ts').BakeGame | null,
+      makeGame,
       navModules: async () => {
         if (!server) throw new Error('the editor is not serving');
         const nav = await server.ssrLoadModule('m2d-engine/nav');

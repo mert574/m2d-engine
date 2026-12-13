@@ -101,7 +101,7 @@ export class Constraint {
   /**
    * An event the simulation raised about this constraint's entity, after
    * the tick that raised it. Presentation: a flash, a sound, a burst. See
-   * core/events.js.
+   * core/events.ts.
    */
   onWorldEvent(name: string, data: Record<string, unknown>): void {
     // Override in child classes

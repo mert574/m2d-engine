@@ -1,5 +1,5 @@
 import { Angle } from './math.ts';
-import type { M2D } from './m2d.js';
+import type { M2D } from './m2d.ts';
 import type { Entity } from './entity.ts';
 import type { PhysicsBody } from './physics/index.ts';
 
@@ -21,7 +21,7 @@ interface Point3ish { x: number; y: number; z?: number }
 
 /** A point's ground coordinates: (x, y) flat, (x, z) in a 3D scene. */
 function ground(game: M2D, point: Point3ish): { x: number; y: number } {
-  return ((game.options as { dimensions?: number }).dimensions ?? 2) === 3
+  return (game.options.dimensions ?? 2) === 3
     ? { x: point.x, y: point.z ?? 0 }
     : { x: point.x, y: point.y };
 }
@@ -39,12 +39,7 @@ function ground(game: M2D, point: Point3ish): { x: number; y: number } {
  */
 export function lineOfSight(game: M2D, from: Point3ish, to: Point3ish, { blockers = null, ignore = [] }: { blockers?: string[] | null; ignore?: PhysicsBody[] } = {}): boolean {
   const mask = blockers ? game.collisionLayers!.mask(blockers) : null;
-  // The union's raycast signatures disagree on the point type until phase
-  // 10; the receiver is cast, never the method — detached, it loses `this`.
-  const physics = game.physics as unknown as {
-    raycast(from: Point3ish, to: Point3ish, keep: (body: PhysicsBody) => boolean): unknown[];
-  };
-  const hits = physics.raycast(from, to, (body) => {
+  const hits = game.physics.raycast(from, to, (body) => {
     if (body.isSensor || ignore.includes(body)) return false;
     return mask === null
       ? body.bodyType !== 'dynamic'

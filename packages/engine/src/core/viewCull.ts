@@ -4,7 +4,7 @@
  * still ticks, still collides, still replicates, and nothing in the
  * simulation can tell it was skipped.
  *
- * What is tested is the entity's `drawBounds` (core/entity.js): its drawn
+ * What is tested is the entity's `drawBounds` (core/entity.ts): its drawn
  * footprint, or null for one whose drawing is not bounded by its body
  * (scenery over the view, a strip along a path), which always draws. The
  * camera grows the view by its `padding` before testing, so a constraint's
@@ -14,13 +14,13 @@
  * sees it.
  *
  * 3D needs none of this: the frame is retained and the renderer culls it
- * on the GPU against the real frustum (renderers/webgpu/shaders/cull.js).
+ * on the GPU against the real frustum (renderers/webgpu/shaders/cull.ts).
  *
  * `r_cull 0` turns the whole thing off, which is how a suspected cull bug
  * is told from a drawing bug.
  */
 
-import type { M2D } from './m2d.js';
+import type { M2D } from './m2d.ts';
 import type { Entity } from './entity.ts';
 
 /** Whether `entity` draws this frame, under `game.camera`. */

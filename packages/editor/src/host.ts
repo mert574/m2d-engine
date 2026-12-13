@@ -9,6 +9,8 @@
  * holds the open documents, which this module reaches over Vite's socket.
  */
 
+import type { GameDefinition as EngineDefinition, GameHooks, M2DOptions } from 'm2d-engine';
+import type { ProjectDeclaration } from 'm2d-engine/schema';
 import type { Op } from 'm2d-editor-core';
 
 export interface SceneEntry {
@@ -36,7 +38,7 @@ export interface HostProject {
   /** Named input actions to key codes, as `input.actions` declares them. */
   actions: Record<string, string[]>;
   /** The player's choices, as `choices` declares them. */
-  choices: Record<string, unknown>;
+  choices: NonNullable<ProjectDeclaration['choices']>;
   /** The collision layers, as `layers` declares them; empty for none. */
   layers: string[];
   /** The nav areas, as `navAreas` declares them; empty for none. */
@@ -52,7 +54,7 @@ export interface HostProject {
  * its choices (so a menu's `set` has something to set), its clear colour
  * and filters, over the hooks module's `OPTIONS`.
  */
-export function projectGameOptions(project: HostProject, hooksOptions?: Record<string, unknown>): Record<string, unknown> {
+export function projectGameOptions(project: HostProject, hooksOptions?: M2DOptions): M2DOptions {
   const display = project.display ?? {};
   const pick = (key: string) => (display[key] !== undefined ? { [key]: display[key] } : {});
   const declared = (key: 'actions' | 'choices' | 'layers' | 'navAreas' | 'navAgents') => (Object.keys(project[key] ?? {}).length ? { [key]: project[key] } : {});
@@ -60,13 +62,8 @@ export function projectGameOptions(project: HostProject, hooksOptions?: Record<s
   return { ...hooksOptions, ...pick('clearColor'), ...pick('textureFilter'), ...pick('worldFilter'), ...declared('actions'), ...declared('choices'), ...declared('layers'), ...declared('navAreas'), ...declared('navAgents'), saveId: project.name };
 }
 
-/** What a game-definition module exports; see m2d.project.json. */
-export interface GameDefinition {
-  register?: (game: unknown) => void;
-  GAME?: Record<string, unknown>;
-  /** Simulation scene hooks (`onEnter`, `onFixedUpdate`, `onExit`), merged with the hooks module's for play. */
-  sceneHooks?: (game: unknown) => Record<string, Record<string, unknown>>;
-}
+/** What a game-definition module exports; its simulation hooks are merged with the hooks module's for play. */
+export type GameDefinition = Partial<EngineDefinition>;
 
 /** What the host says about a document besides its data; see the host's session.ts. */
 export interface DocState {
@@ -142,12 +139,8 @@ export async function loadDefinition(project: HostProject, bust = 0): Promise<Ga
   return loaded;
 }
 
-/** What a hooks module exports; see m2d.project.json. */
-export interface HooksModule {
-  sceneHooks?: (game: unknown) => Record<string, Record<string, unknown>>;
-  /** M2D options the game's look depends on (a texture filter), applied when editing and playing. */
-  OPTIONS?: Record<string, unknown>;
-}
+/** What a hooks module exports. Its `OPTIONS` apply when editing as well as playing. */
+export type HooksModule = GameHooks;
 
 /** The game's presentation hooks module, imported fresh, or null when the project has none. */
 export async function loadHooks(project: HostProject, bust = 0): Promise<HooksModule | null> {

@@ -3,7 +3,7 @@ import { Scene } from '../src/core/scene.ts';
 import { SpriteSheet } from '../src/core/spriteSheet.ts';
 import { LayerManager } from '../src/core/layerManager.ts';
 import { SceneLoader, SCENE_VERSION } from '../src/core/sceneLoader.ts';
-import { M2D } from '../src/core/m2d.js';
+import { M2D } from '../src/core/m2d.ts';
 
 /**
  * Tile layers with per-cell frames (E8): a two-entry cell draws the

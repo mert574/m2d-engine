@@ -27,7 +27,7 @@
  * the receiving player's `state` and goes to that player alone, as do `ev`
  * and `res`. `we` is what the simulation said happened since the last
  * message — a hit, a death, a step — which every client that can see it
- * receives (see core/events.js). `hide` is for an entity that has left the
+ * receives (see core/events.ts). `hide` is for an entity that has left the
  * player's interest: the client keeps it but stops drawing it, and coming
  * back into range re-sends the whole of it. Every array is left out when
  * empty.
@@ -56,10 +56,10 @@
  * `Predictor`'s tolerance. Coarser positions would mean correcting the
  * player's own avatar for differences that are not real.
  */
-import type { M2D } from '../core/m2d.js';
+import type { M2D } from '../core/m2d.ts';
 import type { Entity } from '../core/entity.ts';
 import type { Player } from '../core/players.ts';
-import type { ObjectConfig } from '../core/sceneSchema.ts';
+import type { LightConfig, MeshConfig, ObjectConfig } from '../core/sceneSchema.ts';
 import type { Constraint } from '../core/constraint.ts';
 import type { ReplicaView } from './interpolation.ts';
 import type { Predictor } from './prediction.ts';
@@ -112,7 +112,7 @@ export type SpawnRecord =
   | { id: number; object: ObjectConfig; owner: string | null }
   | {
     id: number; type: string; x: number; y: number; w: number; h: number;
-    z?: number; d?: number; mesh?: unknown; light?: unknown;
+    z?: number; d?: number; mesh?: MeshConfig; light?: LightConfig;
     sprite: string | null; anim: string | null;
     options: Record<string, unknown>; physics: Record<string, unknown>; owner: string | null;
     object?: undefined;
@@ -220,7 +220,7 @@ function readFields(object: Replicated): Record<string, unknown> {
 
 /** A 3D transform retains its packed quaternion and metre precision. */
 function transform3D(entity: Entity): number[] {
-  const body = entity.body as unknown as ReplicaBody;
+  const body = entity.body as ReplicaBody;
   const p = body.position;
   const v = body.velocity;
   const q = body.rotation!;
@@ -251,7 +251,7 @@ function applyTransform3D(body: ReplicaBody, p: number[]): void {
  */
 function transform(entity: Entity): Transform {
   if (entity.game.physics.dimensions === 3) return { p: transform3D(entity) };
-  const body = entity.body as unknown as ReplicaBody;
+  const body = entity.body as ReplicaBody;
   const { x, y } = body.position;
   const v = body.velocity;
   const still = Math.abs(v.x) < STILL && Math.abs(v.y) < STILL;
@@ -370,10 +370,10 @@ export class Replicator {
    */
   full(): StateMessage {
     this.sent.clear();
-    this.known = new Set(this.game.sceneNetIds as Iterable<number>);
+    this.known = new Set(this.game.sceneNetIds);
     // The client builds the scene itself, so it already holds everything
     // the build produced; only what has changed since needs sending.
-    for (const [id, state] of (this.game.sceneBaseline ?? []) as Iterable<[number, Baseline]>) {
+    for (const [id, state] of this.game.sceneBaseline ?? []) {
       if (this.known.has(id)) this.sent.set(id, { p: state.p, a: state.a, v: state.v, f: new Map(state.f) });
     }
     // Everything the scene built is on screen for the client until told
@@ -645,11 +645,11 @@ export function applyState(game: M2D, message: StateMessage, context: { view?: R
     const entity = game.entityById(record.id);
     if (!entity) continue;
     // The client runs this one itself: the server's state for it is an
-    // answer to compare against, not a position to take. See net/prediction.js.
+    // answer to compare against, not a position to take. See net/prediction.ts.
     const mine = game.physics.dimensions !== 3 && (predictor?.handles(record.id) ?? false);
     if (mine) predictor!.reconcile(message.tick, record);
     if (!mine && (record.p || record.v || record.a !== undefined)) {
-      const body = entity.body as unknown as ReplicaBody;
+      const body = entity.body as ReplicaBody;
       if (game.physics.dimensions === 3) {
         if (record.p) applyTransform3D(body, record.p);
       } else {
@@ -665,7 +665,7 @@ export function applyState(game: M2D, message: StateMessage, context: { view?: R
     if (record.f) {
       // A predicted field is the client's own and is further on than the
       // server's copy of it; letting that land would undo it twice a
-      // second. See net/prediction.js.
+      // second. See net/prediction.ts.
       const fields = mine ? withoutPredicted(entity, record.f) : record.f;
       const changed = assignFields(entity, fields);
       (entity as Entity & { replicaUpdated?(changed: Set<string>): void }).replicaUpdated?.(changed);

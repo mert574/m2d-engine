@@ -5,7 +5,7 @@ import { s } from '../core/schema.ts';
 /**
  * Default bindings, as physical key codes. Codes rather than characters
  * because they name the key's *position*, so WASD stays a diamond under the
- * left hand on AZERTY and Dvorak. See core/input/keyboard.js.
+ * left hand on AZERTY and Dvorak. See core/input/keyboard.ts.
  */
 const DEFAULT_KEYS = Object.freeze({
   left: 'ArrowLeft',
@@ -138,12 +138,7 @@ export class KeyboardControl extends Constraint {
     // letting it into the normalization taxes the free axis by √2 — hugging
     // a wall while moving along it would slow the slide for no reason.
     if (dx !== 0 && dy !== 0) {
-      // The union's methods disagree on their body parameter until phase 10;
-      // the receiver is cast (not the method — a detached method loses `this`).
-      const physics = this.entity.game.physics as unknown as {
-        surfacesWith(body: unknown, keep: (other: { isSensor: boolean }) => boolean): { normal: { x: number; y: number } }[];
-      };
-      const surfaces = physics.surfacesWith(this.entity.body, (other) => !other.isSensor);
+      const surfaces = this.entity.game.physics.surfacesWith(this.entity.body, (other) => !other.isSensor);
       const blocked = (nx: number, ny: number) =>
         surfaces.some(({ normal }) => normal.x * nx + normal.y * ny > BLOCKED_DOT);
       if (blocked(Math.sign(dx), 0)) dx = 0;

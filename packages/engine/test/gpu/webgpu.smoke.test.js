@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterEach } from 'vitest';
-import { M2D } from '../../src/core/m2d.js';
+import { M2D } from '../../src/core/m2d.ts';
 import { initPhysics } from '../../src/core/physics/index.ts';
 import { createRenderer, WebGPURenderer, WebGLRenderer } from '../../src/core/renderers/index.ts';
 import { initWebGPU, webgpuSupported } from '../../src/core/renderers/webgpu/device.ts';

@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { M2D } from '../../src/core/m2d.js';
+import { M2D } from '../../src/core/m2d.ts';
 
 /**
  * The page a visitor without WebGL2 sees, in a real DOM: the canvas gives

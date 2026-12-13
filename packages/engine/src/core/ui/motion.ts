@@ -31,7 +31,7 @@
  */
 
 import type { Easing } from './theme.ts';
-import type { M2D } from '../m2d.js';
+import type { M2D } from '../m2d.ts';
 
 /** Properties by name, to where they start or end. */
 export type MotionValues = Record<string, number>;

@@ -68,7 +68,7 @@
 
 import { staticList } from './replication.ts';
 import type { UpdateRecord } from './replication.ts';
-import type { M2D } from '../core/m2d.js';
+import type { M2D } from '../core/m2d.ts';
 import type { Entity } from '../core/entity.ts';
 import type { InputSnapshot } from '../core/input/snapshot.ts';
 
@@ -90,7 +90,7 @@ const HISTORY = 180;
  * A disagreement smaller than this, in px, is not a disagreement.
  *
  * It has to sit above the precision the server sends positions at (a tenth
- * of a pixel, see net/replication.js) plus the float slop of replaying a
+ * of a pixel, see net/replication.ts) plus the float slop of replaying a
  * tick: below that floor the client would be "correcting" its avatar every
  * message for a difference that is only the rounding, and each correction
  * would move the body and perturb the next prediction.
@@ -196,9 +196,8 @@ export class Predictor {
       for (const key of predictedConstraints(entity)) {
         entity.getConstraint(key)?.fixedUpdate(dt);
       }
-      // A character body, `#canPredict` saw to it; the receiver is cast
-      // (the union's methods disagree on the body until phase 10).
-      (game.physics as unknown as { advanceBody(body: unknown, dt: number): void }).advanceBody(entity.body, dt);
+      // A character body: `#canPredict` saw to it.
+      game.physics.advanceBody(entity.body, dt);
     } finally {
       input.snapshot = live;
     }
@@ -213,7 +212,7 @@ export class Predictor {
    */
   reconcile(tick: number, record: UpdateRecord): boolean {
     const entity = this.entity!;
-    const body = entity.body as unknown as PredictedBody;
+    const body = entity.body as PredictedBody;
     // Nothing positional to check against. The server always sends a
     // player's own avatar its position, so this only happens for a message
     // from before it was taken up.
@@ -292,7 +291,7 @@ export class Predictor {
         offset.y = 0;
       }
     }
-    const body = entity.body as unknown as PredictedBody;
+    const body = entity.body as PredictedBody;
     const { x, y } = body.position;
     body.renderOverride = { x: x + offset.x, y: y + offset.y, angle: body.angle };
     entity.renderElevationOverride = null;

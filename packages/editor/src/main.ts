@@ -436,7 +436,7 @@ const projectPanel = createProjectPanel($<HTMLElement>('#project-panel'), {
   changed: () => { void loadProject().then((fresh) => { project = fresh; listScenes(); }).catch(() => {}); },
   scenes: () => project?.scenes.flatMap((scene) => (scene.name ? [scene.name] : [])) ?? []
 });
-const consolePanel = createConsolePanel($<HTMLElement>('#console'), () => viewport.game as never, (count) => {
+const consolePanel = createConsolePanel($<HTMLElement>('#console'), () => viewport.game, (count) => {
   consoleCount.textContent = count ? String(count) : '';
   consoleCount.classList.toggle('zero', !count);
 });
@@ -1829,7 +1829,7 @@ async function startPlay(variant: Variant | null = playVariant): Promise<void> {
       presentation: { ...projectGameOptions(project, hooksModule?.OPTIONS), ...(variant?.from && { startAtSpawnPoint: false }) },
       basePath: assetBase(project),
       play: {
-        hooks: (game: unknown) => combineSceneHooks(definition?.sceneHooks?.(game), hooksModule?.sceneHooks?.(game)) as Record<string, Record<string, unknown>>,
+        hooks: (game) => combineSceneHooks(definition?.sceneHooks?.(game), hooksModule?.sceneHooks?.(game)),
         scenes: others.map((scene) => ({ name: scene.name!, fetch: async () => (await fetchDocument(scene.path)).data })),
         leave: (scene) => {
           if (!playing) return;

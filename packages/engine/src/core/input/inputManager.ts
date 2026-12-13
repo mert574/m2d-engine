@@ -55,7 +55,7 @@ import { InputRouter } from './router.ts';
 import type { InputTarget, RoutedEvent } from './router.ts';
 import type { Interactive } from '../../constraints/interactive.ts';
 import { InputSnapshot, snapHeading } from './snapshot.ts';
-import type { M2D } from '../m2d.js';
+import type { M2D } from '../m2d.ts';
 import type { SnapshotJSON } from './snapshot.ts';
 
 export { InputSnapshot };
@@ -236,9 +236,7 @@ export class InputManager {
    * where a click lands on the plane the simulation runs on.
    */
   toWorld(view: Point): { x: number; y: number; z?: number } {
-    // Either camera answers screenToWorld; the union's returns disagree until phase 10.
-    const camera = this.game.camera as unknown as { screenToWorld(x: number, y: number): { x: number; y: number; z?: number } };
-    const render = camera.screenToWorld(view.x, view.y);
+    const render = this.game.camera.screenToWorld(view.x, view.y);
     return this.game.projection ? this.game.projection.toWorld(render.x, render.y) : render;
   }
 

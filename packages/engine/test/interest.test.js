@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { initPhysics } from '../src/core/physics/index.ts';
 import { SCENE_VERSION } from '../src/core/sceneLoader.ts';
-import { M2D } from '../src/core/m2d.js';
+import { M2D } from '../src/core/m2d.ts';
 import { Replicator, applyState, baselineOf } from '../src/net/replication.ts';
 import { Ghost, ObliquePlayer, Platform } from './helpers/cast.js';
 

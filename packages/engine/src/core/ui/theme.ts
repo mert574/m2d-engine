@@ -188,7 +188,7 @@ export const DEFAULT_THEME = Object.freeze({
     }
   },
 
-  /** Spacing scale, in UI units. Layout in phase 2 consumes these directly. */
+  /** Spacing scale, in UI units. Layout reads these directly. */
   space: {
     none: 0,
     xs: 4,

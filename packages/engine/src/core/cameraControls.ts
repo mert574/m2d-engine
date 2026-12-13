@@ -1,7 +1,7 @@
 import { Camera } from './camera.ts';
 import type { Camera3D } from './camera3d.ts';
 import type { Point } from './camera.ts';
-import type { M2D } from './m2d.js';
+import type { M2D } from './m2d.ts';
 import type { CameraConfig } from './sceneSchema.ts';
 
 /**

@@ -11,7 +11,7 @@
  * `bootProject` is the page's whole job:
  *
  * ```js
- * import { bootProject } from 'm2d-engine/core/project.js';
+ * import { bootProject } from 'm2d-engine';
  * import project from './m2d.project.json';
  * import * as definition from './game.js';
  * import * as hooks from './hooks.js';
@@ -28,16 +28,55 @@
  * option declared a second time beside it.
  */
 
-import { M2D } from './m2d.js';
+import { M2D } from './m2d.ts';
 import { showUnsupported } from './unsupported.ts';
 import { DISPLAY_KEYS, checkProject, sceneNameOf } from './projectSchema.ts';
 import { initPhysics } from './physics/index.ts';
 import { SettingsMenu } from './ui/settingsMenu.ts';
+import type { M2DOptions } from './m2d.ts';
+import type { ProjectDeclaration } from './projectSchema.ts';
+import type { SceneHooks } from './scene.ts';
 
 export { PROJECT_FILE, PROJECT_SCHEMA, checkProject, projectIssues, sceneNameOf } from './projectSchema.ts';
 
+/** A game's hooks for each of its scenes, by scene name. */
+export type SceneHooksByName = Record<string, SceneHooks>;
+
+/** A project's definition module: the game, with nothing that shows it. */
+export interface GameDefinition {
+  /** Registers the actors, constraints, intents and asset manifest. */
+  register(game: M2D): void;
+  /** The options the simulation needs. */
+  GAME?: M2DOptions;
+  /** Simulation hooks, which a headless server runs too. */
+  sceneHooks?(game: M2D): SceneHooksByName | undefined;
+}
+
+/** A project's hooks module: presentation. */
+export interface GameHooks {
+  /** Options for the look. */
+  OPTIONS?: M2DOptions;
+  sceneHooks?(game: M2D): SceneHooksByName | undefined;
+}
+
+/** What `bootProject` boots. */
+export interface ProjectParts {
+  /** `m2d.project.json`, parsed; one that is not valid is refused. */
+  project: unknown;
+  definition: GameDefinition;
+  hooks?: GameHooks | null;
+  /** Scene file path to its data, or to a loader for it (`import.meta.glob`). */
+  scenes?: Record<string, object | (() => Promise<unknown>)>;
+  /** What the scenes' asset URLs resolve against. */
+  basePath?: string;
+  /** M2D options over everything else (a query string's choice of opening scene). */
+  options?: M2DOptions;
+  /** Called after the scenes are added and before `start`: what the page adds that is not the project's. */
+  setup?: ((game: M2D) => void) | null;
+}
+
 /** M2D options a project declares: its display, actions, opening scene and boot music. */
-export function projectOptions(project, { basePath = '' } = {}) {
+export function projectOptions(project: ProjectDeclaration, { basePath = '' }: { basePath?: string } = {}): M2DOptions {
   const display = project.display ?? {};
   return {
     ...Object.fromEntries(DISPLAY_KEYS.filter((key) => display[key] !== undefined).map((key) => [key, display[key]])),
@@ -60,17 +99,19 @@ export function projectOptions(project, { basePath = '' } = {}) {
  * (`onEnter`, `onFixedUpdate`, `onExit`, which a headless server runs too)
  * and the hooks module's presentation ones, per scene. A hook both name
  * runs the definition's first.
- * @param {Record<string, object>} [simulation]
- * @param {Record<string, object>} [presentation]
  */
-export function combineSceneHooks(simulation = {}, presentation = {}) {
-  const combined = {};
+export function combineSceneHooks(simulation?: SceneHooksByName | null, presentation?: SceneHooksByName | null): SceneHooksByName {
+  const combined: SceneHooksByName = {};
   for (const name of new Set([...Object.keys(simulation ?? {}), ...Object.keys(presentation ?? {})])) {
-    const a = simulation?.[name] ?? {};
-    const b = presentation?.[name] ?? {};
-    const scene = { ...a, ...b };
+    const a: Record<string, unknown> = { ...simulation?.[name] };
+    const b: Record<string, unknown> = { ...presentation?.[name] };
+    const scene: Record<string, unknown> = { ...a, ...b };
     for (const key of Object.keys(a)) {
-      if (typeof a[key] === 'function' && typeof b[key] === 'function') scene[key] = (...args) => { a[key](...args); return b[key](...args); };
+      const first = a[key];
+      const second = b[key];
+      if (typeof first === 'function' && typeof second === 'function') {
+        scene[key] = (...args: unknown[]) => { first.call(a, ...args); return second.call(b, ...args); };
+      }
     }
     combined[name] = scene;
   }
@@ -81,24 +122,12 @@ export function combineSceneHooks(simulation = {}, presentation = {}) {
  * Boot a project: physics (and WebGPU for a 3D game), the game with the
  * project's options, its definition registered, every scene added with
  * its hooks, the settings menu, and `start`.
- *
- * @param {HTMLCanvasElement} canvas
- * @param {Object} parts
- * @param {object} parts.project - `m2d.project.json`
- * @param {{register: Function, GAME?: object, sceneHooks?: Function}} parts.definition - The definition module;
- *   its optional `sceneHooks(game)` holds simulation hooks, merged with the hooks module's
- * @param {{sceneHooks?: Function, OPTIONS?: object}} [parts.hooks] - The hooks module
- * @param {Record<string, (() => Promise<object>)|object>} parts.scenes - Scene file
- *   path to its data, or to a loader for it (`import.meta.glob`)
- * @param {string} [parts.basePath=''] - What the scenes' asset URLs resolve against
- * @param {object} [parts.options] - M2D options over everything else (a query
- *   string's choice of opening scene)
- * @param {(game: M2D) => void} [parts.setup] - Called after the scenes are
- *   added and before `start`: what the page adds that is not the project's
- * @returns {Promise<M2D>}
  */
-export async function bootProject(canvas, { project, definition, hooks = null, scenes = {}, basePath = '', options = {}, setup = null }) {
-  checkProject(project);
+export async function bootProject(
+  canvas: HTMLCanvasElement | null,
+  { project: declaration, definition, hooks = null, scenes = {}, basePath = '', options = {}, setup = null }: ProjectParts
+): Promise<M2D> {
+  const project = checkProject(declaration);
   if (typeof definition?.register !== 'function') {
     throw new Error(`M2D project '${project.name}': the definition module does not export register(game)`);
   }
@@ -131,7 +160,7 @@ export async function bootProject(canvas, { project, definition, hooks = null, s
   for (const [path, source] of Object.entries(scenes)) {
     const name = sceneNameOf(path);
     const fetch = typeof source === 'function'
-      ? async () => { const loaded = await source(); return loaded?.default ?? loaded; }
+      ? async () => { const loaded = await source(); return (loaded as { default?: unknown } | null)?.default ?? loaded; }
       : async () => source;
     m2d.sceneManager.addScene(name, { fetch, ...sceneHooks[name] });
   }

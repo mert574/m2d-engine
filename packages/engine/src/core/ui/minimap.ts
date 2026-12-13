@@ -2,7 +2,7 @@ import { UIElement } from './uiElement.ts';
 import type { UIElementOptions } from './uiElement.ts';
 import type { Camera } from '../camera.ts';
 import type { Entity } from '../entity.ts';
-import type { M2D } from '../m2d.js';
+import type { M2D } from '../m2d.ts';
 
 /** A point in the world the map covers. */
 interface MapPoint {

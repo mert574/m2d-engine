@@ -2,7 +2,7 @@ import { UIElement } from './uiElement.ts';
 import type { UIScreen } from './screen.ts';
 import type { PostEffects } from '../renderers/baseRenderer.ts';
 import type { RoutedEvent } from '../input/router.ts';
-import type { M2D } from '../m2d.js';
+import type { M2D } from '../m2d.ts';
 
 /**
  * The engine's UI above the scene: a stack of screens, plus a debug layer

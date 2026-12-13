@@ -42,7 +42,7 @@
 
 import type { Constraint } from './constraint.ts';
 import type { Entity } from './entity.ts';
-import type { M2D } from './m2d.js';
+import type { M2D } from './m2d.ts';
 import type { RapierPhysicsWorld, WorldSnapshot2D } from './physics/rapierBackend.ts';
 import type { Player } from './players.ts';
 import type { Scene } from './scene.ts';

@@ -1,9 +1,9 @@
 import { Angle, DIRECTIONS_8 as DIRECTIONS } from './math.ts';
 import type { SchemaDescriptor } from './schema.ts';
 import type { Constraint } from './constraint.ts';
-import type { PhysicsBody } from './physics/index.ts';
+import type { PhysicsBody, PhysicsPoint } from './physics/index.ts';
 import type { SpriteSheet } from './spriteSheet.ts';
-import type { M2D } from './m2d.js';
+import type { M2D } from './m2d.ts';
 import type { Animator3D } from './animator3d.ts';
 import type { ParticleField } from './particles.ts';
 import type { ConvertedLight, Mesh3D } from './presentation3d.ts';
@@ -110,13 +110,13 @@ export class Entity {
    * Fields a server sends to clients when they change, beside the
    * transform. A subclass adds its own with a `static replicated` array of
    * its own; the lists of every class in the chain are joined. Values must
-   * be plain data. See net/replication.js.
+   * be plain data. See net/replication.ts.
    */
   static replicated: string[] = ['elevation', 'visible', 'dead'] satisfies (keyof Entity)[];
 
   /**
    * What a scene may set in a placed object's `properties`, which reach
-   * the constructor as `options`: schema descriptors from `core/schema.js`
+   * the constructor as `options`: schema descriptors from `core/schema.ts`
    * named after the fields they set, exactly as a constraint declares
    * `static params`. Defaults go in `initial`, never a schema `default` —
    * an object that sets one property must not thereby reset the rest.
@@ -154,7 +154,7 @@ export class Entity {
    * with `{ color, label }`: the engine draws it as a semi-transparent box
    * of that colour, always in the editor and in play under `r_showtools`.
    * Null for everything a player sees. A tool entity with no art draws
-   * nothing itself and, in 3D, has no default mesh. See core/toolVolumes.js.
+   * nothing itself and, in 3D, has no default mesh. See core/toolVolumes.ts.
    */
   static tool: { color: string; label: string } | null = null;
 
@@ -277,7 +277,7 @@ export class Entity {
     /**
      * `renderElevation` supplied from outside, for a replica drawing the
      * server's states instead of blending its own ticks, or null. See
-     * net/interpolation.js.
+     * net/interpolation.ts.
      * @type {number|null}
      */
     this.renderElevationOverride = null;
@@ -388,7 +388,7 @@ export class Entity {
    * Something the simulation says happened to this entity: a hit, a death,
    * a step. Presentation — it runs after the tick that raised it, and on a
    * client for an event the server raised. Offered to each constraint, the
-   * way a collision is. See core/events.js.
+   * way a collision is. See core/events.ts.
    */
   onWorldEvent(name: string, data: Record<string, unknown>): void {
     for (const constraint of this.constraints.values()) {
@@ -467,7 +467,7 @@ export class Entity {
     const pos = this.renderPosition;
     if ((!this.sprite || !this.sprite.width) && (this.constructor as typeof Entity).tool) {
       // A tool entity with no art has no look of its own: its tool box is
-      // the engine's, where tools are shown (core/toolVolumes.js).
+      // the engine's, where tools are shown (core/toolVolumes.ts).
       for (const constraint of this.constraints.values()) constraint.draw(deltaTime);
       return;
     }
@@ -739,14 +739,8 @@ export class Entity {
     const GROUND_NORMAL = 0.5;
     if (this.body.bodyType === 'character') return this.body.groundBody;
 
-    // The members read off either backend's world, named structurally: the
-    // union's methods disagree on their body parameter until phase 10.
-    const physics = this.game.physics as unknown as {
-      up: { x: number; y: number; z?: number };
-      surfacesWith(body: PhysicsBody, keep: (other: PhysicsBody) => boolean):
-        { body: PhysicsBody; normal: { x: number; y: number; z?: number } }[];
-    };
-    const up = physics.up;
+    const physics = this.game.physics;
+    const up: PhysicsPoint = physics.up;
     const surface = physics
       .surfacesWith(this.body, (other) => !other.isSensor)
       .find(({ normal }) => -(normal.x * up.x + normal.y * up.y + (normal.z ?? 0) * (up.z ?? 0)) > GROUND_NORMAL);

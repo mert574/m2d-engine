@@ -175,7 +175,7 @@ export class Behavior extends Constraint {
     // Look on the first tick, not an interval in.
     this.senseTime = this.senseInterval;
     this.sinceSeen = Infinity;
-    this.heardCount = (entity.game as any).events?.raised ?? 0;
+    this.heardCount = entity.game.events?.raised ?? 0;
     this.route = null;
     this.waypoint = 0;
     this.goal = null;
@@ -201,7 +201,7 @@ export class Behavior extends Constraint {
 
   /** Whether this game's ground plane is (x, z): a 3D scene. */
   get #solid(): boolean {
-    return ((this.entity.game as any).options?.dimensions ?? 2) === 3;
+    return (this.entity.game.options.dimensions ?? 2) === 3;
   }
 
   /** A point's ground coordinates: (x, y) flat, (x, z) in 3D. */
@@ -242,13 +242,13 @@ export class Behavior extends Constraint {
    * 8 px flat, a quarter metre in 3D, where 8 world units swallow corners.
    */
   #arrive(): number {
-    const size = (this.entity.body as any).size;
+    const size: Point = this.entity.body.size;
     const half = Math.max(size.x, this.#solid ? (size.z ?? size.x) : size.y) / 2;
     return Math.max(this.#solid ? 0.25 : 8, half);
   }
 
   #halt(): void {
-    const body = this.entity.body as any;
+    const body = this.entity.body;
     body.setVelocity(this.#solid ? { x: 0, y: body.velocity.y, z: 0 } : { x: 0, y: 0 });
   }
 
@@ -281,9 +281,9 @@ export class Behavior extends Constraint {
    * speed, so it still falls while it walks.
    */
   #walkTo(target: Point, dt: number, speed: number = this.speed): boolean {
-    const game = this.entity.game as any;
-    const body = this.entity.body as any;
-    const position = this.#ground(this.entity.position as Point);
+    const game = this.entity.game;
+    const body = this.entity.body;
+    const position = this.#ground(this.entity.position);
     const goalMoved = !this.goal || this.#groundDistance(this.goal, target) > this.#arrive();
 
     if (goalMoved) {
@@ -343,7 +343,7 @@ export class Behavior extends Constraint {
     // re-route that stalls again is wedged on a corner the funnel grazes
     // (the route hugs walls at the agent's radius, which a body its own
     // size touches): give that corner up and aim past it, then alternate.
-    const velocity = this.#ground(body.velocity as Point);
+    const velocity = this.#ground(body.velocity);
     if (Math.hypot(velocity.x, velocity.y) < speed * 0.2) {
       this.stalled += dt;
       if (this.stalled >= STALL) {
@@ -370,7 +370,7 @@ export class Behavior extends Constraint {
 
   /** Noise heard this tick: the newest qualifying event's `at`, or null. */
   #heard(): Point | null {
-    const game = this.entity.game as any;
+    const game = this.entity.game;
     const events = game.events;
     if (!events) return null;
     const raised = events.raised;
@@ -381,9 +381,9 @@ export class Behavior extends Constraint {
     let noise: Point | null = null;
     for (const { name, data } of fresh) {
       if (!this.hears.includes(name)) continue;
-      const at = (data as any)?.at;
-      if (!at || (data as any).id === (this.entity as any).netId) continue;
-      if (this.#groundDistance(this.entity.position as Point, at) > this.hearingRange) continue;
+      const at = data?.at as Point | undefined;
+      if (!at || data.id === this.entity.netId) continue;
+      if (this.#groundDistance(this.entity.position, at) > this.hearingRange) continue;
       // Beyond the leash is not its business: investigating it would walk
       // the guard off its post.
       if (this.leash && this.home && this.#groundDistance(this.home, at) > this.leash) continue;
@@ -394,25 +394,25 @@ export class Behavior extends Constraint {
 
   /** The way it moves, kept as `facing` and mirrored to `entity.heading`. */
   #face(): void {
-    const velocity = this.#ground((this.entity.body as any).velocity as Point);
+    const velocity = this.#ground(this.entity.body.velocity);
     if (Math.hypot(velocity.x, velocity.y) < 1) return;
     this.facing = Math.atan2(velocity.y, velocity.x);
-    const v = (this.entity.body as any).velocity;
-    (this.entity as any).heading = this.#solid ? Math.atan2(v.x, v.z) : this.facing;
+    const v: Point = this.entity.body.velocity;
+    this.entity.heading = this.#solid ? Math.atan2(v.x, v.z ?? 0) : this.facing;
   }
 
   override fixedUpdate(dt: number): void {
     const entity = this.entity;
-    if ((entity as any).dead) return;
-    const game = entity.game as any;
-    if (!this.home) this.home = { ...(entity.position as Point) };
+    if (entity.dead) return;
+    const game = entity.game;
+    if (!this.home) this.home = { ...entity.position };
     this.stateTime += dt;
     this.sinceSeen += dt;
     this.#face();
 
     if (this.strikeRange > 0 && !this.#attack() && !this.warned) {
       this.warned = true;
-      console.warn(`M2D kit Behavior: '${(entity as any).name ?? 'entity'}' declares strikeRange with no 'attack' slot; it will never strike`);
+      console.warn(`M2D kit Behavior: '${entity.name ?? 'entity'}' declares strikeRange with no 'attack' slot; it will never strike`);
     }
 
     // Look, on the interval.
@@ -428,7 +428,7 @@ export class Behavior extends Constraint {
         blockers: this.sightBlockers ?? undefined
       });
       if (seenNow) {
-        this.lastSeen = { ...(quarry.position as Point) };
+        this.lastSeen = { ...quarry.position };
         this.sinceSeen = 0;
       }
     }
@@ -458,20 +458,20 @@ export class Behavior extends Constraint {
       }
       case 'alert': {
         const beyondLeash = this.leash && this.home
-          && this.#groundDistance(this.home, entity.position as Point) > this.leash;
+          && this.#groundDistance(this.home, entity.position) > this.leash;
         if (beyondLeash) {
           this.#enter('return');
           break;
         }
         const attack = this.#attack();
         if (attack && quarry && fresh
-          && this.#groundDistance(entity.position as Point, quarry.position) <= this.#reach
+          && this.#groundDistance(entity.position, quarry.position) <= this.#reach
           && attack.currentCooldown <= 0 && !attack.isWindingUp) {
           this.#halt();
           this.facing = Angle.between(entity.position, quarry.position);
           // The pose turns with the aim; the attack itself is 2D-minded,
           // so this rung only runs flat.
-          (entity as any).heading = this.facing;
+          entity.heading = this.facing;
           attack.startAttack(this.facing);
           this.#enter(attack.isWindingUp ? 'telegraph' : 'attack');
           break;
@@ -480,7 +480,7 @@ export class Behavior extends Constraint {
         // reach; otherwise the behaviour walks the trail itself.
         const chase = this.#chase();
         const hunting = Boolean(chase && quarry && fresh
-          && this.#groundDistance(entity.position as Point, quarry.position) < chase.detectionRange);
+          && this.#groundDistance(entity.position, quarry.position) < chase.detectionRange);
         if (!hunting) {
           if (!this.lastSeen || this.#walkTo(this.lastSeen, dt)) {
             // The trail ends here. Nothing seen in `patience`: go home.
@@ -525,7 +525,7 @@ export class Behavior extends Constraint {
     this.wanderTime += dt;
     if (!this.wanderTarget || this.wanderTime >= this.wanderInterval) {
       this.wanderTime = 0;
-      const rng = (this.entity.game as any).rng;
+      const rng = this.entity.game.rng;
       const home = this.home as Point;
       const dx = rng.range(-this.wander, this.wander);
       const dy = rng.range(-this.wander, this.wander);
@@ -556,12 +556,12 @@ export class Behavior extends Constraint {
    * mark, its own route, and the state's name.
    */
   override draw(): void {
-    const entity = this.entity as any;
+    const entity = this.entity;
     if (entity.dead) return;
     const game = entity.game;
     const overlay = game.worldOverlay;
     const solid = this.#solid;
-    const position = entity.renderPosition;
+    const position: Point = entity.renderPosition;
 
     if (this.tell && this.state !== 'patrol') {
       const engaged = this.state !== 'return';

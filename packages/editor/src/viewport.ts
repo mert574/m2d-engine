@@ -21,13 +21,18 @@
  * panic, not an error.
  */
 
-import { M2D, Entity, Constraint } from 'm2d-engine';
+import {
+  M2D, Entity, Constraint,
+  type Camera, type Camera3D, type ConstraintClass, type M2DOptions, type Scene, type SceneHooksByName
+} from 'm2d-engine';
+import type { LevelDocument, ObjectConfig, PropConfig, UIDocument } from 'm2d-engine/schema';
 import { initPhysics } from 'm2d-engine/physics';
 import { initWebGPU, webgpuSupported, mapPointer, viewToClient, uiToView } from 'm2d-engine/renderers';
 import { ANCHOR_ORIGINS } from 'm2d-engine/ui';
 import { isPlainObject, validateScene, rotation, type SceneDocument, type Op, type ValidationIssue, type Quaternion } from 'm2d-editor-core';
+import type { GameDefinition } from './host.ts';
 import { attachCameraControls, type CameraControls } from './cameraControls.ts';
-import { rayShape, isBackdrop3D, bestHit, slopOffsets, type Hit, type Shape } from './picking.ts';
+import { rayShape, isBackdrop2D, isBackdrop3D, bestHit, offsetOf, slopOffsets, type Hit, type Shape } from './picking.ts';
 
 /** A point in client (CSS) pixels. */
 export interface Point { x: number; y: number }
@@ -89,87 +94,6 @@ export type Applied =
   | { kind: 'rebuild' }
   | { kind: 'invalid'; issues: ValidationIssue[] };
 
-/** Minimal view of an entity, for the editor's geometry. */
-interface EntityLike {
-  sceneId?: string;
-  position: { x: number; y: number; z?: number };
-  renderPosition: { x: number; y: number };
-  renderAngle?: number;
-  size: { x: number; y: number; z?: number };
-  /** 3D: the merged mesh block the entity draws with (`m2d.js` sets it). */
-  mesh?: { model?: string; scale?: number; offset?: V3; shape?: string; visible?: boolean } | null;
-  /** 2D: whether it has a sprite to draw at all. */
-  sprite?: unknown;
-  visible?: boolean;
-  body: {
-    setPosition(p: object): void; setAngle?(a: number): void; angle?: number;
-    rotation?: { x: number; y: number; z: number; w: number }; setRotation?(q: object): void;
-    shape?: string; isSensor?: boolean;
-    /** 3D: the size the body was made with; what a shape mesh draws at. */
-    sizeVec?: V3;
-  };
-  /** The constraints attached to the entity, by slot, whoever attached them. */
-  constraints?: Map<string, { constructor: { name: string; params?: Record<string, unknown> | null }; [field: string]: unknown }>;
-}
-/** A layer's prop group as the loaded scene config holds it. */
-interface PropGroupLike {
-  id?: string;
-  prefab?: string;
-  width?: number;
-  height?: number;
-  depth?: number;
-  instances?: number[][];
-}
-interface SceneLike {
-  entitiesById: Map<string, EntityLike>;
-  /** 3D: the loaded models by key, each with the bounds of its file. */
-  models?: Map<string, { bounds?: { min: V3; max: V3 } }>;
-  /** 3D: the materials made for `mesh.texture` blocks, by `url|size`. */
-  meshMaterials?: Map<string, unknown>;
-  /** 2D: the loaded sprite sheets by key. */
-  spriteSheets?: Map<string, { defineAnimation?(name: string, frames: unknown[], options?: { fps?: number; loop?: boolean }): void }>;
-  /** The loaded document the scene was built from; props, tiles and elements edit in place through it. */
-  config?: {
-    type?: string;
-    layers?: Array<{ props?: PropGroupLike[] }>;
-    prefabs?: Record<string, { mesh?: { model?: string; scale?: number; offset?: V3; shape?: string } }>;
-    tileLayers?: unknown[];
-    paths?: unknown;
-    world?: Record<string, unknown>;
-    background?: unknown;
-    elements?: Array<{ type?: string; id?: string; x?: number; y?: number; anchor?: string }>;
-  };
-  /** A UI scene's built elements by document id (E9). */
-  uiById?: Map<string, UIElementLike>;
-  /** The UI tree's root, whose hit test is the input router's own. */
-  ui?: { hitTest(x: number, y: number): UIElementLike | null };
-  replaceObject(id: string | null, object: object | null, options?: { after?: string | null }): unknown;
-  /** Rebuild every prop from the config in place (E7b); see the engine's SceneProps. */
-  rebuildProps?(): void;
-  /** Rebuild the background and every tile layer from the config in place (E8). */
-  rebuildTileLayers?(): void;
-  /** Rebuild a UI scene's elements from the config in place (E9). */
-  rebuildUIScene?(): void;
-  /** Rebuild the named paths from the config. */
-  rebuildPaths?(): void;
-  /** Rebuild the lighting, post and cycle from the config. */
-  rebuildLook?(): void;
-  /** Show the cycle at a phase without writing it. */
-  previewCycle?(phase: number): void;
-}
-
-/** The slice of a built UI element the editor reads and poses. */
-interface UIElementLike {
-  x: number;
-  y: number;
-  offsetX: number;
-  offsetY: number;
-  width?: number;
-  height?: number;
-  frame: { x: number; y: number; width: number; height: number };
-  parent?: UIElementLike | null;
-}
-
 /**
  * A prop instance, addressed by its place in the document. It has no id
  * of its own, so the editor addresses it as `props:<layer>:<prop>:<index>`
@@ -223,7 +147,7 @@ interface PickVolume {
  * the placeholder draws its body as a translucent outline instead. In 3D
  * the prefab's mesh block already carries the look and this never draws.
  */
-function placeholderActor(): unknown {
+function placeholderActor(): typeof Entity {
   return class Placeholder extends Entity {
     override draw(deltaTime: number): void {
       if (this.sprite) {
@@ -242,7 +166,7 @@ function placeholderActor(): unknown {
 }
 
 /** A nothing-constraint that accepts any params; see sceneSchema's rule. */
-function placeholderConstraint(): unknown {
+function placeholderConstraint(): typeof Constraint {
   return class Placeholder extends Constraint {
     static override params = null;
   };
@@ -283,11 +207,11 @@ export interface ShowOptions {
    * not — a class that failed to load, a scene from a game the project
    * does not declare.
    */
-  definition?: { register?: (game: unknown) => void; GAME?: Record<string, unknown> } | null;
+  definition?: GameDefinition | null;
   /** The engine's basePath: where the scene's asset URLs resolve. */
   basePath?: string;
   /** M2D options for the game's look, from its hooks module (`OPTIONS`). */
-  presentation?: Record<string, unknown>;
+  presentation?: M2DOptions;
   /**
    * The project's other scenes, each with a fetch of its document: a
    * button or a trigger naming one validates, and a layer that instances
@@ -304,7 +228,7 @@ export interface ShowOptions {
    * door into the next level opens.
    */
   play?: {
-    hooks?: (game: unknown) => Record<string, Record<string, unknown>>;
+    hooks?: (game: M2D) => SceneHooksByName;
     scenes?: Array<{ name: string; fetch: () => Promise<unknown> }>;
     /**
      * The game asked for a scene the editor does not have — a main menu
@@ -334,7 +258,7 @@ export class Viewport {
    * draws nothing. The element is swapped in place, keeping its id.
    */
   canvas: HTMLCanvasElement;
-  #game: InstanceType<typeof M2D> | null = null;
+  #game: M2D | null = null;
   #controls: CameraControls | null = null;
   /** Bumped by every show and close; a show that sees it move was overtaken. */
   #generation = 0;
@@ -355,7 +279,7 @@ export class Viewport {
   }
 
   /** The dimension a document asks for — or, when it is silent, its game's. */
-  static dimensionsOf(doc: SceneDocument, definition?: ShowOptions['definition']): number {
+  static dimensionsOf(doc: SceneDocument, definition?: ShowOptions['definition']): 2 | 3 {
     const world = (doc.data as { world?: { dimensions?: unknown } }).world;
     if (world?.dimensions === 3) return 3;
     if (world?.dimensions === 2) return 2;
@@ -392,8 +316,8 @@ export class Viewport {
     // own proportions. A level fills whatever room the panels leave.
     const uiScene = doc.data.type === 'ui';
     const design = {
-      width: typeof options.definition?.GAME?.width === 'number' ? options.definition.GAME.width as number : 1280,
-      height: typeof options.definition?.GAME?.height === 'number' ? options.definition.GAME.height as number : 720
+      width: options.definition?.GAME?.width ?? 1280,
+      height: options.definition?.GAME?.height ?? 720
     };
     const game = new M2D(this.canvas, {
       // The game's own simulation options first; the document and the
@@ -421,10 +345,10 @@ export class Viewport {
     options.definition?.register?.(game);
     const named = namedClasses(doc.data);
     for (const name of named.actors) {
-      if (!game.actors.has(name)) game.registerActor(name, placeholderActor() as never);
+      if (!game.actors.has(name)) game.registerActor(name, placeholderActor());
     }
     for (const type of named.constraints) {
-      if (!game.constraintTypes.has(type)) game.registerConstraint(type, placeholderConstraint() as never);
+      if (!game.constraintTypes.has(type)) game.registerConstraint(type, placeholderConstraint());
     }
 
     // Played, a copy: the simulation moves what it plays, and the document
@@ -440,12 +364,12 @@ export class Viewport {
         game.sceneManager.addScene(other.name, { fetch: other.fetch, ...hooks[other.name] });
         known.add(other.name);
       }
-      const manager = game.sceneManager as unknown as { switchTo(scene: string, ...rest: unknown[]): Promise<unknown> };
+      const manager = game.sceneManager;
       const switchTo = manager.switchTo.bind(manager);
       manager.switchTo = (scene, ...rest) => {
         if (known.has(scene)) return switchTo(scene, ...rest);
         queueMicrotask(() => options.play?.leave?.(scene));
-        return Promise.resolve(null);
+        return Promise.resolve(game.sceneManager.getCurrentScene()!);
       };
     } else {
       // The rest of the project's scenes, so a button or a trigger that
@@ -485,9 +409,9 @@ export class Viewport {
     // Start looking at the middle of the world rather than its origin;
     // the camera is the editor's from here (drag to move, scroll to zoom).
     if (dimensions === 2) {
-      const camera = game.camera as { x: number; y: number };
-      camera.x = (typeof world.width === 'number' ? world.width : game.options.width as number) / 2;
-      camera.y = (typeof world.height === 'number' ? world.height : game.options.height as number) / 2;
+      const camera = game.camera as Camera;
+      camera.x = (typeof world.width === 'number' ? world.width : game.options.width) / 2;
+      camera.y = (typeof world.height === 'number' ? world.height : game.options.height) / 2;
     }
     // A UI scene ignores the camera: panning it would move nothing.
     if (!uiScene) this.#controls = attachCameraControls(game as never, this.canvas, () => this.#viewChanged());
@@ -546,7 +470,7 @@ export class Viewport {
       if (!scene.config?.layers || !scene.rebuildProps || !layers) return { kind: 'rebuild' };
       layers.forEach((layer, i) => {
         const shown = scene.config!.layers![i];
-        if (shown && isPlainObject(layer)) shown.props = (layer as { props?: PropGroupLike[] }).props;
+        if (shown && isPlainObject(layer)) shown.props = (layer as { props?: PropConfig[] }).props;
       });
       this.#instancePoses.clear();
       scene.rebuildProps();
@@ -556,8 +480,8 @@ export class Viewport {
     // An edited animation redefines itself on the loaded sheet (E8): the
     // animation editor must not rebuild the game per tweak.
     if (ops.some(animationLevel)) {
-      const loadedAssets = isPlainObject(result.loaded) && isPlainObject((result.loaded as { assets?: unknown }).assets)
-        ? (result.loaded as { assets: { spritesheets?: Record<string, { animations?: Record<string, { frames: unknown[]; fps?: number; loop?: boolean }> }> } }).assets
+      const loadedAssets = isPlainObject(result.loaded) && isPlainObject(result.loaded.assets)
+        ? result.loaded.assets as NonNullable<LevelDocument['assets']>
         : null;
       for (const key of new Set(ops.filter(animationLevel).map((op) => String(op.path[2])))) {
         const sheet = scene.spriteSheets?.get(key);
@@ -572,7 +496,7 @@ export class Viewport {
     // A UI scene's elements rebuild from the config in place (E9).
     if (ops.some(elementLevel)) {
       if (!scene.config || !scene.rebuildUIScene || !isPlainObject(result.loaded)) return { kind: 'rebuild' };
-      scene.config.elements = (result.loaded as { elements?: unknown[] }).elements as never;
+      scene.config.elements = result.loaded.elements as UIDocument['elements'];
       scene.rebuildUIScene();
       propsChanged += ops.filter(elementLevel).length;
     }
@@ -580,13 +504,13 @@ export class Viewport {
     // Nothing follows a path in edit mode, so a path edit is the map alone.
     if (ops.some(pathLevel)) {
       if (!scene.config || !scene.rebuildPaths || !isPlainObject(result.loaded)) return { kind: 'rebuild' };
-      scene.config.paths = (result.loaded as { paths?: unknown }).paths;
+      scene.config.paths = result.loaded.paths as LevelDocument['paths'];
       scene.rebuildPaths();
     }
 
     if (ops.some(lookLevel)) {
       if (!scene.config || !scene.rebuildLook || !isPlainObject(result.loaded) || !isPlainObject(result.loaded.world)) return { kind: 'rebuild' };
-      scene.config.world = result.loaded.world;
+      scene.config.world = result.loaded.world as LevelDocument['world'];
       scene.rebuildLook();
       this.#viewChanged();
     }
@@ -598,8 +522,8 @@ export class Viewport {
       // A layer naming a sheet the scene has not loaded is a real rebuild.
       const sheets = tileSheets(result.loaded);
       if (![...sheets].every((sheet) => scene.spriteSheets?.has(sheet))) return { kind: 'rebuild' };
-      scene.config.tileLayers = (result.loaded as { tileLayers?: unknown[] }).tileLayers as never;
-      scene.config.background = (result.loaded as { background?: unknown }).background as never;
+      scene.config.tileLayers = result.loaded.tileLayers as LevelDocument['tileLayers'];
+      scene.config.background = result.loaded.background as LevelDocument['background'];
       scene.rebuildTileLayers();
       propsChanged += ops.filter(tileLevel).length;
     }
@@ -645,7 +569,7 @@ export class Viewport {
    */
   pick(clientX: number, clientY: number): string | null {
     if (this.#playing) return null;
-    const game = this.#game as unknown as { viewport: never; camera: Record<string, never> } | null;
+    const game = this.#game;
     const scene = this.#scene();
     if (!game || !scene) return null;
     const rect = this.canvas.getBoundingClientRect();
@@ -653,7 +577,7 @@ export class Viewport {
     // A UI scene picks in UI space, through the tree's own hit test — the
     // input router's path — then walks up to the element the document owns.
     if (scene.config?.type === 'ui') {
-      const { ui } = mapPointer({ clientX, clientY, rect, viewport: game.viewport }) as unknown as { ui: { x: number; y: number } };
+      const { ui } = mapPointer({ clientX, clientY, rect, viewport: game.viewport });
       let hit = scene.ui?.hitTest(ui.x, ui.y) ?? null;
       while (hit) {
         for (const [id, element] of scene.uiById ?? []) {
@@ -668,7 +592,7 @@ export class Viewport {
     const hits: Hit[] = [];
 
     if (this.dimensions === 3) {
-      const camera = game.camera as unknown as { screenToRay(x: number, y: number): { origin: V3; direction: V3 } };
+      const camera = game.camera as Camera3D;
       const volumes = [...scene.entitiesById].map(([id, entity]) => [id, entity, pickVolume(entity, scene)] as const);
       const instances = this.#pickableInstances(scene);
       for (const { dx, dy, direct } of slopOffsets(PICK_SLOP)) {
@@ -698,13 +622,10 @@ export class Viewport {
       return bestHit(hits);
     }
 
-    const camera = game.camera as unknown as {
-      zoom?: number; screenToWorld(x: number, y: number): Point; getVisibleArea?(): { width: number; height: number };
-    };
-    const zoom = typeof camera.zoom === 'number' && camera.zoom > 0 ? camera.zoom : 1;
+    const camera = game.camera as Camera;
+    const zoom = camera.zoom > 0 ? camera.zoom : 1;
     const slop = PICK_SLOP / zoom;
-    const visible = camera.getVisibleArea?.();
-    const viewArea = visible ? visible.width * visible.height : Infinity;
+    const visible = camera.getVisibleArea();
     const view = viewAt(clientX, clientY);
     const world = camera.screenToWorld(view.x, view.y);
     for (const [id, entity] of scene.entitiesById) {
@@ -723,7 +644,7 @@ export class Viewport {
         // Smaller first: the thing on the backdrop, not the backdrop.
         t: area,
         tier: entity.sprite || entity.mesh ? 0 : 1,
-        backdrop: area >= viewArea / 4,
+        backdrop: isBackdrop2D(entity.size, visible),
         direct: dx <= halfW && dy <= halfH
       });
     }
@@ -747,7 +668,7 @@ export class Viewport {
   }
 
   /** Every prop instance of the shown 3D scene, with its pick volume. */
-  #pickableInstances(scene: SceneLike): Array<{ id: string; position: V3; yaw: number; shape: Shape; size: V3; centre: V3; hidden: boolean }> {
+  #pickableInstances(scene: Scene): Array<{ id: string; position: V3; yaw: number; shape: Shape; size: V3; centre: V3; hidden: boolean }> {
     const out: Array<{ id: string; position: V3; yaw: number; shape: Shape; size: V3; centre: V3; hidden: boolean }> = [];
     const layers = scene.config?.layers ?? [];
     layers.forEach((layer, l) => {
@@ -769,7 +690,7 @@ export class Viewport {
   }
 
   /** Whether every asset a loaded object's overrides name is in the shown scene already. */
-  #assetsLoaded(scene: SceneLike, object: object | undefined): boolean {
+  #assetsLoaded(scene: Scene, object: object | undefined): boolean {
     const overrides = isPlainObject(object) && isPlainObject(object.overrides) ? object.overrides : null;
     if (!overrides) return true;
     if (typeof overrides.spritesheet === 'string' && !scene.spriteSheets?.has(overrides.spritesheet)) return false;
@@ -809,26 +730,25 @@ export class Viewport {
     const entity = this.#scene()?.entitiesById.get(id);
     if (!entity) return;
     if (!this.#sizePreviews.has(id)) {
-      const body = entity.body;
-      const was = { sizeVec: body.sizeVec ? { ...body.sizeVec } : null, mesh: entity.mesh, size: { ...entity.size } };
+      const body = solidBody(entity);
+      const was = { sizeVec: body?.sizeVec, mesh: entity.mesh, size: { ...entity.size } };
       this.#sizePreviews.set(id, () => {
-        if (was.sizeVec) body.sizeVec = was.sizeVec;
+        if (body && was.sizeVec) body.sizeVec = was.sizeVec;
         entity.mesh = was.mesh;
         entity.size = was.size;
       });
     }
-    if (this.dimensions === 3) {
-      const base = this.#sizePreviews.get(id) ? entity : entity;
+    const body = solidBody(entity);
+    if (body) {
       const mesh = entity.mesh;
       if (mesh?.model) {
         // Uniform, by the width's ratio to what the preview started from.
-        const started = (entity.body.sizeVec ?? entity.size).x || 1;
+        const started = body.sizeVec.x || 1;
         const factor = size.x / started;
-        const o = mesh.offset ?? { x: 0, y: 0, z: 0 };
+        const o = offsetOf(mesh);
         entity.mesh = { ...mesh, scale: (mesh.scale ?? 1) * factor, offset: { x: o.x * factor, y: o.y * factor, z: o.z * factor } };
       }
-      if (entity.body.sizeVec) entity.body.sizeVec = { x: size.x, y: size.y, z: size.z ?? size.x };
-      void base;
+      body.sizeVec = { x: size.x, y: size.y, z: size.z ?? size.x };
     } else {
       entity.size = { x: size.x, y: size.y };
     }
@@ -855,10 +775,11 @@ export class Viewport {
     if (!entity?.constraints) return [];
     const out: Array<{ slot: string; type: string; params: Record<string, unknown> }> = [];
     for (const [slot, constraint] of entity.constraints) {
-      const klass = constraint.constructor;
+      const klass = constraint.constructor as ConstraintClass;
+      const live = constraint as Constraint & Record<string, unknown>;
       const params: Record<string, unknown> = {};
       for (const key of Object.keys(klass.params ?? {})) {
-        const shown = plainValue(constraint[key]);
+        const shown = plainValue(live[key]);
         if (shown !== undefined) params[key] = shown;
       }
       out.push({ slot, type: klass.name, params });
@@ -894,12 +815,12 @@ export class Viewport {
     if (!entity) return null;
     const toClient = this.#toClient();
     if (!toClient) return null;
-    const angle = entity.body.angle ?? 0;
+    const angle = 'angle' in entity.body ? entity.body.angle : 0;
 
     if (this.dimensions === 3) {
       const p = entity.position as V3;
       const q = quatOf(entity);
-      const size = { x: entity.size.x, y: entity.size.y, z: entity.size.z ?? entity.size.x };
+      const size = sizeOf(entity);
       const center = toClient(p);
       // Behind the eye a point still projects — mirrored, onto nonsense. Nothing to show.
       if (center.behind) return null;
@@ -937,17 +858,20 @@ export class Viewport {
    * spot carries its direction.
    */
   lights(): Array<{ id: string | null; position: { x: number; y: number; z?: number }; spot: boolean; direction?: V3; range?: number }> {
-    const scene = this.#scene() as (SceneLike & { propLights?: Array<{ position: V3; type?: string; direction?: V3; range?: number }> }) | null;
+    const scene = this.#scene();
     if (!scene || this.#playing) return [];
     const out: Array<{ id: string | null; position: { x: number; y: number; z?: number }; spot: boolean; direction?: V3; range?: number }> = [];
     for (const [id, entity] of scene.entitiesById) {
-      const light = (entity as { light?: { type?: string; offset?: { x?: number; y?: number; z?: number }; direction?: V3; range?: number } | null }).light;
+      const light = entity.light;
       if (!light) continue;
-      const o = light.offset ?? {};
-      const position = this.dimensions === 3
-        ? { x: (entity.position.x) + (o.x ?? 0), y: (entity.position.y) + (o.y ?? 0), z: (entity.position.z ?? 0) + (o.z ?? 0) }
-        : { x: entity.renderPosition.x + (o.x ?? 0), y: entity.renderPosition.y + (o.y ?? 0) };
-      out.push({ id, position, spot: light.type === 'spot', direction: light.direction, range: light.range });
+      const o = offsetOf(light);
+      const at: { x: number; y: number; z?: number } = this.dimensions === 3 ? entity.position : entity.renderPosition;
+      const position = { x: at.x + o.x, y: at.y + o.y, ...(this.dimensions === 3 && { z: (at.z ?? 0) + o.z }) };
+      const { direction } = light;
+      out.push({
+        id, position, spot: light.type === 'spot', range: light.range,
+        ...(direction && { direction: { x: direction.x ?? 0, y: direction.y ?? 0, z: direction.z ?? 0 } })
+      });
     }
     for (const light of scene.propLights ?? []) {
       out.push({ id: null, position: light.position, spot: light.type === 'spot', direction: light.direction, range: light.range });
@@ -957,27 +881,26 @@ export class Viewport {
 
   /** The 2D camera's visible rectangle on the render plane, or null. */
   visibleArea(): { left: number; top: number; right: number; bottom: number } | null {
-    const camera = (this.#game as unknown as { camera?: { getVisibleArea?(): { left: number; top: number; right: number; bottom: number } } } | null)?.camera;
-    return this.dimensions === 2 ? camera?.getVisibleArea?.() ?? null : null;
+    const camera = this.#game?.camera as Camera | undefined;
+    return this.dimensions === 2 ? camera?.getVisibleArea() ?? null : null;
   }
 
   /** The 3D camera's look-at point, or the 2D camera's centre. */
   cameraTarget(): V3 | null {
-    const camera = (this.#game as unknown as { camera?: { lookAt?: V3; x?: number; y?: number } } | null)?.camera;
+    const camera = this.#game?.camera;
     if (!camera) return null;
-    if (this.dimensions === 3) return camera.lookAt ? { ...camera.lookAt } : null;
-    return { x: camera.x ?? 0, y: camera.y ?? 0, z: 0 };
+    return 'lookAt' in camera ? { ...camera.lookAt } : { x: camera.x, y: camera.y, z: 0 };
   }
 
   /** The world size the shown game was built with. */
   worldSize(): { width: number; height: number } {
-    const options = (this.#game as unknown as { options?: { worldWidth?: number; worldHeight?: number } } | null)?.options;
+    const options = this.#game?.options;
     return { width: options?.worldWidth ?? 960, height: options?.worldHeight ?? 540 };
   }
 
   /** Whether the game draws through a 2D projection (isometric, belt). */
   get projected(): boolean {
-    return !!(this.#game as unknown as { projection?: unknown } | null)?.projection;
+    return !!this.#game?.projection;
   }
 
   /** What `isolate` hid, to show again. */
@@ -990,7 +913,7 @@ export class Viewport {
   isolate(ids: string[] | null): void {
     for (const restore of this.#isolated) restore();
     this.#isolated = [];
-    const scene = this.#scene() as (SceneLike & { props?: { hidden: boolean } }) | null;
+    const scene = this.#scene();
     if (!scene || !ids) { this.#viewChanged(); return; }
     const keep = new Set(ids);
     for (const [id, entity] of scene.entitiesById) {
@@ -1011,13 +934,13 @@ export class Viewport {
   /** The UI space's size, for anchor math; null off a UI scene. */
   uiBox(): { width: number; height: number } | null {
     if (this.#scene()?.config?.type !== 'ui') return null;
-    const ui = (this.#game as unknown as { uiRenderer?: { width: number; height: number } } | null)?.uiRenderer;
+    const ui = this.#game?.uiRenderer;
     return ui ? { width: ui.width, height: ui.height } : null;
   }
 
   /** A UI point in client pixels; nothing in UI space is ever behind the eye. */
   #uiToClient(): ((p: Point) => ClientPoint) | null {
-    const game = this.#game as unknown as { viewport: never } | null;
+    const game = this.#game;
     if (!game) return null;
     const rect = this.canvas.getBoundingClientRect();
     return (p) => {
@@ -1051,8 +974,8 @@ export class Viewport {
       axisOf('y', center, toClient({ x: live.x, y: live.y + 1 }))
     ];
     const element = scene?.config?.elements?.find((each) => each?.id === id);
-    const anchor = element?.anchor ?? 'top-left';
-    const game = this.#game as unknown as { uiRenderer?: { width: number; height: number } } | null;
+    const anchor = (element && 'anchor' in element && element.anchor) || 'top-left';
+    const game = this.#game;
     const box = { width: game?.uiRenderer?.width ?? 0, height: game?.uiRenderer?.height ?? 0 };
     const anchors = Object.entries(ANCHOR_POINTS).map(([name, [fx, fy]]) => ({
       name,
@@ -1108,7 +1031,7 @@ export class Viewport {
   ): NonNullable<Placement['rings']> {
     const pxPerUnit = axes.reduce((sum, a) => sum + a.scale, 0) / 3 || 1;
     const radius = RING_PX / pxPerUnit;
-    const eye = (this.#game?.camera as unknown as { position?: V3 } | undefined)?.position ?? p;
+    const eye = (this.#game?.camera as Camera3D | undefined)?.position ?? p;
     return (['x', 'y', 'z'] as const).map((axis) => {
       const normal = { x: axis === 'x' ? 1 : 0, y: axis === 'y' ? 1 : 0, z: axis === 'z' ? 1 : 0 };
       const [u, v] = axis === 'x' ? ['y', 'z'] as const : axis === 'y' ? ['z', 'x'] as const : ['x', 'y'] as const;
@@ -1181,7 +1104,7 @@ export class Viewport {
 
   /** A 2D ground point on the render plane, through the game's projection when it has one. */
   #renderPlane(x: number, y: number): Point {
-    const projection = (this.#game as unknown as { projection?: { toScreen(x: number, y: number): Point } }).projection;
+    const projection = this.#game?.projection;
     return projection ? projection.toScreen(x, y) : { x, y };
   }
 
@@ -1194,10 +1117,7 @@ export class Viewport {
    * the game's projection when it has one — where a dropped thing stands.
    */
   worldPoint(clientX: number, clientY: number): Point | null {
-    const game = this.#game as unknown as {
-      viewport: never; camera: { screenToWorld(x: number, y: number): Point };
-      projection?: { toWorld(x: number, y: number): Point };
-    } | null;
+    const game = this.#game;
     if (!game || this.dimensions !== 2) return null;
     const { view } = mapPointer({ clientX, clientY, rect: this.canvas.getBoundingClientRect(), viewport: game.viewport });
     const plane = game.camera.screenToWorld(view.x, view.y);
@@ -1209,10 +1129,10 @@ export class Viewport {
    * 3D free move drags along the ground under the object.
    */
   groundPoint(clientX: number, clientY: number, y: number): V3 | null {
-    const game = this.#game as unknown as { viewport: never; camera: { screenToWorld(x: number, y: number, ground: number): V3 } } | null;
+    const game = this.#game;
     if (!game || this.dimensions !== 3) return null;
     const { view } = mapPointer({ clientX, clientY, rect: this.canvas.getBoundingClientRect(), viewport: game.viewport });
-    return game.camera.screenToWorld(view.x, view.y, y);
+    return (game.camera as Camera3D).screenToWorld(view.x, view.y, y);
   }
 
   /** Show the lighting cycle at `phase`, or back at the document's own with null; nothing is written. */
@@ -1255,8 +1175,8 @@ export class Viewport {
     if (!entity) return;
     const { position, angle, rotation: q } = pose;
     if (position) entity.body.setPosition(this.dimensions === 3 ? position : { x: position.x, y: position.y });
-    if (angle !== undefined) entity.body.setAngle?.(angle);
-    if (q) entity.body.setRotation?.({ x: q[0], y: q[1], z: q[2], w: q[3] });
+    if (angle !== undefined && 'setAngle' in entity.body) entity.body.setAngle(angle);
+    if (q && 'setRotation' in entity.body) entity.body.setRotation({ x: q[0], y: q[1], z: q[2], w: q[3] });
     this.#viewChanged();
   }
 
@@ -1284,11 +1204,11 @@ export class Viewport {
   }
 
   get dimensions(): 2 | 3 {
-    return (this.#game as unknown as { renderer?: { dimensions: number } } | null)?.renderer?.dimensions === 3 ? 3 : 2;
+    return this.#game?.renderer?.dimensions === 3 ? 3 : 2;
   }
 
-  #scene(): SceneLike | null {
-    return (this.#game?.sceneManager.getCurrentScene() as unknown as SceneLike | undefined) ?? null;
+  #scene(): Scene | null {
+    return this.#game?.sceneManager.getCurrentScene() ?? null;
   }
 
   /**
@@ -1301,20 +1221,17 @@ export class Viewport {
     // A UI scene's points are in UI space, not the world's: the camera
     // never moves them, the letterbox does.
     if (this.#scene()?.config?.type === 'ui') return this.#uiToClient();
-    const game = this.#game as unknown as {
-      viewport: never;
-      camera: { worldToScreen(x: number, y: number, z?: number): Point; view?: Float32Array | number[]; near?: number };
-    } | null;
+    const game = this.#game;
     if (!game) return null;
     const rect = this.canvas.getBoundingClientRect();
-    const { view: matrix, near = 0.1 } = game.camera;
-    const threeD = this.dimensions === 3 && matrix !== undefined;
+    const eye = this.dimensions === 3 ? game.camera as Camera3D : null;
     return (p) => {
       const view = game.camera.worldToScreen(p.x, p.y, p.z);
       const client = viewToClient({ x: view.x, y: view.y, rect, viewport: game.viewport });
       // View space looks down -z: the depth of the point is minus its view z.
-      const depth = threeD ? -(matrix[2]! * p.x + matrix[6]! * p.y + matrix[10]! * (p.z ?? 0) + matrix[14]!) : 1;
-      return { x: client.x, y: client.y, behind: depth < near };
+      const matrix = eye?.view;
+      const depth = matrix ? -(matrix[2]! * p.x + matrix[6]! * p.y + matrix[10]! * (p.z ?? 0) + matrix[14]!) : 1;
+      return { x: client.x, y: client.y, behind: depth < (eye?.near ?? 0.1) };
     };
   }
 
@@ -1325,7 +1242,7 @@ export class Viewport {
    * is up, which leaves those regions free-form.
    */
   get registries(): Registries {
-    const game = this.#game as unknown as Registries | null;
+    const game = this.#game;
     return game ? { actors: game.actors, constraintTypes: game.constraintTypes, prefabTemplates: game.prefabTemplates, uiComponents: game.uiComponents, backdropLayers: game.backdropLayers, choices: game.choices } : {};
   }
 
@@ -1369,7 +1286,7 @@ export class Viewport {
     camera.update?.(0);
   }
 
-  get game(): InstanceType<typeof M2D> | null {
+  get game(): M2D | null {
     return this.#game;
   }
 }
@@ -1380,9 +1297,20 @@ type V3 = { x: number; y: number; z: number };
 const RING_PX = 80;
 
 /** An entity's 3D orientation in the scene's tuple form. */
-function quatOf(entity: EntityLike): Quaternion {
-  const r = entity.body.rotation;
+function quatOf(entity: Entity): Quaternion {
+  const r = solidBody(entity)?.rotation;
   return r ? [r.x, r.y, r.z, r.w] : [0, 0, 0, 1];
+}
+
+/** An entity's body in a 3D scene, or null in a 2D one. */
+function solidBody(entity: Entity): Extract<Entity['body'], { sizeVec: V3 }> | null {
+  return 'rotation' in entity.body ? entity.body : null;
+}
+
+/** An entity's full extents; a 2D one is as deep as it is wide. */
+function sizeOf(entity: Entity): V3 {
+  const size: { x: number; y: number; z?: number } = entity.size;
+  return { x: size.x, y: size.y, z: size.z ?? size.x };
 }
 
 /**
@@ -1391,14 +1319,14 @@ function quatOf(entity: EntityLike): Quaternion {
  * body's size. A trigger box twice the size of the lamp inside it is not
  * what the eye sees, so it is not what a click lands on.
  */
-function pickVolume(entity: EntityLike, scene: SceneLike): PickVolume {
-  const size = { x: entity.size.x, y: entity.size.y, z: entity.size.z ?? entity.size.x };
+function pickVolume(entity: Entity, scene: Scene): PickVolume {
+  const size = sizeOf(entity);
   const mesh = entity.mesh;
   const hidden = mesh?.visible === false || entity.visible === false;
   const bounds = mesh?.model ? scene.models?.get(mesh.model)?.bounds : undefined;
-  if (bounds) {
-    const s = mesh?.scale ?? 1;
-    const o = mesh?.offset ?? { x: 0, y: 0, z: 0 };
+  if (bounds && mesh) {
+    const s = mesh.scale ?? 1;
+    const o = offsetOf(mesh);
     return {
       shape: 'box',
       size: { x: (bounds.max.x - bounds.min.x) * s, y: (bounds.max.y - bounds.min.y) * s, z: (bounds.max.z - bounds.min.z) * s },
@@ -1455,12 +1383,12 @@ function recordsOf(data: Record<string, unknown>): Map<string, ObjectRecord> {
 }
 
 /** The loaded document's objects, by id: what `materializeObject` takes. */
-function loadedObjects(loaded: Record<string, unknown> | null): Map<string, object> {
-  const objects = new Map<string, object>();
+function loadedObjects(loaded: Record<string, unknown> | null): Map<string, ObjectConfig> {
+  const objects = new Map<string, ObjectConfig>();
   const layers = loaded && Array.isArray(loaded.layers) ? loaded.layers : [];
   for (const layer of layers) {
     for (const object of isPlainObject(layer) && Array.isArray(layer.objects) ? layer.objects : []) {
-      if (isPlainObject(object) && typeof object.id === 'string') objects.set(object.id, object);
+      if (isPlainObject(object) && typeof object.id === 'string') objects.set(object.id, object as ObjectConfig & Record<string, unknown>);
     }
   }
   return objects;
@@ -1536,12 +1464,12 @@ function instanceShape(mesh?: { model?: string; shape?: string }): { shape: Shap
  * instance's scale. A model not resident falls back to the group's size
  * standing on the instance origin, so it can still be outlined and picked.
  */
-function instanceVolume(scene: SceneLike, group: PropGroupLike, scale: number): { size: V3; centre: V3 } {
+function instanceVolume(scene: Scene, group: PropConfig, scale: number): { size: V3; centre: V3 } {
   const mesh = group.prefab ? scene.config?.prefabs?.[group.prefab]?.mesh : undefined;
   const bounds = mesh?.model ? scene.models?.get(mesh.model)?.bounds : undefined;
   if (bounds && mesh) {
     const s = mesh.scale ?? 1;
-    const o = mesh.offset ?? { x: 0, y: 0, z: 0 };
+    const o = offsetOf(mesh);
     return {
       size: {
         x: (bounds.max.x - bounds.min.x) * s * scale,

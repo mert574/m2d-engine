@@ -21,7 +21,7 @@ export type { ThrustControlOptions } from './controls/thrustControl.ts';
 
 /** Register the four under the names scenes use, marked as the kit's for the editor's catalog. */
 export function registerKitControls(game: M2D): void {
-  const kit = { origin: 'kit' };
+  const kit = { origin: 'kit' } as const;
   for (const [name, klass] of Object.entries({ WallSlip, GlideControl, CarControl, ThrustControl })) {
     game.registerConstraint(name, klass, kit);
   }

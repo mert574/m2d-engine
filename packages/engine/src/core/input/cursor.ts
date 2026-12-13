@@ -30,7 +30,7 @@ const ARROW = Object.freeze([
   { x: 11.6, y: 11 }
 ]);
 
-import type { M2D } from '../m2d.js';
+import type { M2D } from '../m2d.ts';
 
 export class Cursor {
   game: M2D;

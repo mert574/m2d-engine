@@ -21,7 +21,8 @@ import { navGeometryOf, AGENT_DEFAULTS } from './navGeometry.ts';
 import { bakeStamp } from './stamp.ts';
 import type { NavAgent } from './stamp.ts';
 import { fetchBinary } from './fetchBinary.ts';
-import type { M2D } from '../m2d.js';
+import type { M2D } from '../m2d.ts';
+import type { Geometry3D } from '../renderers/frame3d.ts';
 
 /** A point either dimension's world hands around. */
 interface Point3ish { x: number; y: number; z?: number }
@@ -63,11 +64,12 @@ interface LoadedMesh {
   filter: unknown;
   debug: { positions: number[]; indices: number[] };
   refs: Map<number, { obstacle: unknown; box: ObstacleBox }>;
-  overlayGeometry?: unknown;
+  /** `debug` as the 3D overlay draws it, made on its first frame. */
+  overlayGeometry?: Geometry3D | null;
 }
 
 /** A tracked obstacle box, in world terms. */
-interface ObstacleBox {
+export interface ObstacleBox {
   x: number;
   y: number;
   z?: number;
@@ -186,7 +188,7 @@ export class Nav {
       }
       let bytes;
       try {
-        bytes = await fetchBinary(((this.game.options as { basePath?: string }).basePath ?? '') + entry.url);
+        bytes = await fetchBinary((this.game.options.basePath ?? '') + entry.url);
       } catch (error) {
         report('missing', agentName, `scene '${scene.config.name}' names navmesh '${entry.url}' for agent '${agentName}', which did not load (${(error as Error).message}); bake it in the editor`);
         continue;
@@ -275,7 +277,7 @@ export class Nav {
    */
   routeBlocked(points: Point3ish[]): boolean {
     if (this.obstacles.size === 0 || points.length < 2) return false;
-    const solid = ((this.game.options as { dimensions?: number }).dimensions ?? 2) === 3;
+    const solid = (this.game.options.dimensions ?? 2) === 3;
     const ground = (p: Point3ish) => (solid ? { x: p.x, y: p.z ?? 0 } : { x: p.x, y: p.y });
     for (const box of this.obstacles.values()) {
       const hx = box.halfX;
@@ -311,7 +313,7 @@ export class Nav {
 
   /** Make each tile cache's obstacles match the list, and rebuild to quiet. */
   #converge(): void {
-    const flat = ((this.game.options as { dimensions?: number }).dimensions ?? 2) !== 3;
+    const flat = (this.game.options.dimensions ?? 2) !== 3;
     for (const [agentName, mesh] of this.meshes) {
       if (!mesh.tileCache) continue;
       // In flat 2D the cut spans the mesh's whole height, as a wall does.
@@ -376,7 +378,7 @@ export class Nav {
     const mesh = this.meshes.get(name);
     if (!mesh) return null;
     const profile = AGENT_DEFAULTS(this.agents.get(name)!);
-    const flat = ((this.game.options as { dimensions?: number }).dimensions ?? 2) !== 3;
+    const flat = (this.game.options.dimensions ?? 2) !== 3;
     const toNav = (p: Point3ish): NavVec => (flat ? { x: p.x, y: 0, z: p.y } : { x: p.x, y: p.y, z: p.z ?? 0 });
     const fromNav = (v: NavVec): Point3ish => (flat ? { x: v.x, y: v.z } : { x: v.x, y: v.y, z: v.z });
     const reach = profile.radius * 4;
@@ -418,7 +420,7 @@ export class Nav {
     const mesh = this.meshes.get(name);
     if (!mesh) return null;
     const profile = AGENT_DEFAULTS(this.agents.get(name)!);
-    const flat = ((this.game.options as { dimensions?: number }).dimensions ?? 2) !== 3;
+    const flat = (this.game.options.dimensions ?? 2) !== 3;
     const nav = flat ? { x: point.x, y: 0, z: point.y } : { x: point.x, y: point.y, z: point.z ?? 0 };
     const reach = profile.radius * 4;
     const result = mesh.query.findNearestPoly(nav, {

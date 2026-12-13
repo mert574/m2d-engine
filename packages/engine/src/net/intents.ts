@@ -56,7 +56,7 @@
  */
 
 import { ViolationMeter } from './input.ts';
-import type { M2D } from '../core/m2d.js';
+import type { M2D } from '../core/m2d.ts';
 import type { Entity } from '../core/entity.ts';
 import type { Player } from '../core/players.ts';
 
@@ -218,7 +218,7 @@ export function entity({ actor, owned = false, within }: {
     kind: 'entity',
     check: (v) => (safeInt(v) && v >= 1 ? null : 'an entity id'),
     resolve(id: number, { game, player }: IntentContext) {
-      const target = game.entityById(id) as Entity | null | undefined;
+      const target = game.entityById(id);
       if (!target) return reject('no-such-entity');
       if (actors && !actors.has(target.name)) return reject('wrong-entity');
       if (owned && target.playerId !== player.id) return reject('not-owned');

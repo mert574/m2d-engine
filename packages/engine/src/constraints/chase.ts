@@ -7,13 +7,6 @@ import { groundCircle } from '../core/ui/worldOverlay.ts';
 /** A point either dimension's ground hands around. */
 interface Point3ish { x: number; y: number; z?: number }
 
-/** The members of `game.nav` the hunt asks; core/nav is JavaScript until phase 6. */
-interface NavRoutes {
-  has(agent?: string): boolean;
-  findPath(from: Point3ish, to: Point3ish, options: { agent?: string }): { points: Point3ish[] } | null;
-  routeBlocked(points: Point3ish[]): boolean;
-}
-
 /**
  * Enemy movement: chase the nearest player while one is within range,
  * otherwise wander between random points near home. "The player" is any
@@ -22,7 +15,7 @@ interface NavRoutes {
  * entity's `contactDamage` constraint reports it stunned, so a knockback
  * can play out instead of being immediately steered against.
  *
- * With a navmesh loaded (see core/nav/nav.js) the hunt routes around the
+ * With a navmesh loaded (see core/nav/nav.ts) the hunt routes around the
  * walls: the path is asked for again every `repath` seconds while the
  * quarry strays from its end, and its corners are plain fields a snapshot
  * carries. An unreachable quarry is seeked straight, as ever. With
@@ -109,7 +102,7 @@ export class Chase extends Constraint {
 
   /** Whether this game's ground plane is (x, z): a 3D scene. */
   get #solid(): boolean {
-    return ((this.entity.game.options as { dimensions?: number }).dimensions ?? 2) === 3;
+    return (this.entity.game.options.dimensions ?? 2) === 3;
   }
 
   /** A point's ground coordinates: (x, y) flat, (x, z) in 3D. */
@@ -154,7 +147,7 @@ export class Chase extends Constraint {
   #quarry(): Entity | null {
     const { entity } = this;
     const reach = this.path ? this.detectionRange * 2 : this.detectionRange;
-    const quarry = entity.game.players!.nearestAvatar(entity.position, this.#solid ? Infinity : reach) as Entity | null;
+    const quarry = entity.game.players!.nearestAvatar(entity.position, this.#solid ? Infinity : reach);
     // Strictly inside the range, on the ground plane — nearestAvatar's own
     // (x, y) cut cannot judge that in 3D.
     return quarry && this.#groundDistance(entity.position, quarry.position) < reach ? quarry : null;
@@ -169,7 +162,7 @@ export class Chase extends Constraint {
    */
   #huntTarget(quarry: Entity, dt: number): Point3ish {
     const { entity } = this;
-    const nav = entity.game.nav as NavRoutes | null | undefined;
+    const nav = entity.game.nav;
     if (!nav?.has(this.agent)) return quarry.position;
 
     this.repathTime += dt;

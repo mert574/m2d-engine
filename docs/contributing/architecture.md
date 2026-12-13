@@ -7,8 +7,8 @@ How the engine is organized and the rules each part keeps. The user-facing behav
 ```
 packages/engine/src/
 ├── core/
-│   ├── m2d.js            Engine class: options, loop, display lifecycle, teardown
-│   ├── time.js           Game and wall clocks, the fixed-step tick, time scale, after/every timers
+│   ├── m2d.ts            Engine class: options, loop, display lifecycle, teardown
+│   ├── time.ts           Game and wall clocks, the fixed-step tick, time scale, after/every timers
 │   ├── rng.ts            Seeded random numbers (game.rng)
 │   ├── entity.ts         Base entity
 │   ├── constraint.ts     Base constraint
@@ -25,11 +25,11 @@ packages/engine/src/
 │   ├── hud.ts            A level's HUD from scene data
 │   ├── players.ts        Players, their avatars, state and input
 │   ├── choices.ts        The player's choices, kept and seeded into their state
-│   ├── project.js        bootProject and the project file's options
+│   ├── project.ts        bootProject and the project file's options
 │   ├── projectSchema.ts  The project file format, as descriptors
-│   ├── quest.js          A quest as a line of stages
+│   ├── quest.ts          A quest as a line of stages
 │   ├── projection.ts     Ground plane to render plane (isometric)
-│   ├── camera.js
+│   ├── camera.ts
 │   ├── viewport.ts       Display size to view, world surface and UI sizes
 │   ├── spriteSheet.ts
 │   ├── layerManager.ts   Tile layers with zIndex, parallax and culling
@@ -72,9 +72,9 @@ The contract describes rendering semantics. When a backend needs a workaround to
 Backends:
 
 - `webglRenderer.ts` tessellates and transforms geometry on the CPU in `geometry/` and batches it in `webgl/batch.ts` into as few draw calls as paint-state changes allow. Text is rasterized by the browser into cached label textures. Clips use stencil reference counting. Shadows render the silhouette offscreen and blur it. Lights and post effects live in `webgl/effectsPass.ts`. The `geometry/` modules are API-neutral so another GPU backend would reuse them.
-- `webgpuRenderer.ts` is the 3D renderer and a different kind: retained rather than immediate. The engine asks the scene for a frame and calls `render(frame)` once; entities do not draw themselves. It extends `BaseRenderer` for the viewport, statistics and debug plumbing, declares `dimensions = 3`, and the engine refuses to pair it with 2D physics or a 2D backend with 3D physics. `webgpu/device.ts` acquires the one `GPUDevice` per page up front (`initWebGPU()`, awaited before `M2D` like `initPhysics`). The HUD draws through a WebGL2 backend on an overlay canvas the renderer owns, so the UI layer is unchanged in 3D. `frame3d.ts` is the frame it draws: camera, sun, point and spot lights, environment settings, fog, bloom and instances grouped by geometry and material. Its WGSL is in `webgpu/shaders/`: one module per pass (`mesh.ts`, `shadow.ts`, `sky.ts`, `cull.ts`, `clusters.ts`, `particles.ts`, `environment.js`, and `post/` for the full-screen passes), the chunks they compose (`chunks/frame.ts` is the frame uniform and the storage arrays every pass shares, `chunks/material.ts`, `chunks/morph.ts`, `chunks/brdf.ts`, `chunks/lighting.ts`), the sizes the JavaScript and the WGSL must agree on in `constants.ts`, and `index.js` exporting what the renderer builds pipelines from. The WGSL stays in JavaScript template strings rather than `.wgsl` files because passes splice constants into their source and the engine runs unbundled under Node, where a `?raw` import does not resolve. `webgpu/environment.js` bakes the sky into the prefiltered and irradiance cubemaps the mesh pass lights with, `webgpu/post.ts` is bloom and the tonemapping composite, and `geometry/mat4.ts` and `geometry/primitives.ts` are the 4x4 matrices and the primitive meshes behind it. `camera3d.ts` is the 3D game's `game.camera`. Its contract grows with the 3D plan in `knowledge-base/projects/3d/3d-and-editor.md`.
+- `webgpuRenderer.ts` is the 3D renderer and a different kind: retained rather than immediate. The engine asks the scene for a frame and calls `render(frame)` once; entities do not draw themselves. It extends `BaseRenderer` for the viewport, statistics and debug plumbing, declares `dimensions = 3`, and the engine refuses to pair it with 2D physics or a 2D backend with 3D physics. `webgpu/device.ts` acquires the one `GPUDevice` per page up front (`initWebGPU()`, awaited before `M2D` like `initPhysics`). The HUD draws through a WebGL2 backend on an overlay canvas the renderer owns, so the UI layer is unchanged in 3D. `frame3d.ts` is the frame it draws: camera, sun, point and spot lights, environment settings, fog, bloom and instances grouped by geometry and material. Its WGSL is in `webgpu/shaders/`: one module per pass (`mesh.ts`, `shadow.ts`, `sky.ts`, `cull.ts`, `clusters.ts`, `particles.ts`, `environment.ts`, and `post/` for the full-screen passes), the chunks they compose (`chunks/frame.ts` is the frame uniform and the storage arrays every pass shares, `chunks/material.ts`, `chunks/morph.ts`, `chunks/brdf.ts`, `chunks/lighting.ts`), the sizes the JavaScript and the WGSL must agree on in `constants.ts`, and `index.ts` exporting what the renderer builds pipelines from. The WGSL stays in JavaScript template strings rather than `.wgsl` files because passes splice constants into their source and the engine runs unbundled under Node, where a `?raw` import does not resolve. `webgpu/environment.ts` bakes the sky into the prefiltered and irradiance cubemaps the mesh pass lights with, `webgpu/post.ts` is bloom and the tonemapping composite, and `geometry/mat4.ts` and `geometry/primitives.ts` are the 4x4 matrices and the primitive meshes behind it. `camera3d.ts` is the 3D game's `game.camera`. Its contract grows with the 3D plan in `knowledge-base/projects/3d/3d-and-editor.md`.
 - `uiRenderer.ts` wraps any backend and forwards calls with `isScreenSpace: true`. A new backend gets the UI layer for free.
-- `index.js` holds the registry and the default names by dimension. There is no fallback: a backend that fails to initialize throws from the constructor, after `M2D` has put a line of text in the canvas's place, so a visitor without WebGL2 reads why instead of seeing nothing.
+- `index.ts` holds the registry and the default names by dimension. There is no fallback: a backend that fails to initialize throws from the constructor, after `M2D` has put a line of text in the canvas's place, so a visitor without WebGL2 reads why instead of seeing nothing.
 
 Every feature of the contract is mandatory, lights and post effects included: with one 2D backend there is nothing to degrade to, so games write to the contract and never ask what the backend can do. See [Testing](./testing).
 
@@ -135,7 +135,7 @@ What a scene's data starts while it shows (rule and HUD listeners, the camera co
 
 A headless game (`core/headless.ts`) shares `M2D#initSimulation` with a displayed one, so the two build the same clock, generator, physics and scene manager. Its presentation members are `presentationGuard` proxies that throw on any use, naming the member. Input is a device-free object that only samples a snapshot source, and sound is a no-op over every `SoundManager` method. `Scene.load` skips assets, tile layers, the scene UI, the camera and the `onShow` and `onHide` hooks when `game.headless` is set. `test/headless.test.js` runs with no browser globals and spawns a plain `node` process to prove it.
 
-`net/input.js` is the boundary between a client and the simulation on a server. `InputSchema` decodes a message statically and never throws. `InputGate` files messages by tick in a window of `maxAhead` ticks and derives edges from consecutive held states, so the gate's buffer is bounded and a client can only express input a real device could produce. `test/netInput.test.js` attacks it; `test/determinism.test.js` checks that a hostile delivery of an honest stream plays the scripted run bit for bit.
+`net/input.ts` is the boundary between a client and the simulation on a server. `InputSchema` decodes a message statically and never throws. `InputGate` files messages by tick in a window of `maxAhead` ticks and derives edges from consecutive held states, so the gate's buffer is bounded and a client can only express input a real device could produce. `test/netInput.test.js` attacks it; `test/determinism.test.js` checks that a hostile delivery of an honest stream plays the scripted run bit for bit.
 
 `core/snapshot.ts` captures the simulation as capture nodes: a value kept as is, or a container with a reference to the original and its captured content. Restoring writes the content back into the original container, which is what keeps identity for closures. `RapierPhysicsWorld.snapshot` pairs `World.takeSnapshot()` with each `RapierBody.saveState()`; `restore` folds the live bodies, replaces the world with `World.restoreSnapshot`, rebinds every saved body to its rigid body and collider by handle (handles survive the round trip) and builds new character controllers, which keep no per-step state. `test/snapshot.test.js` pins bit-identity through spawns, removals, a character body, timers and a rewind with corrected input.
 
