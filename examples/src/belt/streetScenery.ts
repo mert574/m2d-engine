@@ -44,7 +44,6 @@ interface Bay {
  */
 
 const BAY = 320;
-const TILE = 256;
 
 /** A parallax plane's world shift: where its point q lands, given the camera. */
 function shift(camera: Camera, parallax: number): { x: number; y: number } {
@@ -137,7 +136,6 @@ export class Street extends Entity {
     const proj = game.projection!;
     const kerbY = proj.toScreen(0, this.lane.top).y;
     const gutterY = proj.toScreen(0, this.lane.bottom).y;
-    const t = this.textures;
     const roofY = kerbY - 270;
 
     this.#sky(renderer, area, roofY);

@@ -15,6 +15,8 @@ import type { Wanderer, Wisp } from './groveActors.ts';
  *              5 s. 14 s cooldown. Oswin teaches it.
  */
 const FLARE_RADIUS = 200;
+/** How far the flare's light reaches, as a multiple of its burst. */
+const FLARE_LIGHT = 2;
 const FLARE_DAMAGE = 50;
 const BLINK_DISTANCE = 190;
 export const WARD_RADIUS = 210;
@@ -97,7 +99,6 @@ export function tickWard(walker: Wanderer, effects: GroveEffects, dt: number): v
 export function drawWardUnder(walker: Wanderer, effects: GroveEffects): void {
   if (effects.wardLeft <= 0) return;
   const renderer = walker.game.renderer;
-  const blend = walker.blend;
   const pos = walker.body.renderPosition;
   const fade = Math.min(1, effects.wardLeft / 0.6);
   const t = walker.game.time.elapsed;
@@ -106,11 +107,11 @@ export function drawWardUnder(walker: Wanderer, effects: GroveEffects): void {
   renderer.drawArc({
     x: 0, y: 0, radius: WARD_RADIUS,
     fillStyle: { type: 'radial', x: 0, y: 0, r0: WARD_RADIUS * 0.6, r1: WARD_RADIUS, stops: [{ offset: 0, color: 'rgba(201, 255, 184, 0)' }, { offset: 1, color: `rgba(201, 255, 184, ${0.22 * fade})` }] },
-    blend
+    blend: 'additive'
   });
   for (let i = 0; i < 8; i++) {
     const a = t * 1.2 + (i / 8) * Math.PI * 2;
-    renderer.drawArc({ x: Math.cos(a) * WARD_RADIUS, y: Math.sin(a) * WARD_RADIUS, radius: 5, fillStyle: `rgba(230, 255, 220, ${fade})`, blend });
+    renderer.drawArc({ x: Math.cos(a) * WARD_RADIUS, y: Math.sin(a) * WARD_RADIUS, radius: 5, fillStyle: `rgba(230, 255, 220, ${fade})`, blend: 'additive' });
   }
   renderer.popTransform();
 }
@@ -118,7 +119,6 @@ export function drawWardUnder(walker: Wanderer, effects: GroveEffects): void {
 /** Flashes left by casts, drawn over the walker. */
 export function drawFlashes(walker: Wanderer, effects: GroveEffects): void {
   const renderer = walker.game.renderer;
-  const blend = walker.blend;
   for (const flash of effects.flashes) {
     const k = flash.t / flash.duration;
     if (flash.kind === 'flare') {
@@ -126,15 +126,20 @@ export function drawFlashes(walker: Wanderer, effects: GroveEffects): void {
       renderer.drawArc({
         x: flash.x, y: flash.y, radius: r,
         fillStyle: { type: 'radial', x: flash.x, y: flash.y, r0: 0, r1: r, stops: [{ offset: 0, color: `rgba(255, 230, 170, ${0.5 * (1 - k)})` }, { offset: 0.7, color: `rgba(255, 190, 110, ${0.3 * (1 - k)})` }, { offset: 1, color: 'rgba(255, 190, 110, 0)' }] },
-        blend
+        blend: 'additive'
       });
       renderer.drawArc({ x: flash.x, y: flash.y, radius: r, strokeStyle: `rgba(255, 240, 200, ${0.8 * (1 - k)})`, lineWidth: 4 * (1 - k) + 1 });
-      if (walker.lit) renderer.drawLight({ x: flash.x, y: flash.y, radius: r * 2, color: '#ffd27a', intensity: 1.6 * (1 - k), z: 30 });
+      renderer.drawLight({ x: flash.x, y: flash.y, radius: r * FLARE_LIGHT, color: '#ffd27a', intensity: 1.6 * (1 - k), z: 30 });
     } else {
-      renderer.drawLine({ x1: flash.x, y1: flash.y, x2: flash.x2, y2: flash.y2, strokeStyle: `rgba(191, 234, 255, ${0.7 * (1 - k)})`, lineWidth: 10 * (1 - k) + 1, blend });
-      renderer.drawArc({ x: flash.x, y: flash.y, radius: 26 * (1 - k) + 4, fillStyle: `rgba(191, 234, 255, ${0.5 * (1 - k)})`, blend });
+      renderer.drawLine({ x1: flash.x, y1: flash.y, x2: flash.x2, y2: flash.y2, strokeStyle: `rgba(191, 234, 255, ${0.7 * (1 - k)})`, lineWidth: 10 * (1 - k) + 1, blend: 'additive' });
+      renderer.drawArc({ x: flash.x, y: flash.y, radius: 26 * (1 - k) + 4, fillStyle: `rgba(191, 234, 255, ${0.5 * (1 - k)})`, blend: 'additive' });
     }
   }
+}
+
+/** How far from `from` the flashes still reach: they stay where they were cast while the walker moves on. */
+export function flashReach(from: { x: number; y: number }, effects: GroveEffects): number {
+  return Math.max(0, ...effects.flashes.map((flash) => Math.hypot(flash.x - from.x, flash.y - from.y) + FLARE_RADIUS * FLARE_LIGHT));
 }
 
 export function tickFlashes(effects: GroveEffects, deltaTime: number): void {

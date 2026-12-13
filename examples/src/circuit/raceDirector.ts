@@ -94,7 +94,6 @@ export class RaceDirector extends Entity {
   lapSplits: number[];
   /** The last checkpoint crossed, for the HUD: its time and how it stands against the best lap's. */
   split: Split | null;
-  lapFrames: number[];
   wrongWayFor: number;
   stopListening: (() => void) | null;
 
@@ -135,7 +134,6 @@ export class RaceDirector extends Entity {
     this.nextCheckpoint = 0;
     this.lapSplits = [];
     this.split = null;
-    this.lapFrames = [];
     this.wrongWayFor = 0;
     this.stopListening = null;
   }
@@ -220,7 +218,6 @@ export class RaceDirector extends Entity {
     this.nextCheckpoint = 0;
     this.lapSplits = [];
     this.split = null;
-    this.lapFrames = [];
     this.wrongWayFor = 0;
 
     // Hold the wheel until the green light: an empty snapshot source means
@@ -406,7 +403,6 @@ export class RaceDirector extends Entity {
     const steps = this.game.time.steps;
     if (this.lapStartStep === null) {
       this.lapStartStep = steps;
-      this.lapFrames = [];
       this.lapSplits = [];
       this.nextCheckpoint = 0;
       return;
@@ -442,7 +438,6 @@ export class RaceDirector extends Entity {
     this.lapStartStep = steps;
     this.nextCheckpoint = 0;
     this.lapSplits = [];
-    this.lapFrames = [];
   }
 
   // === Per-tick and per-frame work ===

@@ -20,7 +20,6 @@
  * the GPU culls and streams. F3 shows what the frame draws.
  */
 
-const canvas = document.getElementById('screen');
 import { bootProject, type GameView, type M2D, type SceneSource, type Vector3 } from 'm2d-engine';
 import { audioOption } from 'm2d-kit/audio';
 import project from './m2d.project.json';

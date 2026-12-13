@@ -128,4 +128,23 @@ describe('what the shipped levels promise the view cull', () => {
       game.destroy();
     }, 60000);
   }
+
+  // The sweep allows for the camera's padding, which is wide enough to hide
+  // a light the bounds leave out.
+  it('Beeline: the hive claims all of its doorway\'s light', async () => {
+    const { game, renderer, sceneDir } = (await displayed(join(SRC, 'scroller')))!;
+    const lane = levels(sceneDir).find((data) => data.name === 'lane')!;
+    game.sceneManager.addScene('lane', { fetch: async () => lane });
+    await game.sceneManager.switchTo('lane');
+    const hive = game.sceneManager.getCurrentScene()!.entitiesById.get('hive-1')!;
+    renderer.reset();
+    hive.draw(1 / 60);
+    const ink = extentOf(renderer.calls)!;
+    const bounds = hive.drawBounds!;
+    expect(bounds.x).toBeLessThanOrEqual(ink.left);
+    expect(bounds.y).toBeLessThanOrEqual(ink.top);
+    expect(bounds.x + bounds.width).toBeGreaterThanOrEqual(ink.right);
+    expect(bounds.y + bounds.height).toBeGreaterThanOrEqual(ink.bottom);
+    game.destroy();
+  });
 });

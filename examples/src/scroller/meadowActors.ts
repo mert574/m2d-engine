@@ -24,8 +24,11 @@ const DASH = { speed: 780, time: 0.22, cooldown: 1.0, grace: 0.36 };
 const COMBO_WINDOW = 2.4;
 
 interface Point { x: number; y: number }
-/** Where in its sway a planted thing starts, radians. */
-interface SwayOptions { sway?: number }
+/** What a flower, a thistle and a web each declare. */
+const SWAY = s.number({ initial: 0, unit: 's', description: 'How far into its sway it starts, so neighbours do not move as one' });
+
+/** The light out of the hive's doorway: how far below its middle, and how far it reaches. */
+const DOOR_LIGHT = { below: 24, radius: 150 };
 
 export class ScrollFront extends Entity {
   /** Source's no-draw yellow: the moving edge that keeps the bee in the window. */
@@ -338,13 +341,15 @@ export class Bee extends Entity {
 
 /** A flower on the verge, swaying from its base. The body is never solid. */
 export class Flower extends Entity {
+  static override properties = { sway: SWAY };
+
   override name = 'Flower';
   clock: number;
 
-  constructor(body: ActorBody, sprite: ActorSprite, game: M2D, options: SwayOptions = {}) {
+  constructor(body: ActorBody, sprite: ActorSprite, game: M2D, options: ActorOptions<typeof Flower> = {}) {
     super(body, sprite, game);
     body.setCollisionFilter({ category: 0, mask: 0 });
-    this.clock = options.sway ?? 0;
+    this.clock = options.sway ?? SWAY.initial;
   }
 
   override update(deltaTime: number): void {
@@ -435,6 +440,8 @@ export class Pollen extends Entity {
 
 /** A burr head on a tall stem: the thistle the low route weaves through. */
 export class Thistle extends Entity {
+  static override properties = { sway: SWAY };
+
   override name = 'Thistle';
   clock: number;
 
@@ -449,9 +456,9 @@ export class Thistle extends Entity {
     return { x: x - width / 2, y: top, width, height: this.game.options.worldHeight - top };
   }
 
-  constructor(body: ActorBody, sprite: ActorSprite, game: M2D, options: SwayOptions = {}) {
+  constructor(body: ActorBody, sprite: ActorSprite, game: M2D, options: ActorOptions<typeof Thistle> = {}) {
     super(body, sprite, game);
-    this.clock = options.sway ?? 0;
+    this.clock = options.sway ?? SWAY.initial;
   }
 
   override onCollisionStart(other: PhysicsBody): void {
@@ -525,6 +532,13 @@ export class Thistle extends Entity {
  * the hunt is the same at every frame rate.
  */
 export class Wasp extends Entity {
+  static override properties = {
+    amp: s.number({ initial: 80, min: 0, unit: 'px', label: 'Height', description: 'How far above and below its post the patrol swings' }),
+    rate: s.number({ initial: 0.5, min: 0, unit: 'Hz', description: 'Swings up and down a second' }),
+    drift: s.number({ initial: 30, min: 0, unit: 'px', description: 'How far to either side of its post the patrol swings' }),
+    phase: s.number({ initial: 0, unit: 'rad', description: 'Where in the patrol it starts' })
+  };
+
   override name = 'Wasp';
   anchor: Point;
   amp: number;
@@ -542,13 +556,14 @@ export class Wasp extends Entity {
   /** The dart's velocity. */
   dartV: Point | null;
 
-  constructor(body: ActorBody, sprite: ActorSprite, game: M2D, options: { amp?: number; rate?: number; drift?: number; phase?: number } = {}) {
+  constructor(body: ActorBody, sprite: ActorSprite, game: M2D, options: ActorOptions<typeof Wasp> = {}) {
     super(body, sprite, game);
     this.anchor = { x: body.position.x, y: body.position.y };
-    this.amp = options.amp ?? 80;
-    this.rate = options.rate ?? 0.5;
-    this.drift = options.drift ?? 30;
-    this.phase = options.phase ?? 0;
+    const { amp, rate, drift, phase } = Wasp.properties;
+    this.amp = options.amp ?? amp.initial;
+    this.rate = options.rate ?? rate.initial;
+    this.drift = options.drift ?? drift.initial;
+    this.phase = options.phase ?? phase.initial;
     this.clock = 0;
     this.heading = 1;
     this.state = 'patrol';
@@ -684,6 +699,8 @@ export class Wasp extends Entity {
 
 /** An orb web across the lane: it holds whatever flies in until a dash tears it. */
 export class Web extends Entity {
+  static override properties = { sway: SWAY };
+
   override name = 'Web';
   torn: boolean;
   tornAt: number;
@@ -700,11 +717,11 @@ export class Web extends Entity {
     return { x: x - width / 2, y: top, width, height: this.game.options.worldHeight - top };
   }
 
-  constructor(body: ActorBody, sprite: ActorSprite, game: M2D, options: SwayOptions = {}) {
+  constructor(body: ActorBody, sprite: ActorSprite, game: M2D, options: ActorOptions<typeof Web> = {}) {
     super(body, sprite, game);
     this.torn = false;
     this.tornAt = 0;
-    this.clock = options.sway ?? 0;
+    this.clock = options.sway ?? SWAY.initial;
   }
 
   override onCollisionStart(other: PhysicsBody): void {
@@ -806,15 +823,12 @@ export class Hive extends Entity {
   override name = 'Hive';
   reached: boolean;
 
-  /**
-   * Rooted to the meadow floor: what it draws reaches from its own body
-   * down to the ground line, well past the body on a tall one.
-   */
+  /** The doorway's light is wider than the hive, and the post runs down to the meadow floor. */
   override get drawBounds() {
-    const { x, y } = this.renderPosition;
-    const width = this.size.x * 2;
-    const top = y - this.size.y / 2 - 8;
-    return { x: x - width / 2, y: top, width, height: this.game.options.worldHeight - top };
+    const { below, radius } = DOOR_LIGHT;
+    const { x, y, width, height } = this.boundsAround(radius);
+    const top = y + below;
+    return { x, y: top, width, height: Math.max(height, this.game.options.worldHeight - top) };
   }
 
   constructor(body: ActorBody, sprite: ActorSprite, game: M2D) {
@@ -853,7 +867,7 @@ export class Hive extends Entity {
     // The doorway, warm from inside — the one lit window at dusk.
     renderer.drawArc({ x: pos.x, y: pos.y + 26, radius: 7, fillStyle: '#2e2008' });
     renderer.drawArc({ x: pos.x, y: pos.y + 26, radius: 4, fillStyle: '#ffb24a' });
-    renderer.drawLight({ x: pos.x, y: pos.y + 24, radius: 150, color: '#ffc06a', intensity: 0.7 });
+    renderer.drawLight({ x: pos.x, y: pos.y + DOOR_LIGHT.below, radius: DOOR_LIGHT.radius, color: '#ffc06a', intensity: 0.7 });
 
     for (let i = 0; i < 2; i++) {
       const t = clock * (1.2 + i * 0.4) + i * 2.6;

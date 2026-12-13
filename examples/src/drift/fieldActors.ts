@@ -20,9 +20,6 @@ const HULL = 100;
 
 type LaserOptions = ProjectileOptions & { tint?: string };
 
-/** Something that answers a laser hit itself, beside the damage it takes. */
-type LaserTarget = Entity & { onLaserHit?(laser: Laser): void };
-
 interface Shot {
   sprite?: ActorSprite;
   tint: string;
@@ -44,11 +41,6 @@ export class Laser extends Projectile {
   constructor(body: ActorBody, sprite: ActorSprite, game: M2D, options: LaserOptions = {}) {
     super(body, sprite, game, { speed: 900, damage: 12, maxLifetime: 1.6, destroyOnWallHit: true, ...options });
     this.tint = options.tint ?? '#7fd4ff';
-  }
-
-  override onHitTarget(entity: Entity): void {
-    super.onHitTarget(entity);
-    (entity as LaserTarget).onLaserHit?.(this);
   }
 
   override draw(): void {
@@ -249,7 +241,7 @@ export class Ship extends Entity {
 
 type SizeClass = 'big' | 'med' | 'small';
 
-/** A size class: its health, and the class and sheets of the two it splits into. */
+/** A size class: its health, and the class, sheets and width of the two it splits into. */
 interface MeteorSize { next: SizeClass | null; health: number; sheets?: string[]; size?: number }
 
 /**
@@ -299,7 +291,7 @@ export class Meteor extends Entity {
       for (let i = 0; i < 2; i++) {
         const name = spec.sheets![i % spec.sheets!.length]!;
         const a = rng.next() * Math.PI * 2;
-        const d = Meteor.SIZES[spec.next].size!;
+        const d = spec.size!;
         const chunk = game.createEntity({
           type: 'Meteor',
           x: this.position.x + Math.cos(a) * d * 0.6,

@@ -5,23 +5,22 @@ import type { Bounds, SpriteLayerOptions } from './layer.ts';
 
 /**
  * A flock crossing the harbour: the showcase's animated sprite sheet and
- * its parallax, in one layer.
+ * its bands of depth, in one layer.
  *
  * Each gull plays the same six-frame wingbeat at its own phase and rate,
  * and sits in one of three bands of depth — the far ones small, pale and
- * slow, the near ones large and quick. Depth drives size, speed, tint and
- * how far the camera's travel moves them, which is what makes a flat
- * sheet read as distance.
+ * slow, the near ones large and quick. Depth drives size, speed and
+ * opacity, which is what makes a flat sheet read as distance.
  *
- * Seeded and stateless per gull beyond its own x, so the flock is the
+ * Seeded and stateless per gull beyond its own place, so the flock is the
  * same on every backend and at any frame rate.
  */
 
-/** How the three bands differ: scale, speed, how much of the camera they feel. */
+/** How the three bands differ: scale, speed in px/s, opacity. */
 const BANDS = [
-  { scale: 0.5, speed: 26, parallax: 0.25, alpha: 0.45 },
-  { scale: 0.8, speed: 44, parallax: 0.55, alpha: 0.7 },
-  { scale: 1.15, speed: 68, parallax: 0.85, alpha: 0.9 }
+  { scale: 0.5, speed: 26, alpha: 0.45 },
+  { scale: 0.8, speed: 44, alpha: 0.7 },
+  { scale: 1.15, speed: 68, alpha: 0.9 }
 ];
 
 /** Frames in the sheet's one wingbeat. */

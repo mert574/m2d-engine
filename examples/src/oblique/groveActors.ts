@@ -5,9 +5,9 @@ import { Trigger } from 'm2d-engine/actors';
 import { AttackSwing, HitBurst } from 'm2d-kit/effects';
 import { makeRng, range } from 'm2d-kit/random';
 import { Behavior } from 'm2d-kit/ai';
-import { drawGroundShadow, type BaseRenderer, type BlendMode, type TextureSource } from 'm2d-engine/renderers';
+import { drawGroundShadow, type BaseRenderer, type TextureSource } from 'm2d-engine/renderers';
 import { Footsteps } from 'm2d-engine/constraints';
-import { groveAbilities, tickWard, drawWardUnder, drawFlashes, tickFlashes, type GroveEffects } from './skills.ts';
+import { groveAbilities, tickWard, drawWardUnder, drawFlashes, tickFlashes, flashReach, type GroveEffects } from './skills.ts';
 
 /**
  * Hollow Grove's cast.
@@ -173,18 +173,15 @@ export class Pond extends Platform {
  * and light, footsteps, and the three abilities with their effects.
  */
 export class Wanderer extends ObliquePlayer {
-  /** The lantern on the staff lights the grove far past the figure. */
+  /** The lantern on the staff lights the grove far past the figure, and a flare further. */
   override get drawBounds() {
-    return this.boundsAround(340);
+    return this.boundsAround(Math.max(340, flashReach(this.renderPosition, this.effects)));
   }
 
   /** Effects the abilities leave behind, and the ward's remaining time. */
   effects: GroveEffects;
   /** Talking freezes the walker in place. */
   frozen: boolean;
-  /** How the abilities' effects blend, and whether they light the grove; nothing sets either. */
-  declare blend?: BlendMode;
-  declare lit?: boolean;
 
   constructor(body: ActorBody, sprite: ActorSprite, game: M2D, options: ObliquePlayerOptions = {}) {
     super(body, sprite, game, options);
@@ -492,7 +489,7 @@ export class GroundDetail extends Entity {
 
   static override properties = {
     path: s.array(s.object({ x: s.number({ required: true }), y: s.number({ required: true }) }),
-      { label: 'Path', description: 'The worn track, smoothed into segments' }),
+      { label: 'Path', description: 'The worn track, smoothed into segments; without one the ground is all grass and flowers' }),
     pathWidth: s.number({ initial: 64, positive: true, unit: 'px', label: 'Path width' }),
     seed: s.number({ initial: 11, description: 'Fixes the scatter of grass and flowers' }),
     texture: s.ref('image', { description: 'The dirt the track is painted with: an image, or a sprite sheet\'s' })
@@ -556,8 +553,9 @@ export class GroundDetail extends Entity {
     this.ground = options.texture ?? null;
   }
 
-  /** Chaikin smoothing, two passes: hand-placed corners become bends. */
+  /** Chaikin smoothing, two passes: hand-placed corners become bends. Fewer than two points are no track. */
   #smooth(points: Point[]): Point[] {
+    if (points.length < 2) return [];
     let out = points;
     for (let pass = 0; pass < 2; pass++) {
       const next = [out[0]!];

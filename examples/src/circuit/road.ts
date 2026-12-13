@@ -94,7 +94,7 @@ export class Road extends Entity {
     asphalt: s.string({ editor: 'color' }), worn: s.string({ editor: 'color' }), shoulder: s.string({ editor: 'color' }),
     edge: s.string({ editor: 'color' }), dash: s.string({ editor: 'color' }), lampColor: s.string({ editor: 'color' }),
     decor: s.record(s.integer({ min: 0 }), { description: 'How many of each scenery sprite are scattered beside the road' }),
-    weather: s.any({ description: 'Rain: { drops, speed, angle } — see drawWeather' }),
+    weather: s.any({ description: 'How heavy the rain and the mist are: { rain, mist }, each 1 in full; dry when unset' }),
     lampEvery: s.number({ positive: true, initial: 900, unit: 'px', description: 'A lamp this far apart along the lap, alternating sides' }),
     seed: s.integer({ min: 0, initial: 1, description: 'Which scatter of scenery and rain' })
   };

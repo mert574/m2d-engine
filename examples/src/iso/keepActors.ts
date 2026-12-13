@@ -6,7 +6,7 @@ import { Footsteps, PointerMove, ProximityPrompt, type ContactDamage } from 'm2d
 import { AttackSwing, HitBurst } from 'm2d-kit/effects';
 import { makeRng, range } from 'm2d-kit/random';
 import { Behavior } from 'm2d-kit/ai';
-import { drawGroundShadow, type BaseRenderer, type BlendMode } from 'm2d-engine/renderers';
+import { drawGroundShadow, type BaseRenderer } from 'm2d-engine/renderers';
 import { knightAbilities, tickAbilities, tickFlashes, drawUnder, drawOver, type KnightEffects } from './abilities.ts';
 import { creditEmber, newStock, type Stock } from './keepIntents.ts';
 
@@ -304,9 +304,6 @@ export class Knight extends ObliquePlayer {
   effects: KnightEffects;
   /** Seconds an ability's animation is held before movement takes over. */
   swingHold: number;
-  /** How the abilities' effects blend, and whether they light the hall; nothing sets either. */
-  declare blend?: BlendMode;
-  declare lit?: boolean;
 
   constructor(body: ActorBody, sprite: ActorSprite, game: M2D, options: ObliquePlayerOptions = {}) {
     // The knight's defaults, under whatever the scene sets: a declared property typed in the inspector must win.

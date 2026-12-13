@@ -20,7 +20,7 @@ class Block extends Entity {
 }
 
 interface DropperOptions {
-  prefab?: string;
+  drops?: string;
   every?: number;
   limit?: number;
   dropSize?: number;
@@ -35,13 +35,14 @@ class Dropper extends Entity {
   /** Logic nobody sees: slate, in the editor and under r_showtools. */
   static override tool = { color: '#94a3b8', label: 'dropper' };
   static override properties = {
-    prefab: s.ref('prefab', { required: true, description: 'What drops: a prefab of the scene' }),
+    drops: s.ref('prefab', { required: true, description: 'What drops: a prefab of the scene' }),
     every: s.number({ positive: true, initial: 0.5, unit: 's', description: 'Seconds between drops' }),
     limit: s.integer({ min: 0, initial: 40, description: 'How many of them it keeps in the world' }),
     dropSize: s.number({ positive: true, initial: 24, unit: 'px', label: 'Drop size' })
   };
 
   override name = 'Dropper';
+  drops: string;
   every: number;
   limit: number;
   dropSize: number;
@@ -49,7 +50,7 @@ class Dropper extends Entity {
 
   constructor(body: ActorBody, sprite: ActorSprite, game: M2D, options: DropperOptions = {}) {
     super(body, sprite, game);
-    this.prefab = options.prefab;
+    this.drops = options.drops!;
     this.every = options.every ?? 0.5;
     this.limit = options.limit ?? 40;
     this.dropSize = options.dropSize ?? 24;
@@ -61,12 +62,12 @@ class Dropper extends Entity {
     super.fixedUpdate(dt);
     this.nextIn -= dt;
     if (this.nextIn > 0) return;
-    const inWorld = [...this.game.entities].filter((entity) => entity.prefab === this.prefab).length;
+    const inWorld = [...this.game.entities].filter((entity) => entity.prefab === this.drops).length;
     if (inWorld >= this.limit) return;
     this.nextIn = this.every;
     const { x, y } = this.position;
     const half = this.size.x / 2;
-    this.game.sceneManager.getCurrentScene()!.spawnPrefab(this.prefab!, {
+    this.game.sceneManager.getCurrentScene()!.spawnPrefab(this.drops, {
       x: this.game.rng.range(x - half, x + half), y, width: this.dropSize
     });
   }
@@ -112,7 +113,7 @@ const scene = {
     { id: 'wall-right', prefab: 'wall', x: 630, y: 180, width: 20, height: 360 },
     { id: 'ramp-lower', prefab: 'wall', x: 200, y: 200, width: 200, height: 14, angle: 0.3 },
     { id: 'ramp-upper', prefab: 'wall', x: 440, y: 120, width: 200, height: 14, angle: -0.3 },
-    { id: 'dropper', prefab: 'dropper', x: 320, y: 20, width: 400, height: 8, properties: { prefab: 'ball' } }
+    { id: 'dropper', prefab: 'dropper', x: 320, y: 20, width: 400, height: 8, properties: { drops: 'ball' } }
   ] }],
   // The controls are HUD buttons; their actions land in the scene's onAction.
   hud: [

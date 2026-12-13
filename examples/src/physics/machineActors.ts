@@ -2,7 +2,6 @@ import { Entity, type ActorOptions, type M2D, type ActorBody, type ActorSprite }
 import { Interactive } from 'm2d-engine/constraints';
 import type { BaseRenderer, BlendMode, ShadowStyle } from 'm2d-engine/renderers';
 import { s } from 'm2d-engine/schema';
-import { makeRng } from 'm2d-kit/random';
 
 /**
  * The playground's parts, drawn as the machine the menu promises.
@@ -17,11 +16,6 @@ import { makeRng } from 'm2d-kit/random';
  * spins — so each draw happens inside a pushTransform at the body's render
  * angle, in local coordinates centred on the body.
  */
-
-/** A seed that is stable for an entity across reloads: where it stands. */
-function seedFrom(position: { x: number; y: number }): number {
-  return (Math.round(position.x) * 92821 + Math.round(position.y) * 31337) % 2147483647;
-}
 
 /**
  * Everything in the room hangs under one lamp, so every shadow leans away
@@ -245,12 +239,6 @@ export class AmberBall extends Entity {
 
 export class WoodCrate extends Entity {
   override name = 'Box';
-  grain: number;
-
-  constructor(body: ActorBody, sprite: ActorSprite, game: M2D) {
-    super(body, sprite, game);
-    this.grain = makeRng(seedFrom(body.position))();
-  }
 
   override draw(deltaTime: number): void {
     if (this.dead || !this.visible) return;

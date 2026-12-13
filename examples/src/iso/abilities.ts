@@ -119,8 +119,6 @@ export function drawUnder(knight: Knight, effects: KnightEffects): void {
   const renderer = knight.game.renderer;
   const projection = knight.game.projection;
   const a = knight.renderAnchor;
-  const blend = knight.blend;
-  const t = knight.game.time.elapsed;
   if (effects.shieldLeft > 0) {
     const fade = Math.min(1, effects.shieldLeft / 0.6);
     renderer.pushTransform({ x: a.x, y: a.y, scaleX: 1, scaleY: 0.5 });
@@ -136,14 +134,14 @@ export function drawUnder(knight: Knight, effects: KnightEffects): void {
       renderer.drawArc({
         x: 0, y: 0, radius: r,
         fillStyle: { type: 'radial', x: 0, y: 0, r0: r * 0.5, r1: r, stops: [{ offset: 0, color: 'rgba(255, 200, 120, 0)' }, { offset: 1, color: `rgba(255, 200, 120, ${0.35 * (1 - k)})` }] },
-        blend
+        blend: 'additive'
       });
       renderer.popTransform();
     } else if (f.kind === 'dash') {
       const back = projection ? projection.screenAngle(knight.heading + Math.PI) : knight.heading + Math.PI;
       for (let i = 1; i <= 4; i++) {
         const d = i * 22 * (1 - k * 0.5);
-        renderer.drawArc({ x: a.x + Math.cos(back) * d, y: a.y - 40 + Math.sin(back) * d, radius: 16 - i * 2.5, fillStyle: `rgba(191, 234, 255, ${0.35 * (1 - k) / i})`, blend });
+        renderer.drawArc({ x: a.x + Math.cos(back) * d, y: a.y - 40 + Math.sin(back) * d, radius: 16 - i * 2.5, fillStyle: `rgba(191, 234, 255, ${0.35 * (1 - k) / i})`, blend: 'additive' });
       }
     }
   }
@@ -160,8 +158,8 @@ export function drawOver(knight: Knight, effects: KnightEffects): void {
     const ang = t * 3 + (i / 5) * Math.PI * 2;
     const x = a.x + Math.cos(ang) * SHIELD_RADIUS;
     const y = a.y - 44 + Math.sin(ang) * SHIELD_RADIUS * 0.5;
-    renderer.drawArc({ x, y, radius: 14, fillStyle: { type: 'radial', x, y, r0: 0, r1: 14, stops: [{ offset: 0, color: `rgba(255, 170, 90, ${0.5 * fade})` }, { offset: 1, color: 'rgba(255, 170, 90, 0)' }] }, blend: knight.blend });
+    renderer.drawArc({ x, y, radius: 14, fillStyle: { type: 'radial', x, y, r0: 0, r1: 14, stops: [{ offset: 0, color: `rgba(255, 170, 90, ${0.5 * fade})` }, { offset: 1, color: 'rgba(255, 170, 90, 0)' }] }, blend: 'additive' });
     renderer.drawArc({ x, y, radius: 4, fillStyle: `rgba(255, 240, 200, ${fade})` });
-    if (knight.lit) renderer.drawLight({ x, y, radius: 90, color: '#ff9a4a', intensity: 0.5 * fade, z: 30 });
+    renderer.drawLight({ x, y, radius: 90, color: '#ff9a4a', intensity: 0.5 * fade, z: 30 });
   }
 }
