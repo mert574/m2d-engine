@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 import { resolve } from 'node:path';
 import { execSync } from 'child_process';
-import { cpSync, existsSync, readdirSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { ensureDevCert } from './scripts/devCert.mjs';
 import { workspaceResolve } from '../scripts/workspaceResolve.ts';
 import { siteFiles } from './scripts/siteFiles.ts';
