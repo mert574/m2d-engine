@@ -207,7 +207,7 @@ export class SceneRules {
         const entity = this.#entity(action.object);
         if (!entity) break;
         // The two words the demos' gates use for "closed": a Trigger's `active`, a gate's `sealed`.
-        const gate = entity as Entity & { sealed?: boolean; active?: boolean; onUnseal?: () => void };
+        const gate = entity as Entity & { active?: boolean };
         if ('sealed' in gate) gate.sealed = false;
         if ('active' in gate) gate.active = true;
         gate.onUnseal?.();

@@ -6,6 +6,15 @@ export {
   BaseRenderer, WebGLRenderer, WebGPURenderer, UIRenderer, initWebGPU, webgpuSupported
 } from './core/renderers/index.ts';
 export { PARTICLE_STRIDE } from './core/renderers/baseRenderer.ts';
+export type {
+  AnimationOptions, ArcOptions, BlendMode, CameraView, ClipRect, ColorStop, DrawOptions, Filter, GradientStyle, HitShape, ImageOptions,
+  LightOptions, LinearGradientStyle, LineOptions, ParticlesOptions, PathOptions, PostEffects, RadialGradientStyle, RectOptions,
+  RendererInitOptions, RendererState, RendererStats, ShadowCasterOptions, ShadowStyle, ShapeStyleOptions, SpriteOptions, Style,
+  TextOptions, TextStyle, TextureSource, TransformOptions
+} from './core/renderers/baseRenderer.ts';
+export type {
+  Camera3DLike, Color3, FrameCamera, Geometry3D, Group, Instance3D, Light3D, Material3D, ParticleField
+} from './core/renderers/frame3d.ts';
 export { parseColor, parseColorPremultiplied } from './core/renderers/geometry/color.ts';
 export { box, sphere, cylinder, capsule, plane, boundingSphere, geometryFor } from './core/renderers/geometry/primitives.ts';
 export { drawGroundShadow, shadowForLift } from './core/renderers/shadows.ts';

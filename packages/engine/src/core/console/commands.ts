@@ -46,8 +46,8 @@ export interface Command extends Required<CommandDefinition> {
   name: string;
 }
 
-/** What `noclip` keeps on the player. */
-type NoclipEntity = Entity & { noclip?: boolean; noclipMask?: number };
+/** The player with the collision mask `noclip` puts back. */
+type NoclipEntity = Entity & { noclipMask?: number };
 
 /**
  * Split a line into arguments, honouring double quotes, so

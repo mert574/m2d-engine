@@ -2,9 +2,9 @@ import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { initPhysics } from 'm2d-engine/physics';
 import { bootHeadless } from './helpers.js';
-import { RaceCar, CAR, IceStretch } from '../src/circuit/actors.js';
-import { trackFor } from '../src/circuit/track.js';
-import { saveBest, loadBest, raceSignature } from '../src/circuit/replay.js';
+import { RaceCar, CAR, IceStretch } from '../src/circuit/actors.ts';
+import { trackFor } from '../src/circuit/track.ts';
+import { saveBest, loadBest, raceSignature } from '../src/circuit/replay.ts';
 
 /**
  * How Night Circuit's car meets the circuit: a barrier touched at a

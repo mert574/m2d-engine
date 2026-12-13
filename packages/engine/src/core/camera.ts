@@ -16,12 +16,10 @@ export interface Point {
 /** What `follow` takes: an entity with a render anchor, or a bare `{ body }`. */
 export interface CameraTarget {
   renderAnchor?: Point | null;
-  body?: {
-    position: Point;
-    renderPosition?: Point | null;
-    angle?: number;
-    renderAngle?: number;
-  } | null;
+  body?: (
+    | { position: Point; renderPosition?: Point | null }
+    | { position?: undefined; renderPosition: Point }
+  ) & { angle?: number; renderAngle?: number } | null;
 }
 
 export interface CameraBounds {
@@ -195,7 +193,7 @@ export class Camera {
     // stair-stepping that interpolation exists to remove.
     // An entity's render anchor is its feet on the render plane, through
     // the scene's projection; a bare `{ body }` target gives its position.
-    const target = this.target.renderAnchor ?? this.target.body!.renderPosition ?? this.target.body!.position;
+    const target = this.target.renderAnchor ?? this.target.body!.renderPosition ?? this.target.body!.position!;
     let targetX = target.x;
     let targetY = target.y;
 

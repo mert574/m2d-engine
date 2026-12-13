@@ -1,0 +1,20 @@
+{
+  // The games, their build scripts and the Vite config. Bundler resolution,
+  // as in the project templates: Vite loads the games, JSON imports included.
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "lib": ["ES2025", "DOM", "DOM.Iterable"],
+    "types": ["node", "vite/client"],
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "erasableSyntaxOnly": true
+  },
+  "include": ["src/**/*.ts", "scripts/**/*.ts", "test/**/*.ts", "*.config.ts"],
+  "references": [
+    { "path": "../packages/engine/tsconfig.build.json" },
+    { "path": "../packages/kit/tsconfig.build.json" },
+    { "path": "../packages/server/tsconfig.build.json" }
+  ]
+}

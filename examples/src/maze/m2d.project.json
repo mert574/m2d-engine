@@ -1,6 +1,6 @@
 {
   "name": "Hedgerow Court",
-  "definition": "game.js",
+  "definition": "game.ts",
   "initialScene": "mainMenu",
   "display": {
     "width": 672,

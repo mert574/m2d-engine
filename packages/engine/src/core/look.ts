@@ -18,9 +18,9 @@ export type LookValue = unknown;
 export type LookBlock = Record<string, LookValue>;
 
 /** One state of a cycle: the blocks it lays over the level's resting look. */
-export interface CycleState {
-  lighting?: LookBlock;
-  post?: LookBlock;
+export interface CycleState<L extends object = LookBlock, P extends object = LookBlock> {
+  lighting?: L;
+  post?: P;
 }
 
 export function blendLook(a: LookValue, b: LookValue, t: number): LookValue {
@@ -53,11 +53,11 @@ export function blendLook(a: LookValue, b: LookValue, t: number): LookValue {
  * the last back to the first. Each state's `lighting` and `post` lie over
  * the level's resting ones, so a state names only what moves.
  */
-export function cycleLook(
-  cycle: { states?: CycleState[] } | null | undefined,
+export function cycleLook<L extends object = LookBlock, P extends object = LookBlock>(
+  cycle: { states?: CycleState<L, P>[] } | null | undefined,
   phase: number,
-  resting: CycleState = {}
-): { lighting: LookBlock | undefined; post: LookBlock | undefined } {
+  resting: CycleState<L, P> = {}
+): { lighting: L | undefined; post: P | undefined } {
   const states = cycle?.states ?? [];
   if (!states.length) return { lighting: resting.lighting, post: resting.post };
   const n = states.length;
@@ -67,12 +67,12 @@ export function cycleLook(
   const from = states[i]!;
   const to = states[(i + 1) % n]!;
   // Both operands are objects (the spreads), so the blend is one too.
-  const blend = (key: 'lighting' | 'post'): LookBlock => {
+  const blend = (key: 'lighting' | 'post') => {
     const a = { ...resting[key], ...from[key] };
     const b = { ...resting[key], ...to[key] };
-    return blendLook(a, b, t) as LookBlock;
+    return blendLook(a, b, t);
   };
-  return { lighting: blend('lighting'), post: blend('post') };
+  return { lighting: blend('lighting') as L, post: blend('post') as P };
 }
 
 /**

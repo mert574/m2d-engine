@@ -1,6 +1,6 @@
 {
   "name": "The Yard",
-  "definition": "game.js",
+  "definition": "game.ts",
   "initialScene": "mainMenu",
   "display": { "width": 1280, "height": 720 },
   "input": { "actions": { "menu": ["Escape"], "turn": ["KeyT"] } },

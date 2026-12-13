@@ -20,7 +20,6 @@ export { tileTexture } from './textures.ts';
 export { audioOption } from './audio.ts';
 export type { SettingsRow } from './audio.ts';
 export type { PrefabTemplate, ScenePrefab } from './templates.ts';
-export type { ActorBody, ActorSprite } from './engineTypes.ts';
 
 import type { M2D } from 'm2d-engine';
 import { registerKitActors } from './actors.ts';

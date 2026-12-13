@@ -4,11 +4,11 @@ import { initPhysics } from 'm2d-engine/physics';
 import { M2D } from 'm2d-engine';
 import { NetClient } from 'm2d-engine/net';
 import { createServer, issueTicket } from 'm2d-server';
-import { KEEP_INPUT, KEEP_GAME, registerKeep, sceneHooks } from '../src/iso/game.js';
-import { purse } from '../src/iso/keepIntents.js';
+import { KEEP_INPUT, KEEP_GAME, registerKeep, sceneHooks } from '../src/iso/game.ts';
+import { purse } from '../src/iso/keepIntents.ts';
 
 /**
- * Cinder Keep online: keepMatch.js on a real m2d-server, and two headless
+ * Cinder Keep online: keepMatch.ts on a real m2d-server, and two headless
  * clients built from the same game.js the browser plays. Clicks walk the
  * knights over the network, the embers and the quartermaster are shared,
  * and each purse is its owner's alone.
@@ -24,7 +24,7 @@ const clients = [];
 
 beforeAll(async () => {
   await initPhysics();
-  server = createServer({ match: new URL('../src/iso/keepMatch.js', import.meta.url), secret: SECRET, host: '127.0.0.1' });
+  server = createServer({ match: new URL('../src/iso/keepMatch.ts', import.meta.url), secret: SECRET, host: '127.0.0.1' });
   url = `ws://127.0.0.1:${await server.start()}/play`;
 });
 
@@ -162,7 +162,7 @@ describe('Cinder Keep online', () => {
       expect(knight.prefab).toBe('player');
       expect(knight.spriteSize).toEqual({ x: 200, y: 200 });
     }
-    const matchSource = readFileSync(new URL('../src/iso/keepMatch.js', import.meta.url), 'utf8');
+    const matchSource = readFileSync(new URL('../src/iso/keepMatch.ts', import.meta.url), 'utf8');
     expect(matchSource).not.toMatch(/\.spawn\(|spawnPrefab|spawnAvatar|setPosition/);
   }, 120000);
 

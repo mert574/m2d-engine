@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { Weather, HOUR_MODES, FRONT_MODES } from '../src/showcase/weather.js';
+import { Weather, HOUR_MODES, FRONT_MODES } from '../src/showcase/weather.ts';
 
 /** The showcase's cycles can be held, for comparing backends on one look. */
 describe('the showcase\'s weather', () => {

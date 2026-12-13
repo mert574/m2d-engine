@@ -5,7 +5,7 @@
   // else is linted yet; adding a category is its own decision.
   //
   // `no-explicit-any` is a warning while the migration runs: the count is
-  // held by `scripts/typesRatchet.mjs` against `types-baseline.json`, which
+  // held by `scripts/typesRatchet.ts` against `types-baseline.json`, which
   // may only go down, and the rule becomes an error when it reaches zero.
   "categories": { "correctness": "off" },
   "plugins": ["typescript"],

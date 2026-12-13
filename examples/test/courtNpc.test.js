@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { initPhysics } from 'm2d-engine/physics';
 import { M2D } from 'm2d-engine';
-import { register, GAME } from '../src/yard/game.js';
+import { register, GAME } from '../src/yard/game.ts';
 
 /**
  * The court's NPCs, headless in three dimensions: the behaviour ladder on

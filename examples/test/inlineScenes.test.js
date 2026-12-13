@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import { join, relative } from 'node:path';
 import { parse } from 'acorn';
 import { SCENE_VERSION } from 'm2d-engine/schema';
@@ -31,13 +32,13 @@ const SEARCH = [
   join(root, 'docs', 'demos')
 ];
 
-/** Every `.js` file under a directory, recursively. */
+/** Every JavaScript and TypeScript module under a directory, recursively. */
 function sourcesUnder(dir) {
   if (!existsSync(dir)) return [];
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) return sourcesUnder(path);
-    return name.endsWith('.js') ? [path] : [];
+    return /\.[jt]s$/.test(name) ? [path] : [];
   });
 }
 
@@ -80,7 +81,8 @@ function* walk(node) {
 
 /** Every scene literal in a source file, with the line it starts on. */
 function scenesIn(path) {
-  const source = readFileSync(path, 'utf8');
+  const text = readFileSync(path, 'utf8');
+  const source = path.endsWith('.ts') ? stripTypeScriptTypes(text) : text;
   const tree = parse(source, { ecmaVersion: 'latest', sourceType: 'module', locations: true });
   const found = [];
   for (const node of walk(tree)) {

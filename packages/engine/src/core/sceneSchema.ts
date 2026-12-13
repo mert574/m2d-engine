@@ -1201,8 +1201,8 @@ const SCENE_COMMON = {
   title: s.string(),
   /**
    * The script that owns this file, when the scene is generated rather
-   * than authored — `examples/scripts/buildRowScene.mjs` writes
-   * `scripts/buildRowScene.mjs` here. Hand edits to a generated scene are
+   * than authored — `examples/scripts/buildRowScene.ts` writes
+   * `scripts/buildRowScene.ts` here. Hand edits to a generated scene are
    * overwritten by the next run, so an editor shows such a scene
    * read-only until it is deliberately detached by deleting this field.
    * The engine itself ignores it.

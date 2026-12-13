@@ -82,7 +82,7 @@ that covers it in the same change, following
 | `notes/idiomatic-m2d.md` | How games are written on m2d: behaviour in actors, constraints and intents; everything else in scene data. Covers tunables (actor properties vs constraint params), what is not idiomatic (generated levels, custom ticks, hooks that set look or UI), and the showcase and docs demo exceptions. |
 | `notes/code-style.md` | Readable code with few comments; lifecycle overrides call super; a name is checked where it is read; state says what clears it; a forgotten write is awaited at close; tooling that runs on Windows, macOS and Linux alike; a network fetch is tried again; an engine log is a refusal; an entity leaves through `game.removeEntity` and lets go in `destroy()`; fixes come with a repro. |
 | `notes/demo-standards.md` | The quality and art bar for examples: native AAA, every demo a showcase, bright new demos, distinct menus per game, free open assets and how to word them. |
-| `notes/working-style.md` | Parallel agents (a new port and temp dir after every owner message; never touch another agent's work), native Chrome when under WSL, before-and-after screenshots through the editor against a noise floor, waiting for background work before a turn ends, no symlinks in a worktree, a share of the machine, never all of it, one model build at a time (a `vite.config.js` edit restarts every dev server), the session summary at completion, reporting only what was wrong before the work began, MCP parity for editor features, one commit per phase, plain names over plan codes, and where roadmap, projects, docs and notes each live; reviewing with probes, invariants written before a concept ships, a test judged by what it would catch, a recorder that records the whole contract, stand-ins checked against what they stand for, and review briefs that steer. |
+| `notes/working-style.md` | Parallel agents (a new port and temp dir after every owner message; never touch another agent's work), native Chrome when under WSL, before-and-after screenshots through the editor against a noise floor, waiting for background work before a turn ends, no symlinks in a worktree, a share of the machine, never all of it, one model build at a time (a `vite.config.ts` edit restarts every dev server), the session summary at completion, reporting only what was wrong before the work began, MCP parity for editor features, one commit per phase, plain names over plan codes, and where roadmap, projects, docs and notes each live; reviewing with probes, invariants written before a concept ships, a test judged by what it would catch, a recorder that records the whole contract, stand-ins checked against what they stand for, and review briefs that steer. |
 | `projects/editor/editor.md` | The editor project: its decisions, the backlog, and links to the shipped phase plans beside it. |
 | `projects/editor/idiomatic-examples.md` | Shipped Nov 2026: every example and docs demo moved onto idiomatic m2d in phases 0 to 6; its decisions (the allow-list, what stays a hook, choices as player state, menus as UI scenes) and the record of each phase. |
 | `projects/networking/networking.md` | Server-authoritative networking: the decision, the 3D online gaps, WebTransport datagrams, and what shipped. |
@@ -177,8 +177,8 @@ npx playwright install chromium   # once, for test:browser
 - Scene and manifest JSON on disk is the canonical writer's output, byte
   for byte (`m2d-editor-core`'s `writeScene`/`writeManifest`; a test
   enforces it). After editing one by hand, run
-  `node scripts/formatScenes.mjs` in `examples/`. The layout scripts
-  (`build*Scene.mjs`) are seeds: they write a scene only when it is
+  `node scripts/formatScenes.ts` in `examples/`. The layout scripts
+  (`build*Scene.ts`) are seeds: they write a scene only when it is
   missing, and from then on the JSON is the scene, edited by hand or in
   the editor. `--force` rebuilds one from its script and discards those
   edits. A scene with a `generator` field is owned by that script, and
@@ -192,12 +192,12 @@ npx playwright install chromium   # once, for test:browser
   headless game can import it. The optional hooks module exports
   `sceneHooks(game)` with each scene's presentation hooks, and may export
   `OPTIONS` (M2D options for the look, such as `textureFilter`). Every
-  demo with scene files has one. `main.js` boots the project with
+  demo with scene files has one. `main.ts` boots the project with
   `bootProject` (`core/project.ts`), and the editor's checks and play mode
   use the same modules. See `docs/guide/editor.md`.
 - The asset pipeline (Poly Haven fetch, model compiler) lives in
-  `packages/editor-host/src/pipeline/`. The examples' `fetchPolyHaven.mjs`
-  and `compileModel.mjs` wrap it with the lot's lists and paths.
+  `packages/editor-host/src/pipeline/`. The examples' `fetchPolyHaven.ts`
+  and `compileModel.ts` wrap it with the lot's lists and paths.
 - A new renderer feature is mandatory for every backend, with its
   conformance tests in the same change. Every backend must pass `npm test`,
   which draws through them in Node.

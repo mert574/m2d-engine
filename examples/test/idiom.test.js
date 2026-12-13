@@ -72,6 +72,9 @@ const tracked = new Set(execFileSync('git', ['ls-files', '-z'], { cwd: src, enco
 // A game is a folder with a page; a stray folder of build output is not one.
 const games = readdirSync(src).filter((name) => !NOT_GAMES.has(name) && statSync(join(src, name)).isDirectory() && existsSync(join(src, name, 'index.html')));
 
+/** A project's module by its bare name, in whichever language it is written. */
+const moduleIn = (root, name) => [`${name}.ts`, `${name}.js`].map((file) => join(root, file)).find(existsSync);
+
 /** Lines that are code: not blank, not only a comment. */
 function codeLines(text) {
   let inBlock = false;
@@ -96,11 +99,11 @@ function departures(folder) {
   const projectFile = join(root, 'm2d.project.json');
   if (!existsSync(projectFile)) found.push('project-file');
   if (existsSync(join(root, 'layout.json'))) found.push('layout-json');
-  const main = join(root, 'main.js');
-  if (existsSync(main) && !readFileSync(main, 'utf8').includes('bootProject(')) found.push('boot');
+  const main = moduleIn(root, 'main');
+  if (!main || !readFileSync(main, 'utf8').includes('bootProject(')) found.push('boot');
   const config = existsSync(projectFile) ? JSON.parse(readFileSync(projectFile, 'utf8')) : {};
-  const hooksFile = join(root, config.hooks ?? 'hooks.js');
-  if (existsSync(hooksFile)) {
+  const hooksFile = config.hooks ? join(root, config.hooks) : moduleIn(root, 'hooks');
+  if (hooksFile) {
     const code = codeLines(readFileSync(hooksFile, 'utf8'));
     if (code.length > HOOK_BUDGET) found.push('hooks: budget');
     for (const { name, pattern } of FORBIDDEN) {
@@ -158,7 +161,7 @@ function hintFor(names) {
   return names.map((name) => {
     const rule = FORBIDDEN.find((each) => `hooks: ${each.name}` === name);
     if (rule) return `Use ${rule.instead} instead of a hook.`;
-    if (name === 'boot') return 'main.js should be bootProject (from m2d-engine).';
+    if (name === 'boot') return 'The main module should be bootProject (from m2d-engine).';
     if (name === 'layout-json') return 'Layout belongs in the scene file.';
     if (name === 'project-file') return 'Every example is an editor project with an m2d.project.json.';
     if (name === 'hooks: budget') return `A hooks module stays under ${HOOK_BUDGET} lines of code.`;

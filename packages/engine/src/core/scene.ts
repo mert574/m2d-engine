@@ -88,8 +88,11 @@ export type SceneConfig = SceneHooks
   & Partial<Pick<UIDocument, 'elements' | 'transition' | 'stagger' | 'music'>>
   & { type: string };
 
+/** A `component` element as its factory gets it: where it goes, and the properties the scene gives it. */
+export type UIComponentElement = Placement & { properties: Record<string, unknown> };
+
 /** Makes a UI widget the game registered, for a `component` element of a UI scene or a HUD. */
-export type UIComponentFactory = (scene: Scene, element: Placement & { properties: Record<string, unknown> }) => UIElement;
+export type UIComponentFactory = (scene: Scene, element: UIComponentElement) => UIElement;
 
 /** Where `spawnPrefab` puts a new object, and what it makes of it. */
 export type PrefabPlacement = Partial<Omit<ObjectConfig, 'prefab' | 'x' | 'y'>> & Pick<ObjectConfig, 'x' | 'y'>;
@@ -407,7 +410,7 @@ export class Scene {
   /** The level's lighting and post as they stand: the resting look, or the cycle's blend at its phase. */
   #currentLook(): Look {
     const world = this.config.world ?? {};
-    const look: Look = !world.cycle || !this.cycle ? { lighting: world.lighting, post: world.post } : cycleLook(world.cycle, this.cycle.phase, world) as Look;
+    const look: Look = !world.cycle || !this.cycle ? { lighting: world.lighting, post: world.post } : cycleLook(world.cycle, this.cycle.phase, world);
     return world.postBind?.length && !this.game.editMode ? { ...look, post: this.#boundPost(look.post, world.postBind) } : look;
   }
 

@@ -67,6 +67,9 @@ const SEQ_WINDOW = 256;
 /** A refusal: from `decode`, from a reference's `resolve`, or from a game's `run`. */
 export interface Rejection { ok: false; reason: string; detail?: string }
 
+/** How an intent ended, as the player who sent it hears. */
+export type IntentAnswer = { ok: true } | { ok: false; reason: string };
+
 const reject = (reason: string, detail?: string): Rejection => ({ ok: false, reason, detail });
 const refusal = (reason: string, detail: string) => ({ accepted: false as const, reason, detail });
 
@@ -203,13 +206,14 @@ export function list<V, R>(type: ArgType<V, R>, max: number): ArgType<V[], R[]> 
  * entity's `name`; `owned` requires the sender to own it
  * (`entity.playerId`); `within` caps how far, in px, it may be from the
  * sender's avatar — a number, or the target's own reach read off it on
- * the server (`(vendor) => vendor.tradeRadius`).
+ * the server (`(vendor) => vendor.tradeRadius`). The type argument is the
+ * class `actor` names: `entity<Vendor>({ actor: 'Vendor' })`.
  */
-export function entity({ actor, owned = false, within }: {
+export function entity<T extends Entity = Entity>({ actor, owned = false, within }: {
   actor?: string | string[];
   owned?: boolean;
-  within?: number | ((target: Entity) => number);
-} = {}): ArgType<number, Entity> {
+  within?: number | ((target: T) => number);
+} = {}): ArgType<number, T> {
   const actors = actor === undefined ? null : new Set(Array.isArray(actor) ? actor : [actor]);
   if (within !== undefined && typeof within !== 'function' && !(Number.isFinite(within) && within >= 0)) {
     throw new Error('M2D intents: entity({ within }) needs a non-negative number or a function of the target');
@@ -218,7 +222,7 @@ export function entity({ actor, owned = false, within }: {
     kind: 'entity',
     check: (v) => (safeInt(v) && v >= 1 ? null : 'an entity id'),
     resolve(id: number, { game, player }: IntentContext) {
-      const target = game.entityById(id);
+      const target = game.entityById(id) as T | null | undefined;
       if (!target) return reject('no-such-entity');
       if (actors && !actors.has(target.name)) return reject('wrong-entity');
       if (owned && target.playerId !== player.id) return reject('not-owned');
@@ -329,7 +333,7 @@ export class IntentQueue {
   /** Filed, not yet applied, by seq. */
   pending: Map<number, Filed>;
   /** Results of applied intents, for the connection to send back. */
-  results: { seq: number; ok: boolean; reason?: string }[];
+  results: ({ seq: number } & IntentAnswer)[];
   /** Refusals and drops by outcome. */
   counts: Record<QueueOutcome, number>;
 
@@ -357,7 +361,7 @@ export class IntentQueue {
   }
 
   /** File a message for the next tick. Never throws. */
-  submit(message: unknown): { accepted: boolean; reason: string | null; detail?: string } {
+  submit(message: unknown): { accepted: true; reason: null } | { accepted: false; reason: string; detail?: string } {
     const decoded = this.set.decode(message);
     if (!decoded.ok) return this.#refuse(decoded.reason as QueueOutcome, decoded.detail ?? '', true);
     const { seq, name, args } = decoded.value;
@@ -391,11 +395,11 @@ export class IntentQueue {
   }
 
   /** Take the results of applied intents, oldest first. */
-  drainResults(): { seq: number; ok: boolean; reason?: string }[] {
+  drainResults(): ({ seq: number } & IntentAnswer)[] {
     return this.results.splice(0);
   }
 
-  #run(entry: Filed, player: Player, game: M2D, tick: number): { ok: boolean; reason?: string } {
+  #run(entry: Filed, player: Player, game: M2D, tick: number): IntentAnswer {
     const intent = this.set.intents.get(entry.name)!;
     const context: IntentContext = { game, player, tick };
     const resolved: Record<string, unknown> = {};

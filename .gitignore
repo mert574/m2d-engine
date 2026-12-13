@@ -32,13 +32,13 @@ dist/
 /examples/.certs/
 
 # Models fetched from Poly Haven and compiled into levels of detail: both are built, not committed
-# (`npm run dev` builds what is missing; see examples/scripts/buildModels.mjs)
+# (`npm run dev` builds what is missing; see examples/scripts/buildModels.ts)
 /examples/assets-src/
 /examples/src/yard/models/ph/
 # HDR panoramas, fetched the same way (no compile step)
 /examples/src/yard/environments/
 # Dev-grid textures (generated like the showcase sprites) and Poly Haven
-# textures (fetched by buildModels.mjs), and the generated witness models
+# textures (fetched by buildModels.ts), and the generated witness models
 /examples/src/yard/textures/
 /examples/src/yard/models/dev/
 

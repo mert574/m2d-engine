@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
-import { Track, WALL_SPACING } from '../src/circuit/track.js';
+import { Track, WALL_SPACING } from '../src/circuit/track.ts';
 
 /**
  * Night Circuit's barriers are cut from the road path a person edits.

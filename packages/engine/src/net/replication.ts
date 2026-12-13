@@ -63,6 +63,7 @@ import type { LightConfig, MeshConfig, ObjectConfig } from '../core/sceneSchema.
 import type { Constraint } from '../core/constraint.ts';
 import type { ReplicaView } from './interpolation.ts';
 import type { Predictor } from './prediction.ts';
+import type { IntentAnswer } from './intents.ts';
 
 /**
  * The events the server raises for one player (`player.notify(name, data)`)
@@ -131,7 +132,7 @@ export interface StateMessage {
   av?: number | null;
   ev?: PlayerEvent[];
   we?: WorldEvent[];
-  res?: { seq: number; ok: boolean; reason?: string }[];
+  res?: ({ seq: number } & IntentAnswer)[];
   /**
    * The server's input gate, for this client alone: `[missed, late, early,
    * margin]` since the last message. See `NetClient`'s lead steering.

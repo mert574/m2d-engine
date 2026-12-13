@@ -1,12 +1,12 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { NetClient } from 'm2d-engine/net';
 import { createServer, issueTicket } from 'm2d-server';
-import { KEEP_INPUT, sceneHooks } from '../src/iso/game.js';
+import { KEEP_INPUT, sceneHooks } from '../src/iso/game.ts';
 import { scene as navMatchScene } from './fixtures/keepNavMatch.mjs';
 import { readFileSync } from 'node:fs';
 import { initPhysics } from 'm2d-engine/physics';
 import { M2D } from 'm2d-engine';
-import { registerKeep, KEEP_GAME } from '../src/iso/game.js';
+import { registerKeep, KEEP_GAME } from '../src/iso/game.ts';
 
 /**
  * Cinder Keep's click to move over its baked navmesh, headless with the

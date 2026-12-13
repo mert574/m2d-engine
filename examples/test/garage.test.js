@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { CARS, CAR_CHOICE, carById, chosenCar } from '../src/circuit/cars.js';
-import { carOfLine } from '../src/circuit/menuParts.js';
+import { CARS, CAR_CHOICE, carById, chosenCar } from '../src/circuit/cars.ts';
+import { carOfLine } from '../src/circuit/menuParts.ts';
 
 /**
  * Night Circuit's garage: each line records the project's `car` choice and

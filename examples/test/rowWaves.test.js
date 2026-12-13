@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { initPhysics } from 'm2d-engine/physics';
 import { M2D } from 'm2d-engine';
-import { register } from '../src/belt/game.js';
+import { register } from '../src/belt/game.ts';
 
 /**
  * Ash Row's waves as scene data, played headless with the real scene and

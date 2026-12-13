@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { initPhysics } from 'm2d-engine/physics';
 import { M2D } from 'm2d-engine';
-import { register } from '../src/drift/game.js';
+import { register } from '../src/drift/game.ts';
 
 /**
  * Salvage Run's gate as scene rules, headless with the real field: sealed

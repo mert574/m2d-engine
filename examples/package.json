@@ -7,12 +7,13 @@
   "scripts": {
     "dev": "vite",
     "dev:lan": "vite --mode lan",
-    "dev:cert": "node scripts/devCert.mjs",
+    "dev:cert": "node scripts/devCert.ts",
     "build": "vite build",
     "preview": "vite preview",
-    "generate-sprites": "node scripts/generateSprites.js",
-    "build-assets": "node scripts/buildAssets.mjs --missing",
-    "build-models": "node scripts/buildModels.mjs",
+    "generate-sprites": "node scripts/generateSprites.ts",
+    "build-assets": "node scripts/buildAssets.ts --missing",
+    "build-models": "node scripts/buildModels.ts",
+    "typecheck": "tsc -b tsconfig.json",
     "pretest": "npm run --silent build --prefix ../packages/kit",
     "test": "vitest run"
   },

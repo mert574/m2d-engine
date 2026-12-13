@@ -11,7 +11,7 @@ import { defineConfig } from 'vitest/config';
 //   npm run test:gpu      gpu only
 //   npm run test:browser  browser only
 //
-// Standalone from the main vite.config.js on purpose: that one sets
+// Standalone from the main vite.config.ts on purpose: that one sets
 // `root: 'src'` and runs the sprite generator in buildStart, neither of which
 // should apply to tests.
 export default defineConfig({

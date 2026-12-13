@@ -1,6 +1,6 @@
 {
   "name": "Night Circuit",
-  "definition": "game.js",
+  "definition": "game.ts",
   "initialScene": "mainMenu",
   "choices": {
     "car": {

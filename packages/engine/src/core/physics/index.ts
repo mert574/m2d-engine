@@ -88,7 +88,13 @@ export type { CollisionHandler, PhysicsWorldBaseOptions } from './worldBase.ts';
  * hand out and what `entity.body` is — the type the JSDoc across the
  * engine has been naming all along.
  */
-export type PhysicsBody = RapierBody | RapierBody3D;
+export type PhysicsBody = PhysicsBody2D | PhysicsBody3D;
+
+/** A body of a 2D world, which turns by an `angle`. */
+export type PhysicsBody2D = RapierBody;
+
+/** A body of a 3D world, which turns by a `rotation` quaternion. */
+export type PhysicsBody3D = RapierBody3D;
 
 /** A point in either dimension. */
 export interface PhysicsPoint {
@@ -117,7 +123,10 @@ interface SharedPhysicsWorld {
  * A world, whichever dimension it simulates in. What both answer is called
  * as it is; `dimensions` narrows it to the backend for the rest.
  */
-export type PhysicsWorld = SharedPhysicsWorld & (RapierPhysicsWorld | RapierPhysicsWorld3D);
+export type PhysicsWorld = PhysicsWorld2D | PhysicsWorld3D;
+
+export type PhysicsWorld2D = SharedPhysicsWorld & RapierPhysicsWorld;
+export type PhysicsWorld3D = SharedPhysicsWorld & RapierPhysicsWorld3D;
 
 /**
  * What `createPhysicsWorld` takes. The dimension picks the rest: gravity is

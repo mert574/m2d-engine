@@ -267,8 +267,8 @@ export const s = {
    * namespace, resolved against `refs` at validation time — and it is also
    * what tells an editor which picker to show.
    */
-  ref: <const O extends SchemaOptions = {}>(scope: string, options?: O) =>
-    descriptor('ref', { scope, ...(options ?? ({} as O)) } as { scope: string } & NoInfer<O>),
+  ref: <const S extends string, const O extends SchemaOptions = {}>(scope: S, options?: O) =>
+    descriptor('ref', { scope, ...(options ?? ({} as O)) } as { scope: S } & NoInfer<O>),
   /**
    * A shape chosen at validation time rather than written here: the params
    * of a constraint depend on which constraint it is, and the set of

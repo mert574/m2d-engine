@@ -1,7 +1,7 @@
 {
   "name": "Cinder Keep",
-  "definition": "game.js",
-  "hooks": "hooks.js",
+  "definition": "game.ts",
+  "hooks": "hooks.ts",
   "initialScene": "mainMenu",
   "display": {
     "width": 1280,

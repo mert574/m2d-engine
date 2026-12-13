@@ -17,6 +17,7 @@ export { UIPanel } from './core/ui/panel.ts';
 export type { PanelSurface, UIPanelOptions } from './core/ui/panel.ts';
 export { UIScreen } from './core/ui/screen.ts';
 export type { UIScreenOptions } from './core/ui/screen.ts';
+export type { UIPainter } from './core/ui/painter.ts';
 export { UIBackdrop } from './core/ui/backdrop.ts';
 export type { BackdropFrame, BackdropLayer, EdgeWash, GradientWash, UIBackdropOptions } from './core/ui/backdrop.ts';
 export { UIImage } from './core/ui/Image.ts';

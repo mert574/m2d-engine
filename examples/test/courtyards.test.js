@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { DEFAULT_OBJECT_SIZE } from 'm2d-engine/schema';
-import { TILE } from '../scripts/courtyards.mjs';
+import { TILE } from '../scripts/courtyards.ts';
 
 /**
  * Hedgerow Court's gardens are scene files a person can edit, so what has

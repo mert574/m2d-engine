@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { Bee } from '../src/scroller/meadowActors.js';
+import { Bee } from '../src/scroller/meadowActors.ts';
 
 /**
  * Beeline's lane is a scene file a person edits, and the scroll window

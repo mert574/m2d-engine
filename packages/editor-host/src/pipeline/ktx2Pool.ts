@@ -36,7 +36,7 @@ const SLOT_OPTIONS: Array<[slot: RegExp, options: EncodeOptions]> = [
 ];
 
 /**
- * Encoder threads per compile. One per core by default; `buildModels.mjs`,
+ * Encoder threads per compile. One per core by default; `buildModels.ts`,
  * which runs several compiles at once, divides the cores between them
  * through `M2D_ENCODE_THREADS` so the machine is not oversubscribed.
  */

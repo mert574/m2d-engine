@@ -40,6 +40,7 @@ import { ReplicaView } from './interpolation.ts';
 import { Predictor } from './prediction.ts';
 import { InputSnapshot } from '../core/input/snapshot.ts';
 import type { InputSchema } from './input.ts';
+import type { IntentAnswer } from './intents.ts';
 import type { M2D } from '../core/m2d.ts';
 import type { Entity } from '../core/entity.ts';
 
@@ -73,10 +74,6 @@ export type ServerMessage =
   | ({ t: 'state' } & StateMessage)
   | { t: 'pong'; m?: unknown }
   | { t: 'bye'; reason?: unknown };
-
-/** An intent's answer, as `send` resolves it. */
-export type IntentAnswer = { ok: true } | { ok: false; reason?: string };
-
 /** The live numbers for the readout, the `net` command and the log. */
 export interface NetStats {
   bytesIn: number; bytesOut: number; messagesIn: number; messagesOut: number;
@@ -225,7 +222,7 @@ export class NetClient {
   #pending: Map<number, (answer: IntentAnswer) => void>;
   #queue: StateMessage[];
   #synced: boolean;
-  #listeners: Map<string, Set<(data: unknown) => void>>;
+  #listeners: Map<string, Set<(data: { code: number; reason: string }) => void>>;
   #settle!: { resolve: (client: NetClient) => void; reject: (error: Error) => void };
   #settled: boolean;
   #rateAt: number;
@@ -233,14 +230,14 @@ export class NetClient {
   #rateOut: number;
 
   /** `close` with `{ code, reason }` when the connection ends. Returns a function that stops listening. */
-  on(name: 'close', handler: (data: unknown) => void): () => void {
+  on(name: 'close', handler: (data: { code: number; reason: string }) => void): () => void {
     let set = this.#listeners.get(name);
     if (!set) this.#listeners.set(name, set = new Set());
     set.add(handler);
     return () => set.delete(handler);
   }
 
-  #emit(name: string, data: unknown): void {
+  #emit(name: string, data: { code: number; reason: string }): void {
     for (const handler of [...(this.#listeners.get(name) ?? [])]) handler(data);
   }
 

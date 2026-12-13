@@ -86,7 +86,7 @@ Source: https://kenney.nl/assets/interface-sounds
 
 # Car sounds: OpenGameArt
 
-The circuit demo's tyre squeal loop is from [OpenGameArt](https://opengameart.org), under `examples/src/circuit/sounds/`. (Its electric motor whine is synthesised in code, in `examples/src/circuit/evSound.js`.)
+The circuit demo's tyre squeal loop is from [OpenGameArt](https://opengameart.org), under `examples/src/circuit/sounds/`. (Its electric motor whine is synthesised in code, in `examples/src/circuit/evSound.ts`.)
 
 | Sound | Author | License | Source | File |
 | --- | --- | --- | --- | --- |
@@ -251,7 +251,7 @@ named for its role, e.g. `far-grass-a.png`, `seedheads.png`, `bramble-b.png`.
 # Sprites: Kenney Platformer Art Deluxe, and the Spinning Gold Coin
 
 Ember Valley's painted tile layer and coin are machine-local files (images
-are built, never committed); `examples/scripts/buildPlatformerArt.mjs`
+are built, never committed); `examples/scripts/buildPlatformerArt.ts`
 seeds them on a fresh checkout and never overwrites art swapped in by
 hand. What it builds:
 
@@ -317,7 +317,7 @@ Hedgerow Court's two are also lightly colour-graded (the lawn warmed, the hedge 
 - Rigged Simple — © 2017 Cesium, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode), from the [Khronos glTF Sample Assets](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/RiggedSimple). Used as-is as a test fixture in `packages/engine/test/fixtures/models/`.
 ## Poly Haven models (CC0)
 
-The lot's trees, ground cover, rocks, street and garden furniture, depot stock, the shutters and lamps on its buildings, fences and ruin are photoscanned and modelled assets from [Poly Haven](https://polyhaven.com), all [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Fetched by `examples/scripts/fetchPolyHaven.mjs` and compiled by `examples/scripts/compileModel.mjs` into `examples/src/yard/models/ph/` as levels of detail with resized, re-encoded textures; some are single pieces cut from a modular kit (a fence panel, one pole, one bench, one shutter, the fort's tower). The compiled files are derived works of the sources below and carry the same CC0 dedication.
+The lot's trees, ground cover, rocks, street and garden furniture, depot stock, the shutters and lamps on its buildings, fences and ruin are photoscanned and modelled assets from [Poly Haven](https://polyhaven.com), all [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Fetched by `examples/scripts/fetchPolyHaven.ts` and compiled by `examples/scripts/compileModel.ts` into `examples/src/yard/models/ph/` as levels of detail with resized, re-encoded textures; some are single pieces cut from a modular kit (a fence panel, one pole, one bench, one shutter, the fort's tower). The compiled files are derived works of the sources below and carry the same CC0 dedication.
 
 | Asset | Name | Authors |
 | --- | --- | --- |
@@ -395,7 +395,7 @@ The lot's trees, ground cover, rocks, street and garden furniture, depot stock, 
 
 ## Poly Haven textures (CC0)
 
-The lot's ground (lawn, leaf litter, gravel, paving, setts, dirt), roads, kerbs, walls, plinths, crates and buildings (brick, render, plaster, cladding, corrugated iron, roof tiles, roller doors) are primitive shapes mapped with textures from [Poly Haven](https://polyhaven.com), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Fetched by `examples/scripts/buildModels.mjs` into `examples/src/yard/textures/` as their 1k colour, normal and occlusion-roughness-metal maps; not committed.
+The lot's ground (lawn, leaf litter, gravel, paving, setts, dirt), roads, kerbs, walls, plinths, crates and buildings (brick, render, plaster, cladding, corrugated iron, roof tiles, roller doors) are primitive shapes mapped with textures from [Poly Haven](https://polyhaven.com), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Fetched by `examples/scripts/buildModels.ts` into `examples/src/yard/textures/` as their 1k colour, normal and occlusion-roughness-metal maps; not committed.
 
 | Asset | Name | Authors |
 | --- | --- | --- |

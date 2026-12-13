@@ -180,7 +180,7 @@ export class Turret extends Entity {
     });
   }
 
-  override draw(): void {
+  override draw(_deltaTime: number): void {
     if (this.dead) return;
 
     const pos = this.renderPosition;

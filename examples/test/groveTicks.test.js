@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { initPhysics } from 'm2d-engine/physics';
 import { M2D } from 'm2d-engine';
-import { register } from '../src/oblique/game.js';
+import { register } from '../src/oblique/game.ts';
 
 /**
  * What the grove holds still, held still, headless with the real scene: a

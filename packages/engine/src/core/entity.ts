@@ -1,8 +1,9 @@
 import { Angle, DIRECTIONS_8 as DIRECTIONS } from './math.ts';
-import type { SchemaDescriptor } from './schema.ts';
+import type { Infer, SchemaDescriptor } from './schema.ts';
 import type { Constraint } from './constraint.ts';
 import type { PhysicsBody, PhysicsPoint } from './physics/index.ts';
 import type { SpriteSheet } from './spriteSheet.ts';
+import type { TextureSource } from './renderers/baseRenderer.ts';
 import type { M2D } from './m2d.ts';
 import type { Animator3D } from './animator3d.ts';
 import type { ParticleField } from './particles.ts';
@@ -10,6 +11,7 @@ import type { ConvertedLight, Mesh3D } from './presentation3d.ts';
 import type { Geometry3D } from './renderers/frame3d.ts';
 import type { LightConfig, MeshConfig, ObjectConfig } from './sceneSchema.ts';
 // Type-only: the conventional attach names below name the built-in classes.
+import type { Abilities } from '../constraints/abilities.ts';
 import type { Attack } from '../constraints/attack.ts';
 import type { Chase } from '../constraints/chase.ts';
 import type { Collectable } from '../constraints/collectable.ts';
@@ -32,6 +34,7 @@ import type { ProximityPrompt } from '../constraints/proximityPrompt.ts';
  * at runtime. A name not listed here falls back to `Constraint`.
  */
 export interface ConstraintNameMap {
+  abilities: Abilities;
   attack: Attack;
   chase: Chase;
   collectable: Collectable;
@@ -101,7 +104,37 @@ export interface Entity {
    * drawing.
    */
   heading?: number;
+  /** Set on the player by the console's `noclip`; a game may honour it, by flying for one. */
+  noclip?: boolean;
+  /** Out of play until a rule's `unseal` clears it; the actor says what that means for it. */
+  sealed?: boolean;
+  /** Called by a rule's `unseal`, after `sealed` is cleared. */
+  onUnseal?(): void;
 }
+
+/** The body an actor is built around, as its constructor gets it. */
+export type ActorBody = PhysicsBody;
+
+/** The sprite sheet an actor is built with: null without one, and headless. */
+export type ActorSprite = SpriteSheet | null;
+
+/** A property as the constructor gets it: an asset the scene names arrives loaded, or null headless. */
+type LoadedProperty<D> =
+  D extends { kind: 'ref'; scope: 'image' } ? TextureSource | null :
+  D extends { kind: 'ref'; scope: 'spritesheet' } ? SpriteSheet | null :
+  D extends { kind: 'array'; item: infer I extends { kind: 'ref'; scope: 'image' | 'spritesheet' } } ? LoadedProperty<I>[] :
+  D extends { kind: 'record'; value: infer V extends { kind: 'ref'; scope: 'image' | 'spritesheet' } } ? Record<string, LoadedProperty<V>> :
+  D extends SchemaDescriptor ? Infer<D> : never;
+
+type InferredProperties<F extends Readonly<Record<string, SchemaDescriptor>>> = Infer<{ kind: 'object'; fields: F }>;
+
+/**
+ * The options an actor's own `static properties` let a scene set, for its
+ * constructor: `options: ActorOptions<typeof Guard> = {}`. A subclass adds
+ * its base's: `ActorOptions<typeof Captain> & ActorOptions<typeof Guard>`.
+ */
+export type ActorOptions<A extends { properties: Readonly<Record<string, SchemaDescriptor>> }> =
+  { [K in keyof InferredProperties<A['properties']>]: LoadedProperty<A['properties'][K & string]> };
 
 export class Entity {
   name = 'Entity';

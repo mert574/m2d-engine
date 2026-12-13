@@ -43,7 +43,7 @@ runs:
       uses: actions/cache/restore@v4
       with:
         path: examples/assets-src
-        key: example-sources-${{ runner.os }}-${{ hashFiles('examples/scripts/fetchPolyHaven.mjs', 'examples/scripts/buildPlatformerArt.mjs') }}
+        key: example-sources-${{ runner.os }}-${{ hashFiles('examples/scripts/fetchPolyHaven.ts', 'examples/scripts/buildPlatformerArt.ts') }}
         restore-keys: |
           example-sources-${{ runner.os }}-
 

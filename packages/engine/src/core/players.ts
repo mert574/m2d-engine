@@ -29,9 +29,8 @@ import type { ChoiceValue } from './choices.ts';
 import type { Entity } from './entity.ts';
 import type { SnapshotJSON } from './input/snapshot.ts';
 import type { M2D } from './m2d.ts';
-import type { IntentAnswer } from '../net/client.ts';
 import type { ViolationMeter } from '../net/input.ts';
-import type { IntentSet } from '../net/intents.ts';
+import type { IntentAnswer, IntentSet } from '../net/intents.ts';
 import type { PlayerEvent, PlayerEventMap } from '../net/replication.ts';
 
 /** What a player event carries: the game's own declaration in `PlayerEventMap`, or any plain data. */
@@ -170,7 +169,7 @@ export class Player {
     if (!this.intents) return Promise.reject(new Error('M2D players: no intents are registered; call game.registerIntents first'));
     const seq = this.#nextSeq++;
     const filed = this.intents.submit({ seq, name, args });
-    if (!filed.accepted) return Promise.resolve({ ok: false, reason: filed.reason ?? undefined });
+    if (!filed.accepted) return Promise.resolve({ ok: false, reason: filed.reason });
     return new Promise((resolve) => { this.#waiting.set(seq, resolve); });
   }
 

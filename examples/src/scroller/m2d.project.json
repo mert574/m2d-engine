@@ -1,6 +1,6 @@
 {
   "name": "Beeline",
-  "definition": "game.js",
+  "definition": "game.ts",
   "initialScene": "mainMenu",
   "display": {
     "width": 960,

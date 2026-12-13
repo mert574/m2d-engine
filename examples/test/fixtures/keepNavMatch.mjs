@@ -1,13 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { defineMatch } from 'm2d-server';
-import { KEEP_INPUT, KEEP_GAME, registerKeep } from '../../src/iso/game.js';
+import { KEEP_INPUT, KEEP_GAME, registerKeep } from '../../src/iso/game.ts';
 
 /**
  * The keep arranged for the online pathfinding test: the first spawn point
  * moved to the hall at the keep's east end, and a pack of skeletons in the
  * vault next door — one long wall between them, so a hunt that cannot
- * route never arrives. Everything else is keepMatch.js's pattern, the
+ * route never arrives. Everything else is keepMatch.ts's pattern, the
  * baked navmesh included; the added skeletons are dynamic bodies, so the
  * bake's stamp still holds.
  */

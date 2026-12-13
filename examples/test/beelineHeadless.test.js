@@ -4,8 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { initPhysics } from 'm2d-engine/physics';
 import { M2D } from 'm2d-engine';
-import { register } from '../src/scroller/game.js';
-import { simulate } from '../src/scroller/simulate.mjs';
+import { register } from '../src/scroller/game.ts';
+import { simulate } from '../src/scroller/simulate.ts';
 
 const LANE = JSON.parse(readFileSync(new URL('../src/scroller/scenes/lane.json', import.meta.url), 'utf8'));
 
@@ -27,7 +27,7 @@ async function frontAfter(seconds, { speed, width }) {
 }
 
 /**
- * Beeline's game.js is what a server would run. It has to load in plain
+ * Beeline's game.ts is what a server would run. It has to load in plain
  * Node, with no DOM and none of Vite's import extensions, and the lane it
  * simulates must be a function of its input.
  */
@@ -43,7 +43,7 @@ describe('Beeline headless', () => {
   });
 
   it('runs as a plain node process, and agrees with this one', async () => {
-    const script = fileURLToPath(new URL('../src/scroller/simulate.mjs', import.meta.url));
+    const script = fileURLToPath(new URL('../src/scroller/simulate.ts', import.meta.url));
     const stdout = execFileSync(process.execPath, [script, '600'], { encoding: 'utf8', timeout: 60000 });
     const line = stdout.split('\n').find((l) => l.startsWith('RESULT '));
     expect(JSON.parse(line.slice('RESULT '.length))).toEqual(await simulate({ ticks: 600 }));
