@@ -1,0 +1,109 @@
+# Profiler
+
+`game.profiler` records what each frame spent its time on. Sources write to it: the engine, the renderers and your own code. Tools read it through `snapshot()`. It is off by default and keeps only the length of the last frames while off.
+
+The engine records frames and their length. Its own zones, counters and GPU times are not there yet, so a snapshot holds the frames and whatever your game registers.
+
+## Recording
+
+```ts
+game.profiler.level = 1;        // or `prof 1` in the console
+// play for a while
+console.log(JSON.stringify(game.profiler.snapshot()));
+```
+
+| Level | Records |
+| --- | --- |
+| `0` | The length of each frame. The default |
+| `1` | Zones, counters, gauges, tables and GPU times |
+
+Recording starts with the next frame and its buffers exist only while it runs. Setting the level to `0` drops everything recorded. No profiler setting is saved, so every load starts at `0`.
+
+| Property or method | Meaning |
+| --- | --- |
+| `level` | The level above |
+| `clock` | A function returning milliseconds. Default `performance.now` |
+| `budgetMs` | Freeze the recording when a frame takes longer than this. Default `0`, no budget |
+| `freeze()` | Keep the recorded frames and record no more. GPU times still on their way are accepted |
+| `unfreeze()` | Record again, starting empty |
+| `frozen` | `'manual'`, `'budget'` or `null` |
+| `frame` | The number of the newest frame |
+| `frameTimes()` | The length of the last 300 frames in milliseconds, oldest first. Kept at every level |
+| `snapshot()` | Everything recorded, as plain data |
+
+The [console variables](./console#engine-cvars) `prof`, `prof_freeze` and `prof_budget` set the same things.
+
+A frame lasts until the next one begins, so it includes the wait for the display. A page that was hidden leaves the frame before it without a length.
+
+## Zones
+
+A zone is a named stretch of the frame. Register it once and wrap the work.
+
+```ts
+const pathing = game.profiler.zone('pathing');
+
+game.profiler.begin(pathing);
+findPaths();
+game.profiler.end(pathing);
+```
+
+Zones nest. Wrap a whole phase ("all paths") and never one item of a loop. `end` also closes any zone left open inside it, and the end of the frame closes the rest.
+
+## Counters, gauges and tables
+
+| Source | Register | Write | Each frame |
+| --- | --- | --- | --- |
+| Counter | `counter(name, source?)` | `count(id, amount = 1)` | Starts at 0 |
+| Gauge | `gauge(name, read, source?)` | The profiler calls `read()` as the frame ends | Holds the value read |
+| Table | `table(name, source?)` | `addRow(id, name, value, count = 1)` adds to the row of that name | Starts empty |
+
+`source` is `{ unit, note }`. `unit` is `'count'` (the default), `'ms'` or `'bytes'`. `note` is a line for a tool to show beside the numbers. Registering a name again returns the same source.
+
+Simulation code may write to the profiler. It never reads it. See [Determinism](../contributing/determinism).
+
+## The snapshot
+
+`{ version, level, frozen, sources, frames }`. `sources` describes each counter, gauge and table. `frames` is oldest first and leaves out the frame still open.
+
+| Frame field | Meaning |
+| --- | --- |
+| `frame` | Its number |
+| `start` | The clock's reading when it began, in milliseconds |
+| `frameMs` | Its length, or `null` when nothing followed it |
+| `cpuMs` | From its start to its end: what the main thread spent |
+| `truncated` | A buffer was full or the frame never ended, so something is missing |
+| `zones` | `{ name, start, ms, depth }` in the order they began. `start` counts from the start of the frame |
+| `counters`, `gauges` | Values by name |
+| `tables` | Rows `{ name, count, value }` by table name |
+| `gpu` | GPU times by clock: `{ totalMs, spans }` or `'unavailable'`. A clock that has not answered is absent |
+
+A frame holds up to 512 zones and a table up to 256 rows.
+
+## Summaries
+
+```ts
+import { summarize, compareSamples } from 'm2d-engine';
+
+summarize(game.profiler.frameTimes());
+compareSamples(before, after);
+```
+
+`summarize(samples)` returns `{ count, median, p95, p99, worst, spread }`, or `null` without samples. `spread` is the distance between the quarter and three-quarter points.
+
+`compareSamples(before, after)` returns `{ difference, noise, real }`. `difference` is between the medians, `noise` is the larger spread and `real` is whether the difference is larger than the noise. It returns `null` when either side has fewer than three samples.
+
+## Without the engine's loop
+
+A headless game or a [custom loop](../guide/game-loop#replacing-the-loop) marks its own frames.
+
+| Call | When |
+| --- | --- |
+| `beginFrame()` | First in the frame |
+| `endFrame()` | Last in the frame |
+| `interrupt()` | In place of `endFrame()` when the frame drew nothing, or when the wait that follows is not part of play |
+
+```ts
+game.profiler.beginFrame();
+game.step();
+game.profiler.endFrame();
+```

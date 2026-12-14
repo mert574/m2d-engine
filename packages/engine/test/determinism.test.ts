@@ -4,6 +4,7 @@ import { RecordingRenderer } from '../src/testing/recordingRenderer.ts';
 import { holdKeys, releaseKeys } from '../src/testing/input.ts';
 import { M2D } from '../src/core/m2d.ts';
 import { Camera } from '../src/core/camera.ts';
+import { PROFILER_LEVELS } from '../src/core/profiler/profiler.ts';
 import {
   SCENE, OTHER, ARENA_ACTORS, fingerprint, CAPTURE_AT, prepareCoverage, scriptedInput, gatedInput
 } from './helpers/scenarios.ts';
@@ -90,6 +91,20 @@ describe('frame-rate independence', () => {
     expect(normal!.print.entities.some((e) => e.name === 'Rocket')).toBe(true);
     expect(normal!.print.draws).toBeGreaterThan(0);
     expect(normal!.print.entities.find((e) => e.name === 'Player')!.x).toBeGreaterThan(200);
+  });
+
+  it('ends in the identical state whether or not the frames are recorded', async () => {
+    const prints = [];
+    for (const level of PROFILER_LEVELS) {
+      const game = await makeGame();
+      game.profiler.level = level;
+      holdKeys(game, 'ArrowRight', 'Space');
+      run(game, 1000 / 60, 3);
+      expect(game.profiler.snapshot().frames.length > 0).toBe(level > 0);
+      prints.push(fingerprint(game));
+      game.destroy();
+    }
+    for (const print of prints) expect(print).toEqual(prints[0]);
   });
 
   it('replays identically from the same seed and diverges from a different one', async () => {

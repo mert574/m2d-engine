@@ -51,7 +51,7 @@ Boolean spellings accepted: `1/0`, `on/off`, `true/false`, `yes/no`.
 
 ### Engine cvars
 
-Prefixes follow the Quake convention the completion is built around: `r_` render, `s_` sound, `g_` game, `cl_` client-side presentation.
+Prefixes follow the Quake convention the completion is built around: `r_` render, `s_` sound, `g_` game, `cl_` client-side presentation, `prof` the profiler.
 
 | Name | Type | Persists | Meaning |
 | --- | --- | --- | --- |
@@ -73,6 +73,9 @@ Prefixes follow the Quake convention the completion is built around: `r_` render
 | `cl_showfps` | boolean | yes | The frame-rate readout |
 | `cl_showpos` | boolean | yes | A `pos` line in the readout with the player's position, as `teleport` takes it: whole pixels in 2D, metres to a tenth in 3D (x, y up, z). Default on |
 | `cl_statsexpanded` | boolean | yes | The readout's full counter list (F3) |
+| `prof` | number 0–1 | | The [profiler](./profiler)'s level: 0 off, 1 records |
+| `prof_freeze` | boolean | | Keep the recorded frames and stop recording. Turning it off records again from empty |
+| `prof_budget` | number | | Freeze the recording when a frame takes longer than this many milliseconds. 0 is no budget |
 | `net_log` | number 0–2 | | Net logging: 0 silent, 1 the connection's life, 2 leads, corrections and rates |
 | `net_predict` | boolean | | Run the local avatar's movement early instead of waiting for the server |
 | `net_interp` | number | | Extra ticks to draw remote entities behind the server, on top of the usual delay |

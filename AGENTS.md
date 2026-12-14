@@ -49,6 +49,7 @@ that covers it in the same change, following
 | View, render resolution, UI resolution, world overlay, settings menu | `docs/guide/display.md` |
 | UI components | `docs/guide/ui.md`, `docs/reference/ui.md` |
 | Developer console, cvars, commands | `docs/reference/console.md` |
+| The profiler: recording frames, zones, counters, snapshots | `docs/reference/profiler.md` |
 | Sprites, sound, game loop, building | `docs/guide/sprites.md`, `docs/guide/sound.md`, `docs/guide/game-loop.md`, `docs/guide/building.md` |
 | Clocks, the simulation tick, pause, time scale, timers | `docs/guide/time.md` |
 | Headless games, splitting simulation from presentation, the server input gate | `docs/guide/headless.md` |

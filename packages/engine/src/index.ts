@@ -23,6 +23,13 @@ export { Vec2, Vec3, Quat, Angle, DIRECTIONS_8 } from './core/math.ts';
 export type { Vector2, Vector3, Quaternion, Direction8 } from './core/math.ts';
 export { Rng, makeRng } from './core/rng.ts';
 export { Timer, Time } from './core/time.ts';
+export { Profiler } from './core/profiler/profiler.ts';
+export type {
+  CounterId, FreezeReason, GpuFrame, GpuSpan, GpuTimes, ProfiledFrame, ProfiledRow, ProfiledSource, ProfiledZone, ProfilerLevel,
+  ProfilerOptions, ProfilerUnit, ProfileSnapshot, TableId, ZoneId
+} from './core/profiler/profiler.ts';
+export { summarize, compareSamples } from './core/profiler/summary.ts';
+export type { Comparison, Summary } from './core/profiler/summary.ts';
 export { Camera } from './core/camera.ts';
 export type { CameraBounds } from './core/camera.ts';
 export { Camera3D } from './core/camera3d.ts';

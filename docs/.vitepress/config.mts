@@ -91,6 +91,7 @@ export default defineConfig({
             { text: 'Input events', link: '/reference/input-events' },
             { text: 'UI components', link: '/reference/ui' },
             { text: 'Developer console', link: '/reference/console' },
+            { text: 'Profiler', link: '/reference/profiler' },
             { text: 'Built-in actors', link: '/reference/actors' },
             { text: 'Built-in constraints', link: '/reference/constraints' },
             { text: 'Gameplay helpers', link: '/reference/gameplay' },

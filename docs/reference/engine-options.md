@@ -81,6 +81,7 @@
 | `game.sceneSignature` | A hash of the scene's own entities in network id order, which a client checks against the server's |
 | `game.physics` | The physics world. See [Physics API](./physics) |
 | `game.time` | The clocks, the simulation tick and timers. See [Time, ticks and timers](../guide/time) |
+| `game.profiler` | The frame recorder, off by default. See [Profiler](./profiler) |
 | `game.rng` | Seeded random numbers for simulation code. See [Random numbers](#random-numbers) |
 | `game.camera` | The camera. See [Camera](../guide/camera) |
 | `game.input` | The input system. See [Input events](./input-events) |

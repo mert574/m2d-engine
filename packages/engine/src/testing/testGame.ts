@@ -15,6 +15,7 @@ import { CVarRegistry } from '../core/console/cvars.ts';
 import { CollisionLayers } from '../core/collisionLayers.ts';
 import { CommandRegistry } from '../core/console/commands.ts';
 import { Time } from '../core/time.ts';
+import { Profiler } from '../core/profiler/profiler.ts';
 import { Rng } from '../core/rng.ts';
 import type { Entity } from '../core/entity.ts';
 import type { M2D, M2DOptions } from '../core/m2d.ts';
@@ -44,6 +45,7 @@ export function makeTestGame(options: TestGameOptions = {}): TestGame {
     // advance game time by hand with `game.time.tick(dt)`.
     time: new Time({ maxDelta: Infinity, maxSubSteps: Infinity }),
     rng: new Rng(1),
+    profiler: new Profiler(),
     physics: null,
     // No layers declared, as a game that declares none: one implicit layer.
     collisionLayers: new CollisionLayers([]),

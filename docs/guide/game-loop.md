@@ -89,6 +89,8 @@ function frame(now: number): void {
 | `drawOverlays(dt)` | Draws world overlay annotations, then `game.ui` (screens and the debug layer), then the pointer-lock cursor |
 | `input.endFrame()` | Retires `justPressed` and `justReleased` |
 
+A loop that should show in the [profiler](../reference/profiler#without-the-engine-s-loop) also marks where its frames begin and end.
+
 The demo at the top of this page is a loop like this one. It skips `start()` and does its three steps by hand, so the engine loop never runs. It stores its frame handle on `game.frameHandle`, which is what `destroy()` cancels.
 
 The rewind shows what owning the loop allows. The demo's `step` wraps `game.fixedUpdate` and records each body's position, angle and velocity after every tick. Rewinding restores one snapshot per frame through `setPosition`, `setAngle` and `setVelocity`, and removes bodies that were created after the snapshot. The step button calls `game.time.stepOnce` with the same wrapper to run one tick while paused. The balls come from a `Dropper` actor placed in the scene, which spawns the scene's ball prefab on its own cadence in `fixedUpdate`; the readout is a UI component the demo registers and the scene's HUD places.

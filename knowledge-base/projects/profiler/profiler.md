@@ -270,4 +270,14 @@ Nothing yet: everything put off in the first design is in milestone 6.
 
 ## Record
 
+### Phase 1, the recorder (14 Dec 2026)
+
+`core/profiler/profiler.ts`, `summary.ts`, `game.profiler`, and the cvars `prof`, `prof_freeze` and `prof_budget`. Decisions a later phase meets:
+
+- **A frame's length runs from its start to the next one's**, read from the profiler's own clock. The slow frame and its zones are then the same frame, and a benchmark that feeds the loop a synthetic frame time still measures real time.
+- **A gauge is a function the recorder calls**, once as each recorded frame ends. Its owner keeps the value, so nothing is stored or written while recording is off.
+- **The wait behind a hidden page, a skipped editor frame or the first frame is not a frame's length.** Otherwise every switch of tabs would be the worst frame and trip the budget.
+- **GPU times carry a measured total** beside their spans, and a span may have no start, since WebGL measures lengths only.
+- **Unfreezing empties the ring**, so no reader averages across the gap.
+
 Related: [[3d]], [[upscaling]], [[working-style]], [[code-style]]

@@ -18,6 +18,7 @@ It may never read:
 - **The camera.** `camera.x`, `getVisibleArea()`, `isVisible()`, zoom and rotation all move per frame, on wall time, and differ between a 30 Hz and a 144 Hz run of the same ticks. A character steered relative to the view reads the tick's `snapshot.heading`, sampled from the camera with the keys and snapped to a grid of the turn, so a client and a server compute from the same number.
 - **Render state.** `renderPosition`, `renderAnchor`, `renderAngle` and `elevation`'s blended counterpart `renderElevation` are interpolated for the frame being drawn. Draw with them; decide with `position` and `angle`.
 - **Wall time.** `performance.now()`, `Date.now()`, `setTimeout`, `requestAnimationFrame`, `game.time`'s wall clock.
+- **The profiler.** Simulation code may write zones and counters to `game.profiler`, and never reads them back: they are wall time, and are there only while someone records.
 - **`Math.random()`**, for anything the simulation sees.
 - **Frame events.** Anything computed in `update(deltaTime)`, `onUpdate`, `draw` or a UI handler. Those run per frame and are presentation only; a frame hook that wants to change the world sets a flag the next `fixedUpdate` acts on, or routes through input.
 

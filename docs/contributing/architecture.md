@@ -36,6 +36,7 @@ packages/engine/src/
 │   ├── soundManager.ts
 │   ├── constants.ts      Collision categories
 │   ├── math.ts           Vec2 and Angle helpers
+│   ├── profiler/         The frame recorder (game.profiler) and the arithmetic over its measurements
 │   ├── physics/          The simulation behind an engine-owned interface
 │   ├── renderers/        Backend contract, Canvas and WebGL2 backends, the WebGPU 3D renderer, geometry
 │   ├── console/          CVar and command registries, the drop-down console
@@ -206,6 +207,16 @@ The rules the tick keeps:
 - The camera is presentation. It follows `renderPosition` on wall time with a smoothing corrected for the frame length, so the follow feels the same at every frame rate and does not slow down in slow motion.
 
 What this does not make deterministic: two machines. Rapier's npm build is not compiled with its determinism feature, so floating-point results can differ across CPUs. Within one build on one platform, and for a server-authoritative model with client interpolation, the tick is what is needed. Lockstep across platforms would also need that build flag and per-tick command queues in place of the local snapshot.
+
+## The profiler
+
+`core/profiler/profiler.ts` is where every measurement of a frame goes. Sources register by name and readers take a snapshot of whatever was registered, so neither knows the other. The rules it keeps:
+
+- At level 0 it keeps frame times and nothing else. A write checks one field and returns.
+- A check never sits in a hot loop. A zone wraps a whole phase of the frame. The finest check is one per batch submitted or label rasterized.
+- The simulation writes and never reads, so a recorded run ends in the same state. `test/determinism.test.ts` pins this.
+- A GPU time arrives late and joins its frame by number. One whose frame has left the ring is dropped. A clock that cannot measure says `'unavailable'`, never 0.
+- A full buffer marks its frame truncated.
 
 ## The renderer showcase
 

@@ -5,6 +5,8 @@ import { Registry, BUILTIN_ACTORS, BUILTIN_CONSTRAINTS } from './builtins.ts';
 import { CollisionLayers } from './collisionLayers.ts';
 import { Nav } from './nav/nav.ts';
 import { Time } from './time.ts';
+import { Profiler, PROFILER_LEVELS } from './profiler/profiler.ts';
+import type { ProfilerLevel } from './profiler/profiler.ts';
 import { Rng } from './rng.ts';
 import { InputManager } from './input/index.ts';
 import { InputActions } from './input/actions.ts';
@@ -507,6 +509,13 @@ export class M2D {
    */
   time!: Time;
   /**
+   * The frame recorder: where zones, counters and GPU times go, and what
+   * every profiling tool reads. Off (level 0) until something sets its
+   * level, as the `prof` cvar does. Simulation code never reads it. See
+   * core/profiler/profiler.ts.
+   */
+  profiler!: Profiler;
+  /**
    * Seeded random numbers for simulation code. Reseeded on every scene
    * load and `reset()`. See core/rng.ts.
    */
@@ -713,6 +722,7 @@ export class M2D {
     if (this.options.autoResize) this.#watchDisplaySize();
 
     this.#initSimulation();
+    this.#watchPageVisibility();
 
     this.input = new InputManager(this, {
       pointerLock: this.options.pointerLock,
@@ -761,6 +771,8 @@ export class M2D {
    * by a displayed game and a headless one, so the two cannot drift apart.
    */
   #initSimulation(): void {
+    this.profiler = new Profiler();
+
     this.time = new Time({
       scale: this.constructorOptions.physicsTimeScale ?? this.options.timeScale,
       fixedTimestep: this.options.fixedTimestep,
@@ -1100,6 +1112,38 @@ export class M2D {
       }
     });
 
+    // Never saved: a game always starts with the recorder off.
+    cvars.register('prof', {
+      type: 'number',
+      min: 0,
+      max: PROFILER_LEVELS.at(-1),
+      default: 0,
+      description: 'Frame profiler: 0 off (frame times only), 1 records CPU zones, counters and GPU times',
+      get: () => this.profiler.level,
+      set: (value) => { this.profiler.level = Math.round(value) as ProfilerLevel; }
+    });
+
+    cvars.register('prof_freeze', {
+      type: 'boolean',
+      default: false,
+      description: 'Keep the recorded frames and stop recording; off records again from empty',
+      get: () => this.profiler.frozen !== null,
+      set: (value) => {
+        if (!value) return this.profiler.unfreeze();
+        if (this.profiler.level === 0) throw new Error('prof_freeze: nothing is recorded; set prof 1 first');
+        this.profiler.freeze();
+      }
+    });
+
+    cvars.register('prof_budget', {
+      type: 'number',
+      min: 0,
+      default: 0,
+      description: 'Freeze the recording when a frame takes longer than this many milliseconds; 0 is no budget',
+      get: () => this.profiler.budgetMs,
+      set: (value) => { this.profiler.budgetMs = value; }
+    });
+
     const stats = this.stats;
     if (stats) {
       cvars.register('cl_showfps', {
@@ -1132,6 +1176,14 @@ export class M2D {
   }
 
   // === Display lifecycle ===
+
+  /** A hidden page gets no frames, and the wait until it shows again is not a slow one. */
+  #watchPageVisibility(): void {
+    if (typeof document === 'undefined') return;
+    const interrupt = () => this.profiler.interrupt();
+    document.addEventListener('visibilitychange', interrupt);
+    this.resizeListeners.push(() => document.removeEventListener('visibilitychange', interrupt));
+  }
 
   /** Resolve the current display state into a viewport. */
   #computeViewport(): Viewport {
@@ -1965,6 +2017,14 @@ export class M2D {
   /** One frame. `start` draws the first, whose time is not known and which only starts the clock. */
   update(currentTime = 0): void {
     if (this.headless) throw new Error('M2D headless: there is no frame loop; drive the simulation with game.step()');
+    this.profiler.beginFrame();
+    if (this.#runFrame(currentTime)) this.profiler.endFrame();
+    else this.profiler.interrupt();
+    this.frameHandle = requestAnimationFrame(this.update);
+  }
+
+  /** The frame itself. False when there was nothing to draw yet. */
+  #runFrame(currentTime: number): boolean {
     // Display events are coalesced and applied here, between frames, so a
     // resize can never land in the middle of a draw.
     if (this.pendingResize) this.resize();
@@ -1979,8 +2039,7 @@ export class M2D {
     if (!this.lastTime) {
       this.lastTime = currentTime;
       this.input.endFrame();
-      this.frameHandle = requestAnimationFrame(this.update);
-      return;
+      return false;
     }
 
     // Edit mode is a still picture until something changes it: the
@@ -1996,8 +2055,7 @@ export class M2D {
       const due = this.invalidated || currentTime - this.lastEditDraw >= 1000 / M2D.EDIT_IDLE_FPS;
       if (!due) {
         this.input.endFrame();
-        this.frameHandle = requestAnimationFrame(this.update);
-        return;
+        return false;
       }
       this.invalidated = false;
       this.lastEditDraw = currentTime;
@@ -2013,8 +2071,7 @@ export class M2D {
       // previous scene's teardown has no world to fire into yet.
       this.drawLoading();
       this.input.endFrame();
-      this.frameHandle = requestAnimationFrame(this.update);
-      return;
+      return true;
     }
 
     // The simulation. `time.tick` advances the clocks, then runs as many
@@ -2035,8 +2092,7 @@ export class M2D {
       // or drawn again.
       this.drawLoading();
       this.input.endFrame();
-      this.frameHandle = requestAnimationFrame(this.update);
-      return;
+      return true;
     }
     const deltaTime = this.time.unscaledDelta;
     // What the frame's ticks told the player at the keyboard. A client's
@@ -2092,8 +2148,7 @@ export class M2D {
 
     // Retire this frame's input edges (justPressed / justReleased).
     this.input.endFrame();
-
-    this.frameHandle = requestAnimationFrame(this.update);
+    return true;
   }
 
   /** What the view is cleared to: the scene's `world.clearColor`, else the `clearColor` option. */
