@@ -12,6 +12,7 @@ export type {
   RendererInitOptions, RendererState, RendererStats, ShadowCasterOptions, ShadowStyle, ShapeStyleOptions, SpriteOptions, Style,
   TextOptions, TextStyle, TextureSource, TransformOptions
 } from './core/renderers/baseRenderer.ts';
+export type { GpuAsker, GpuFrame, GpuSpan, GpuTimes } from './core/profiler/profiler.ts';
 export type {
   Camera3DLike, Color3, FrameCamera, Geometry3D, Group, Instance3D, Light3D, Material3D, ParticleField
 } from './core/renderers/frame3d.ts';

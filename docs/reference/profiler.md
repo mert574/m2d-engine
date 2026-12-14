@@ -2,7 +2,7 @@
 
 `game.profiler` records what each frame spent its time on. Sources write to it: the engine, the renderers and your own code. Tools read it through `snapshot()`. It is off by default and keeps only the length of the last frames while off.
 
-The engine records frames and their length. Its own zones, counters and GPU times are not there yet, so a snapshot holds the frames and whatever your game registers.
+The engine records frames and their length. It does not register zones or counters of its own yet, and both renderers answer `'unavailable'` for GPU time, so a snapshot holds the frames and whatever your game registers.
 
 ## Recording
 
@@ -61,6 +61,20 @@ Zones nest. Wrap a whole phase ("all paths") and never one item of a loop. `end`
 
 Simulation code may write to the profiler. It never reads it. See [Determinism](../contributing/determinism).
 
+## GPU times
+
+A renderer measures its GPU time only while someone asks. The profiler asks while its level is above 0, and the expanded [readout](./ui#performancestats) asks while it shows. Other code joins through the renderer.
+
+```ts
+const reader = {
+  wantsGpuTimes: true,
+  addGpuFrame({ frame, clock, times }) { /* ... */ }
+};
+game.renderer.gpuAskers.add(reader);
+```
+
+An answer is for one frame on one clock and can arrive several frames later. The profiler adds it to the frame it was measured in, and drops it when that frame has left the recording. A 3D game has two clocks, `webgpu` for the world and `webgl2` for the HUD, and their times do not compare. `times` is `{ totalMs, spans }`, or `'unavailable'` when the browser cannot measure.
+
 ## The snapshot
 
 `{ version, level, frozen, sources, frames }`. `sources` describes each counter, gauge and table. `frames` is oldest first and leaves out the frame still open.
@@ -100,6 +114,7 @@ A headless game or a [custom loop](../guide/game-loop#replacing-the-loop) marks 
 | --- | --- |
 | `beginFrame()` | First in the frame |
 | `endFrame()` | Last in the frame |
+| `renderer.beginGpuFrame(profiler.frame)`, `renderer.endGpuFrame()` | Around everything drawn, so GPU times find their frame. A headless game has no renderer |
 | `interrupt()` | In place of `endFrame()` when the frame drew nothing, or when the wait that follows is not part of play |
 
 ```ts

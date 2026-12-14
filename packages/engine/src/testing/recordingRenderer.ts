@@ -4,11 +4,12 @@ import type {
   RendererInitOptions, ShadowCasterOptions, SpriteOptions, TextOptions, TextStyle, TransformOptions
 } from '../core/renderers/baseRenderer.ts';
 import { identityViewport, type Viewport } from '../core/viewport.ts';
+import type { GpuTimes } from '../core/profiler/profiler.ts';
 
 /** The contract's methods a `RecordingRenderer` writes down. */
 export type RecordedMethod =
   | 'init' | 'destroy' | 'resize' | 'setViewport' | 'clear'
-  | 'beginFrame' | 'endFrame' | 'beginScreenFrame' | 'endScreenFrame' | 'applyCamera'
+  | 'beginGpuFrame' | 'endGpuFrame' | 'beginFrame' | 'endFrame' | 'beginScreenFrame' | 'endScreenFrame' | 'applyCamera'
   | 'drawSprite' | 'drawImage' | 'drawRect' | 'drawLine' | 'drawArc' | 'drawPath' | 'drawText'
   | 'drawParticles' | 'setAmbientLight' | 'drawLight' | 'drawShadowCaster' | 'setPostEffects'
   | 'pushTransform' | 'popTransform' | 'pushClip' | 'popClip' | 'measureText' | 'setCursor';
@@ -34,6 +35,11 @@ export class RecordingRenderer extends BaseRenderer {
   calls: RecordedCall[];
   cursor: string;
   destroyed: boolean;
+  /** What to answer for a frame's GPU times. Null answers as a backend that cannot measure. */
+  gpuScript: ((frame: number) => GpuTimes) | null = null;
+  /** How many frames late an answer arrives. */
+  gpuDelay = 0;
+  #gpuUnanswered: number[] = [];
   declare element?: HTMLCanvasElement;
   declare ambientLight?: string | null;
   declare postEffects?: PostEffects | null;
@@ -95,6 +101,23 @@ export class RecordingRenderer extends BaseRenderer {
   }
 
   override clear(color?: string): void { this.#record('clear', color); }
+
+  // === GPU timing ===
+  override get gpuClock(): string { return 'recording'; }
+
+  override beginGpuFrame(frame: number): void {
+    super.beginGpuFrame(frame);
+    this.#record('beginGpuFrame', frame);
+  }
+
+  override endGpuFrame(): void {
+    this.#record('endGpuFrame');
+    if (this.gpuTiming) this.#gpuUnanswered.push(this.gpuFrame);
+    while (this.#gpuUnanswered.length && this.#gpuUnanswered[0]! <= this.gpuFrame - this.gpuDelay) {
+      const frame = this.#gpuUnanswered.shift()!;
+      this.reportGpuTimes(frame, this.gpuScript?.(frame) ?? 'unavailable');
+    }
+  }
 
   // === Frame control ===
   override beginFrame(): void {

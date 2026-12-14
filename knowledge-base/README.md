@@ -16,7 +16,8 @@ The repository's memory — the only one an agent has, and the place to write an
   - [[engine-surface]]: what stays first-class in the engine, and the `m2d-kit` package for what is reusable but opinionated (shipped Nov 2026);
   - [[canvas-removal]]: one renderer per dimension, no capability flags, and the GPU tests in Node (shipped Nov 2026);
   - [[types]]: the whole repo in strict TypeScript with no `any` (shipped Dec 2026);
-  - planned: [[pathfinding]], then [[npc-ai]]; [[scripting]]; [[profiler]]; [[upscaling]]; [[asset-caching]]; [[asset-import]].
+  - [[profiler]]: where a frame's time goes, in six milestones (under way, the first done Dec 2026);
+  - planned: [[pathfinding]], then [[npc-ai]]; [[scripting]]; [[upscaling]]; [[asset-caching]]; [[asset-import]].
 
 ## Layout
 

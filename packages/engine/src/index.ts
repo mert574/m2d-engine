@@ -25,7 +25,7 @@ export { Rng, makeRng } from './core/rng.ts';
 export { Timer, Time } from './core/time.ts';
 export { Profiler } from './core/profiler/profiler.ts';
 export type {
-  CounterId, FreezeReason, GpuFrame, GpuSpan, GpuTimes, ProfiledFrame, ProfiledRow, ProfiledSource, ProfiledZone, ProfilerLevel,
+  CounterId, FreezeReason, GpuAsker, GpuFrame, GpuSpan, GpuTimes, ProfiledFrame, ProfiledRow, ProfiledSource, ProfiledZone, ProfilerLevel,
   ProfilerOptions, ProfilerUnit, ProfileSnapshot, TableId, ZoneId
 } from './core/profiler/profiler.ts';
 export { summarize, compareSamples } from './core/profiler/summary.ts';

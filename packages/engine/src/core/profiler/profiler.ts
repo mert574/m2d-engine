@@ -48,6 +48,12 @@ export interface GpuFrame {
   times: GpuTimes | 'unavailable';
 }
 
+/** Someone who reads GPU times. A renderer measures only while one of its askers wants them. */
+export interface GpuAsker {
+  readonly wantsGpuTimes: boolean;
+  addGpuFrame?(answer: GpuFrame): void;
+}
+
 export type FreezeReason = 'manual' | 'budget';
 
 export interface ProfiledZone {
@@ -158,7 +164,7 @@ const MAX_DEPTH = 255;
 /** An open zone that had no room in the buffer: it still has to be closed. */
 const NO_ROOM = -1;
 
-export class Profiler {
+export class Profiler implements GpuAsker {
   /** Milliseconds from any fixed point. */
   clock: () => number;
   /** A frame longer than this many milliseconds freezes the recording. 0 is no budget. */
@@ -216,6 +222,11 @@ export class Profiler {
     this.#level = level;
     if (level === 0) this.#release();
     else if (!this.#ring) this.#allocate();
+  }
+
+  /** While frozen too: the last frames' times may still be on their way. */
+  get wantsGpuTimes(): boolean {
+    return this.#level > 0;
   }
 
   get frozen(): FreezeReason | null {

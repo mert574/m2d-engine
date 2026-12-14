@@ -254,6 +254,14 @@ export class WebGLRenderer extends BaseRenderer {
     this.clipDepth = 0;
   }
 
+  // === GPU timing ===
+
+  override get gpuClock(): string { return 'webgl2'; }
+
+  override endGpuFrame(): void {
+    if (this.gpuTiming) this.reportGpuTimes(this.gpuFrame, 'unavailable');
+  }
+
   /** True while drawing is possible (initialized and context not lost). */
   get #ready(): boolean {
     return !!this.gl && !this.contextLost;

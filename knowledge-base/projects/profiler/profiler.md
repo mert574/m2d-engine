@@ -280,4 +280,15 @@ Nothing yet: everything put off in the first design is in milestone 6.
 - **GPU times carry a measured total** beside their spans, and a span may have no start, since WebGL measures lengths only.
 - **Unfreezing empties the ring**, so no reader averages across the gap.
 
+### Phase 2, the renderer contract (14 Dec 2026)
+
+`beginGpuFrame`, `endGpuFrame`, `gpuClock`, `gpuAskers` and `reportGpuTimes` on `BaseRenderer`, with `test/conformance/gpuTiming.ts` over both backends and the recording renderer. Decisions a later phase meets:
+
+- **The engine brackets the whole frame**, from `clear` to the last overlay. The HUD is several screen passes and `endFrame` is never called on a backend that draws only the HUD, so neither says where a frame's GPU work ends.
+- **An asker is asked once a frame whether it wants times.** A reader that subscribed and forgot to leave would keep the GPU measured for good.
+- **The 3D renderer shares its askers with its HUD backend**, so a 3D game answers on two clocks.
+- **The recorder goes on asking while frozen**, because the last frames' times are still on their way.
+- **The suite waits for late answers** and accepts times or "unavailable", so phases 5 and 6 pass it as it stands and add tests of their own spans.
+- Still as before: the 3D renderer takes its timestamps and reads its statistics back every frame. Phase 5 moves them behind the askers.
+
 Related: [[3d]], [[upscaling]], [[working-style]], [[code-style]]

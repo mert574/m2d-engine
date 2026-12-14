@@ -5,6 +5,7 @@ import { compareSamples, summarize } from '../src/core/profiler/summary.ts';
 import { CVarRegistry } from '../src/core/console/cvars.ts';
 import { M2D } from '../src/core/m2d.ts';
 import { RecordingRenderer } from '../src/testing/recordingRenderer.ts';
+import { describeGpuTimingConformance } from './conformance/gpuTiming.ts';
 import { displayCanvas, installWindowStub, stubDocumentListeners } from '../src/testing/environment.ts';
 
 /** The recorder and the sources that feed it. GPU times come from a script here; renderers' own are in the conformance suite. */
@@ -410,6 +411,22 @@ describe('the arithmetic', () => {
   });
 });
 
+for (const gpuDelay of [0, 3]) {
+  describeGpuTimingConformance(`RecordingRenderer, ${gpuDelay} frames late,`, {
+    clocks: ['recording'],
+    make() {
+      const renderer = new RecordingRenderer();
+      renderer.gpuScript = (frame) => ({ totalMs: frame, spans: [{ name: 'world', start: 0, ms: frame }] });
+      renderer.gpuDelay = gpuDelay;
+      return renderer;
+    },
+    draw(renderer) {
+      renderer.beginFrame();
+      renderer.endFrame();
+    }
+  });
+}
+
 describe('in a game', () => {
   let visibility: Array<() => void>;
 
@@ -504,6 +521,66 @@ describe('in a game', () => {
     } finally {
       delete (globalThis as { localStorage?: Storage }).localStorage;
     }
+  });
+
+  it('GPU times land in the frames they were measured in, late ones included', () => {
+    const game = makeGame();
+    const renderer = game.renderer as unknown as RecordingRenderer;
+    renderer.gpuScript = (frame) => ({ totalMs: frame, spans: [{ name: 'world', start: 0, ms: frame }] });
+    renderer.gpuDelay = 2;
+    game.profiler.level = 1;
+    for (let i = 0; i < 6; i++) update(game);
+
+    const { frames } = game.profiler.snapshot();
+    expect(frames).toHaveLength(5);
+    for (const { frame, gpu } of frames.slice(0, 3)) {
+      expect(gpu).toEqual({ recording: { totalMs: frame, spans: [{ name: 'world', start: 0, ms: frame }] } });
+    }
+    expect(frames.slice(3).map(({ gpu }) => gpu), 'still on their way').toEqual([{}, {}]);
+    game.destroy();
+  });
+
+  it('a backend that cannot time the GPU says so in every frame', () => {
+    const game = makeGame();
+    game.profiler.level = 1;
+    for (let i = 0; i < 3; i++) update(game);
+    expect(game.profiler.snapshot().frames.map(({ gpu }) => gpu)).toEqual([{ recording: 'unavailable' }, { recording: 'unavailable' }]);
+    game.destroy();
+  });
+
+  it('the GPU is timed for the recorder and the expanded readout, and for nobody else', () => {
+    const game = makeGame({ performanceStats: true });
+    const timed = () => {
+      update(game);
+      return game.renderer.gpuTiming;
+    };
+    update(game);
+    expect(timed()).toBe(false);
+    game.stats!.expanded = true;
+    expect(timed()).toBe(true);
+    game.stats!.visible = false;
+    expect(timed(), 'hidden').toBe(false);
+    game.profiler.level = 1;
+    expect(timed()).toBe(true);
+    game.profiler.freeze();
+    expect(timed(), 'the last frames may still be waiting').toBe(true);
+    game.profiler.level = 0;
+    expect(timed()).toBe(false);
+    game.destroy();
+  });
+
+  it('everything drawn is inside the frame the GPU times are for', () => {
+    const game = makeGame({ performanceStats: true });
+    const renderer = game.renderer as unknown as RecordingRenderer;
+    update(game);
+    renderer.reset();
+    update(game);
+    const sequence = renderer.sequence();
+    expect(sequence[0]).toBe('beginGpuFrame');
+    expect(sequence.at(-1)).toBe('endGpuFrame');
+    expect(sequence.filter((method) => method === 'beginGpuFrame')).toHaveLength(1);
+    expect(sequence).toContain('drawRect');
+    game.destroy();
   });
 
   it('a headless one records on the clock it is given', () => {

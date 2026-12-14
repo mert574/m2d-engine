@@ -43,9 +43,11 @@ Engine-level suites: `viewport.test.ts` for sizing math and projection, `gpu/eng
 
 `describeRendererConformance(harness)` renders scenes and samples pixels. Assertions sample shape interiors with a colour tolerance. Backends that antialias differently both pass, and no golden images are needed.
 
+`describeGpuTimingConformance(name, harness)` (`conformance/gpuTiming.ts`) holds a backend to the [GPU time contract](./renderer-backend#gpu-time). The 2D suite includes it, and the 3D renderer and the recording renderer run it on their own.
+
 ### Recording renderer
 
-`RecordingRenderer` (`src/testing/recordingRenderer.ts`) is a `BaseRenderer` that records calls instead of drawing. It catches wrong option names, unbalanced push and pop pairs and debug drawing that ignores the flag. It inherits the shared logic in `BaseRenderer` so that code is exercised too. `callsTo` and `optionsFor` are typed by the method they are asked for.
+`RecordingRenderer` (`src/testing/recordingRenderer.ts`) is a `BaseRenderer` that records calls instead of drawing. It catches wrong option names, unbalanced push and pop pairs and debug drawing that ignores the flag. It inherits the shared logic in `BaseRenderer` so that code is exercised too. `callsTo` and `optionsFor` are typed by the method they are asked for. `gpuScript` and `gpuDelay` make it answer with GPU times of the test's choosing, a number of frames late.
 
 ### Helpers
 

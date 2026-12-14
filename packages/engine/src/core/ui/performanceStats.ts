@@ -3,6 +3,7 @@ import type { UIElementOptions } from './uiElement.ts';
 import type { TextAlign } from './text.ts';
 import type { Stats3D } from '../renderers/webgpuRenderer.ts';
 import type { NetClient } from '../../net/client.ts';
+import type { GpuAsker } from '../profiler/profiler.ts';
 
 /**
  * The frame-rate and draw-call readout.
@@ -100,7 +101,7 @@ export interface PerformanceStatsOptions extends UIElementOptions {
   showPosition?: boolean;
 }
 
-export class PerformanceStats extends UIElement {
+export class PerformanceStats extends UIElement implements GpuAsker {
   expanded: boolean;
   graph: boolean;
   /** A line with the player's position, for reading a place off the screen (`cl_showpos`). */
@@ -121,6 +122,11 @@ export class PerformanceStats extends UIElement {
     this.labelWidth = 78;
     this.panelWidth = 168;
     this.graphHeight = 28;
+  }
+
+  /** The full list has a GPU row; the pill has none. */
+  get wantsGpuTimes(): boolean {
+    return this.visible && this.expanded;
   }
 
   /** Toggle between the pill and the full list. */

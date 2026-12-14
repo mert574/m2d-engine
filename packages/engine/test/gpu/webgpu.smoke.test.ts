@@ -8,6 +8,7 @@ import { box, plane, sphere, geometryFor } from '../../src/core/renderers/geomet
 import { StaticBatch } from '../../src/core/renderers/frame3d.ts';
 import { SCENE_VERSION } from '../../src/core/sceneLoader.ts';
 import { createCanvasElement } from '../../src/testing/environment.ts';
+import { describeGpuTimingConformance } from '../conformance/gpuTiming.ts';
 import type { Animator3D } from '../../src/core/animator3d.ts';
 import type { PointerMove } from '../../src/constraints/pointerMove.ts';
 import type { Entity } from '../../src/core/entity.ts';
@@ -115,6 +116,27 @@ describe('WebGPU in the test environment', () => {
     expect(renderer).toBeInstanceOf(WebGPURenderer);
     expect(renderer.dimensions).toBe(3);
     expect(new WebGLRenderer().dimensions).toBe(2);
+  });
+});
+
+describe('the 3D renderer, its HUD included', () => {
+  beforeAll(() => initWebGPU());
+
+  describeGpuTimingConformance('WebGPURenderer', {
+    clocks: ['webgpu', 'webgl2'],
+    make() {
+      const renderer = quiet(new WebGPURenderer());
+      renderer.init(canvasInDocument(48, 36), { width: 48, height: 36 });
+      return renderer;
+    },
+    draw(renderer) {
+      renderer.clear();
+      renderer.render(yardFrame(renderer, cameraAt(48, 36)));
+      const hud = renderer.uiBackend;
+      hud!.beginScreenFrame();
+      hud!.drawRect({ x: 2, y: 2, width: 8, height: 8, fillStyle: '#fff', isScreenSpace: true });
+      hud!.endScreenFrame();
+    }
   });
 });
 

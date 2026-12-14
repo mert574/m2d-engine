@@ -723,6 +723,8 @@ export class M2D {
 
     this.#initSimulation();
     this.#watchPageVisibility();
+    this.renderer.gpuAskers.add(this.profiler);
+    if (this.stats) this.renderer.gpuAskers.add(this.stats);
 
     this.input = new InputManager(this, {
       pointerLock: this.options.pointerLock,
@@ -2018,8 +2020,12 @@ export class M2D {
   update(currentTime = 0): void {
     if (this.headless) throw new Error('M2D headless: there is no frame loop; drive the simulation with game.step()');
     this.profiler.beginFrame();
-    if (this.#runFrame(currentTime)) this.profiler.endFrame();
-    else this.profiler.interrupt();
+    if (this.#runFrame(currentTime)) {
+      this.renderer.endGpuFrame();
+      this.profiler.endFrame();
+    } else {
+      this.profiler.interrupt();
+    }
     this.frameHandle = requestAnimationFrame(this.update);
   }
 
@@ -2064,6 +2070,7 @@ export class M2D {
     const rawDelta = (currentTime - this.lastTime) / 1000;
     this.lastTime = currentTime;
 
+    this.renderer.beginGpuFrame(this.profiler.frame);
     this.renderer.clear(this.clearColor);
 
     if (this.sceneManager.loading) {

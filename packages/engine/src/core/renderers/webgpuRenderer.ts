@@ -596,6 +596,8 @@ export class WebGPURenderer extends BaseRenderer {
     this.#placeOverlay();
 
     this.uiBackend = new WebGLRenderer();
+    // The HUD is part of the frame, on a clock of its own.
+    this.uiBackend.gpuAskers = this.gpuAskers;
     this.uiBackend.init(overlay, { ...options, viewport });
   }
 
@@ -1051,6 +1053,20 @@ export class WebGPURenderer extends BaseRenderer {
     this.canvas = null;
   }
 
+
+  // === GPU timing ===
+
+  override get gpuClock(): string { return 'webgpu'; }
+
+  override beginGpuFrame(frame: number): void {
+    super.beginGpuFrame(frame);
+    this.uiBackend?.beginGpuFrame(frame);
+  }
+
+  override endGpuFrame(): void {
+    if (this.gpuTiming) this.reportGpuTimes(this.gpuFrame, 'unavailable');
+    this.uiBackend?.endGpuFrame();
+  }
 
   // === The frame ===
 

@@ -58,6 +58,31 @@ Each frame the engine calls, in order: `clear(color)`, `beginFrame()`, `applyCam
 
 The world is rasterized at the world surface size and scaled up on presentation. The conformance suite checks that a lower render resolution produces a coarser world. A backend that draws the world at display resolution and only reports the lower size fails it.
 
+## GPU time
+
+The engine brackets everything it draws in a frame, the world pass and every screen pass, with `beginGpuFrame(frame)` and `endGpuFrame()`. A backend answers once for each frame it was asked to measure.
+
+| Member | Contract |
+| --- | --- |
+| `gpuClock` | A getter naming the clock, such as `'webgl2'` |
+| `beginGpuFrame(frame)` | The base stores the number as `gpuFrame` and sets `gpuTiming` when one of `gpuAskers` wants times. Override and call `super` to start measuring |
+| `endGpuFrame()` | The last draw call has been made. The renderer may have been destroyed during the frame |
+| `reportGpuTimes(frame, times)` | Call it once per measured frame, in that frame or a later one, with `{ totalMs, spans }` or `'unavailable'` |
+
+Each span is `{ name, start, ms }` in milliseconds. `start` counts from the start of the frame's GPU work and is `null` when the backend measures lengths only. `totalMs` is measured across the whole frame, since passes can overlap.
+
+A backend that cannot measure answers `'unavailable'` and never 0.
+
+```ts
+override get gpuClock(): string { return 'mine'; }
+
+override endGpuFrame(): void {
+  if (this.gpuTiming) this.reportGpuTimes(this.gpuFrame, 'unavailable');
+}
+```
+
+While `gpuTiming` is `false` the backend makes no query and reads nothing back. It is decided as the frame begins and does not change inside it. A backend that draws through a second one gives it the same `gpuAskers` and passes both calls on, as the 3D renderer does for its HUD.
+
 ## Draw primitives
 
 Every draw method receives one options object. The shapes and defaults are in the [renderer API reference](../reference/renderer#primitives). Each method must:
