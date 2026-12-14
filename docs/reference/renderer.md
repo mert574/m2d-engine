@@ -215,6 +215,7 @@ Pushes and pops of both kinds share one stack and must nest strictly. Both accep
 | `setDebugEnabled(bool)`, `isDebugEnabled()` | The debug overlay flag |
 | `getFPS()`, `getAverageFPS()`, `getFPSHistory()` | Frame rate |
 | `getStats()` | `{ primitives, drawCalls, stateChanges, spritesDrawn, textDrawn, shapesDrawn, lastState }` for the last frame |
+| `profiler`, `attachProfiler(profiler)` | Where its zones and counters go. A game attaches its own |
 | `gpuAskers` | A `Set` of readers of GPU time, each `{ wantsGpuTimes, addGpuFrame(answer) }`. See [GPU times](./profiler#gpu-times) |
 | `setWorldFilter(filter)`, `worldFilter` | The upscaling filter. `game.setWorldFilter` calls this |
 | `setViewport(viewport)` | Apply a computed viewport. `resize(width, height)` builds an identity viewport and calls it |

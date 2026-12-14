@@ -4,6 +4,7 @@ import { SpriteSheet } from '../src/core/spriteSheet.ts';
 import { LayerManager } from '../src/core/layerManager.ts';
 import { SceneLoader, SCENE_VERSION } from '../src/core/sceneLoader.ts';
 import { M2D } from '../src/core/m2d.ts';
+import { Profiler } from '../src/core/profiler/profiler.ts';
 import type { SceneConfig } from '../src/core/scene.ts';
 import type { TextureSource } from '../src/core/renderers/baseRenderer.ts';
 
@@ -20,7 +21,7 @@ function fakeGame(): M2D {
   const game = {
     headless: false, editMode: true,
     options: { worldWidth: 64, worldHeight: 48, basePath: '' },
-    layers, projection: null,
+    layers, projection: null, profiler: new Profiler(),
     physics: { dimensions: 2 },
     invalidate: () => {}
   } as unknown as M2D;

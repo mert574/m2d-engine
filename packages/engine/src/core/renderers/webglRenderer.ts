@@ -20,6 +20,8 @@ import { TextureCache } from './webgl/textureCache.ts';
 import { TextLabels } from './webgl/textLabels.ts';
 import { ShadowPass, expand } from './webgl/shadowPass.ts';
 import { EffectsPass } from './webgl/effectsPass.ts';
+import { WebGLSources } from './webgl/sources.ts';
+import type { Profiler } from '../profiler/profiler.ts';
 import { identityViewport } from '../viewport.ts';
 
 /** One entry of the shared transform/clip stack. */
@@ -97,6 +99,7 @@ export class WebGLRenderer extends BaseRenderer {
   targetIsScene: boolean;
   /** True between beginScreenFrame and endScreenFrame. */
   inScreenPass: boolean;
+  #sources = new WebGLSources(this.profiler);
   canvas: HTMLCanvasElement | null;
   gl: WebGL2RenderingContext | null;
   imageSmoothing: boolean;
@@ -207,9 +210,9 @@ export class WebGLRenderer extends BaseRenderer {
   #createResources(): void {
     const gl = this.gl!;
     const { viewWidth, viewHeight, worldWidth, worldHeight } = this.viewport;
-    this.batch = new Batch(gl, this.stats);
+    this.batch = new Batch(gl, this.stats, this.#sources);
     this.textures = new TextureCache(gl, this.imageSmoothing && this.textureFilter !== 'nearest');
-    this.labels = new TextLabels(gl);
+    this.labels = new TextLabels(gl, this.#sources);
     this.shadowPass = new ShadowPass(gl, viewWidth, viewHeight, worldWidth, worldHeight);
     this.effectsPass = new EffectsPass(gl, viewWidth, viewHeight, worldWidth, worldHeight, {
       smooth: this.worldFilter !== 'nearest'
@@ -252,6 +255,11 @@ export class WebGLRenderer extends BaseRenderer {
     this.gl = null;
     this.stateStack = [];
     this.clipDepth = 0;
+  }
+
+  override attachProfiler(profiler: Profiler): void {
+    super.attachProfiler(profiler);
+    this.#sources.attach(profiler);
   }
 
   // === GPU timing ===
@@ -369,23 +377,25 @@ export class WebGLRenderer extends BaseRenderer {
     if (!this.#ready) return;
     this.batch!.flush();
 
-    if (this.targetIsScene) {
-      const content = this.#contentRect();
-      if (this.#effectsActive) {
-        const ambient = this.ambientLight ? parseColor(this.ambientLight) : [1, 1, 1, 1];
-        this.stats.drawCalls += this.effectsPass!.drawLights(this.lights, ambient, this.shadowCasters);
-        this.stats.drawCalls += this.effectsPass!.composite(this.postEffects, content);
-      } else {
-        // Resolution alone: scale the world surface up to its content rect and
-        // nothing else.
-        this.stats.drawCalls += this.effectsPass!.present(content);
-      }
-      this.targetIsScene = false;
-      this.#bindDefaultTarget();
-    }
+    if (this.targetIsScene) this.profiler.measure(this.#sources.composeWorld, () => this.#composeWorld());
 
     this.#evictGradients();
     this.labels!.evict(this.frameIndex);
+  }
+
+  /** The world's own surface onto the screen, lit and with its post effects. */
+  #composeWorld(): void {
+    const effects = this.effectsPass!;
+    const content = this.#contentRect();
+    if (this.#effectsActive) {
+      const ambient = this.ambientLight ? parseColor(this.ambientLight) : [1, 1, 1, 1];
+      this.stats.drawCalls += effects.drawLights(this.lights, ambient, this.shadowCasters);
+      this.stats.drawCalls += effects.composite(this.postEffects, content);
+    } else {
+      this.stats.drawCalls += effects.present(content);
+    }
+    this.targetIsScene = false;
+    this.#bindDefaultTarget();
   }
 
   override beginScreenFrame(): void {

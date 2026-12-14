@@ -2,6 +2,7 @@ import type { Camera } from './camera.ts';
 import type { M2D } from './m2d.ts';
 import type { Projection } from './projection.ts';
 import type { SpriteSheet } from './spriteSheet.ts';
+import type { ZoneId } from './profiler/profiler.ts';
 
 /**
  * Tiled layers: a spritesheet frame repeated on a grid, drawn under the
@@ -47,6 +48,7 @@ export interface TileLayer {
   repeat?: boolean;
   scale?: number;
   stretch?: boolean;
+  zone?: ZoneId;
 }
 
 export interface LayerOptions {
@@ -78,6 +80,7 @@ export class LayerManager {
     layer.stretch = stretch;
     const factor = typeof parallax === 'number' ? { x: parallax, y: parallax } : { x: 1, y: 1, ...parallax };
     layer.name = name;
+    layer.zone = this.game?.profiler.zone(`layer ${name}`);
     layer.zIndex = zIndex;
     layer.parallax = factor;
     layer.repeat = repeat ?? (factor.x !== 1 || factor.y !== 1);
@@ -109,10 +112,15 @@ export class LayerManager {
 
   /** Draw one layer, parallax applied and tiles off the view skipped. */
   drawOne(layer: TileLayer): void {
-    if (this.game?.projection) {
-      this.#drawProjected(layer, this.game.projection);
-      return;
-    }
+    const draw = () => {
+      if (this.game?.projection) this.#drawProjected(layer, this.game.projection);
+      else this.#drawFlat(layer);
+    };
+    if (this.game && layer.zone !== undefined) this.game.profiler.measure(layer.zone, draw);
+    else draw();
+  }
+
+  #drawFlat(layer: TileLayer): void {
     const camera = this.game?.camera as Camera | undefined;
     const { tileW, tileH } = layer.sprite;
     const size = layer.tileSize;

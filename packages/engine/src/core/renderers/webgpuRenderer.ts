@@ -12,6 +12,8 @@ import { initBasis, bestTranscodeTarget, transcodeKTX2 } from './webgpu/basis.ts
 import { setKTX2Decoder } from '../gltf.ts';
 import { Environment } from './webgpu/environment.ts';
 import { PostPipelines, PostPass } from './webgpu/post.ts';
+import { WebGPUSources } from './webgpu/sources.ts';
+import type { Profiler } from '../profiler/profiler.ts';
 import { Frame3D, INSTANCE_FLOATS, LIGHT_FLOATS, MAX_LIGHTS } from './frame3d.ts';
 import type { Camera3DLike, FrameCamera, Geometry3D, Group, Light3D, Material3D, StaticBatch } from './frame3d.ts';
 
@@ -233,6 +235,7 @@ export interface Stats3D extends RendererStats {
 }
 
 export class WebGPURenderer extends BaseRenderer {
+  #sources = new WebGPUSources(this.profiler);
   /** Set by the base constructor and widened by this one's `Object.assign`. */
   declare stats: Stats3D;
   canvas: HTMLCanvasElement | null;
@@ -596,6 +599,7 @@ export class WebGPURenderer extends BaseRenderer {
     this.#placeOverlay();
 
     this.uiBackend = new WebGLRenderer();
+    this.uiBackend.attachProfiler(this.profiler);
     this.uiBackend.gpuAskers = this.gpuAskers;
     this.uiBackend.init(overlay, { ...options, viewport });
   }
@@ -1053,6 +1057,12 @@ export class WebGPURenderer extends BaseRenderer {
   }
 
 
+  override attachProfiler(profiler: Profiler): void {
+    super.attachProfiler(profiler);
+    this.#sources.attach(profiler);
+    this.uiBackend?.attachProfiler(profiler);
+  }
+
   // === GPU timing ===
 
   override get gpuClock(): string { return 'webgpu'; }
@@ -1086,149 +1096,165 @@ export class WebGPURenderer extends BaseRenderer {
   /**
    * Draw one frame, once per view.
    *
-   * The frame is assembled, culled and shadowed once — the cull tests
-   * every view's frustum in one dispatch (views are passes `0..V-1`, the
-   * shadow maps after them) and the shadow maps are planned for the
-   * primary camera. Then each view gets a submit of its own: the frame
-   * uniform is rewritten with that view's camera between submits (a
-   * `writeBuffer` is a queue operation, so each submit sees its own
-   * write), its light clusters are rebuilt, and its main pass and post
-   * stack run into its canvas. Per-view cost is therefore the main pass
-   * plus post; the scene walk, uploads, cull and shadows are paid once.
+   * The scene walk, uploads, cull and shadow maps are paid once. Each view
+   * then gets a main pass and post stack in a submit of its own, since the
+   * frame uniform is rewritten with its camera in between.
    *
-   * What a side view shares with the primary rather than owning: the
-   * shadow maps (fitted to the primary camera's frustum — right for an
-   * editor, where side views are working views), the level of detail the
-   * cull picks (the primary camera's), and the light fade distances baked
-   * into the frame by `Frame3D.addLight`.
-   *
+   * A side view shares what is fitted to the primary camera: the shadow
+   * maps, the level of detail and the light fade distances.
    */
   render(frame: Frame3D): void {
     super.beginFrame();
+    this.#advanceClock();
+    const { profiler } = this;
+    const zones = this.#sources;
     const device = this.device!;
-    const views = this.views;
-    const primary = views[0]!;
-    // One wall-clock step for the whole frame, read by every view's
-    // uniform write and by the shadow fade, so N views see one dt.
-    const now = (typeof performance !== 'undefined' ? performance.now() : 0) - this.startTime;
+
+    const shadows = profiler.measure(zones.planShadows, () => this.#planShadows(frame));
+    profiler.measure(zones.upload, () => this.#uploadFrame(frame));
+    const layout = profiler.measure(zones.layOutInstances, () => this.#layOutInstances(frame, shadows));
+
+    device.pushErrorScope('validation');
+    const { commands, stats } = profiler.measure(zones.encode, () => this.#encodeFrame(frame, shadows, layout));
+    profiler.measure(zones.submit, () => device.queue.submit([commands]));
+    for (let i = 1; i < this.views.length; i++) {
+      const viewCommands = profiler.measure(zones.encode, () => this.#encodeSideView(frame, shadows, layout, i));
+      profiler.measure(zones.submit, () => device.queue.submit([viewCommands]));
+    }
+    this.#healIfDiscarded(device);
+
+    if (stats) this.#readStats(stats);
+    // What the cull decided last frame is the best answer this frame has.
+    this.stats.primitives = this.stats.drawn;
+    this.#keepPreviousCameras(frame);
+    this.frameCounter++;
+  }
+
+  /** One wall-clock step for the whole frame, so every view sees one dt. */
+  #advanceClock(): void {
+    const now = performance.now() - this.startTime;
     this.frameDt = this.lastFrameTime ? Math.min(0.1, (now - this.lastFrameTime) / 1000) : 1 / 60;
     this.frameNow = now;
     this.lastFrameTime = now;
+  }
 
-    const shadows = this.#planShadows(frame);
+  #uploadFrame(frame: Frame3D): void {
     this.#useEnvironment(frame.environment?.image ?? null);
     this.#uploadLights(frame);
     this.#uploadJoints(frame);
     this.#uploadMorphs(frame);
-    const layout = this.#assemble(frame, views.length + shadows.passes.length);
-    // Bundles hold buffers, bind groups and indirect offsets; a frame whose
-    // groups differ from the ones they were recorded over records afresh.
-    const signature = this.#layoutSignature(layout);
-    if (signature.length !== this.bundleSignature.length || signature.some((v, i) => v !== this.bundleSignature[i])) {
-      this.bundles.clear();
-      this.bundleSignature = signature;
-    }
+  }
+
+  #layOutInstances(frame: Frame3D, shadows: ShadowPlan): Layout {
+    const layout = this.#assemble(frame, this.views.length + shadows.passes.length);
+    this.#dropStaleBundles(layout);
     this.#writeCullParams(frame, shadows, layout);
     this.stats.instances = layout.total;
+    return layout;
+  }
 
-    // The whole frame under a validation scope: a submit that fails is
-    // *discarded*, and if it carried once-only work — the environment
-    // bake, the BRDF LUT, a shadow cube — the flags saying that work is
-    // done survive while the textures stay black. One bad frame must
-    // heal, not poison everything keyed off it.
-    device.pushErrorScope('validation');
+  /** Bundles hold the buffers, bind groups and offsets of the groups they were recorded over. */
+  #dropStaleBundles(layout: Layout): void {
+    const signature = this.#layoutSignature(layout);
+    const recorded = this.bundleSignature;
+    if (signature.length === recorded.length && signature.every((v, i) => v === recorded[i])) return;
+    this.bundles.clear();
+    this.bundleSignature = signature;
+  }
 
-    // Submit 0: the shared work and the primary view.
+  /** The shared work and the primary view. */
+  #encodeFrame(frame: Frame3D, shadows: ShadowPlan, layout: Layout): { commands: GPUCommandBuffer; stats: StagingSlot | null } {
+    const primary = this.views[0]!;
     this.#writeFrameUniform(frame, shadows, primary, frame.camera);
-    const encoder = device.createCommandEncoder({ label: 'frame' });
-    // Resident batches into this frame's instance buffer, GPU to GPU. The
-    // per-frame records were written to the queue above, so they land first.
+    const encoder = this.device!.createCommandEncoder({ label: 'frame' });
     for (const copy of layout.copies) {
       encoder.copyBufferToBuffer(copy.buffer, 0, this.instanceBuffer!, copy.offset * INSTANCE_BYTES, copy.count * INSTANCE_BYTES);
     }
     if (this.environment!.update(encoder, frame, primary.sceneBindGroup!)) this.stats.stateChanges++;
-
-    const stamps = this.hasTimestamps;
-    const cull = encoder.beginComputePass({
-      label: 'cull',
-      ...(stamps && { timestampWrites: { querySet: this.querySet!, beginningOfPassWriteIndex: 0 } })
+    this.#encodeCull(encoder, primary, layout);
+    this.#encodeShadows(encoder, primary, shadows, layout);
+    this.#renderView(encoder, frame, primary, frame.camera, 0, layout, {
+      rect: primary.rect,
+      timestampWrites: this.hasTimestamps ? { querySet: this.querySet!, endOfPassWriteIndex: 1 } : undefined
     });
-    cull.setPipeline(this.cullPipeline!);
-    cull.setBindGroup(0, this.cullSceneBindGroup);
-    cull.setBindGroup(1, this.cullBindGroup);
-    cull.dispatchWorkgroups(Math.ceil(layout.total / 64));
-    // Lights into clusters, in the same pass: it reads the frame uniform
-    // and the light buffer, which the cull does not touch. Every cluster
-    // writes its own count, so there is nothing to clear first.
-    cull.setPipeline(this.clusterPipeline!);
-    cull.setBindGroup(0, this.clusterSceneBindGroup);
-    cull.setBindGroup(1, primary.clusterBindGroup);
-    cull.dispatchWorkgroups(Math.ceil(CLUSTER_COUNT / 64));
-    cull.end();
+    this.currentTexture = primary.currentTexture;
+    const stats = this.#stageStats(encoder, layout);
+    return { commands: encoder.finish(), stats };
+  }
 
-    for (let i = 0; i < shadows.passes.length; i++) {
-      const { view, matrix, reach, sphere } = shadows.passes[i]!;
-      device.queue.writeBuffer(this.shadowPassUniforms[i]!, 0, matrix);
+  #encodeCull(encoder: GPUCommandEncoder, primary: View3D, layout: Layout): void {
+    const pass = encoder.beginComputePass({
+      label: 'cull',
+      ...(this.hasTimestamps && { timestampWrites: { querySet: this.querySet!, beginningOfPassWriteIndex: 0 } })
+    });
+    pass.setPipeline(this.cullPipeline!);
+    pass.setBindGroup(0, this.cullSceneBindGroup);
+    pass.setBindGroup(1, this.cullBindGroup);
+    pass.dispatchWorkgroups(Math.ceil(layout.total / 64));
+    this.#dispatchClusters(pass, primary);
+    pass.end();
+  }
+
+  /** Lights into the view's clusters. Every cluster writes its own count, so nothing is cleared first. */
+  #dispatchClusters(pass: GPUComputePassEncoder, view: View3D): void {
+    pass.setPipeline(this.clusterPipeline!);
+    pass.setBindGroup(0, this.clusterSceneBindGroup);
+    pass.setBindGroup(1, view.clusterBindGroup);
+    pass.dispatchWorkgroups(Math.ceil(CLUSTER_COUNT / 64));
+  }
+
+  #encodeShadows(encoder: GPUCommandEncoder, primary: View3D, shadows: ShadowPlan, layout: Layout): void {
+    shadows.passes.forEach(({ view, matrix, reach, sphere }, i) => {
+      this.device!.queue.writeBuffer(this.shadowPassUniforms[i]!, 0, matrix);
       const pass = encoder.beginRenderPass({
         label: 'shadow',
         colorAttachments: [],
         depthStencilAttachment: { view, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' }
       });
-      this.#drawGroupsBundled(pass, layout, 'shadow', views.length + i, SHADOW_BUNDLE, [primary.sceneBindGroup!, this.shadowPassGroups[i]!], { reach, sphere });
+      this.#drawGroupsBundled(pass, layout, 'shadow', this.views.length + i, SHADOW_BUNDLE, [primary.sceneBindGroup!, this.shadowPassGroups[i]!], { reach, sphere });
       pass.end();
-    }
-
-    this.#renderView(encoder, frame, primary, frame.camera, 0, layout, {
-      rect: primary.rect,
-      timestampWrites: stamps ? { querySet: this.querySet!, endOfPassWriteIndex: 1 } : undefined
     });
-    this.currentTexture = primary.currentTexture;
+  }
 
-    const slot = this.#stageStats(encoder, layout);
-    device.queue.submit([encoder.finish()]);
+  /** Runs after the frame before it is submitted: the queue keeps writes and submits in order. */
+  #encodeSideView(frame: Frame3D, shadows: ShadowPlan, layout: Layout, index: number): GPUCommandBuffer {
+    const view = this.views[index]!;
+    const camera = view.camera ?? frame.camera;
+    this.#writeFrameUniform(frame, shadows, view, camera);
+    const encoder = this.device!.createCommandEncoder({ label: 'view' });
+    const clusters = encoder.beginComputePass({ label: 'view clusters' });
+    this.#dispatchClusters(clusters, view);
+    clusters.end();
+    this.#renderView(encoder, frame, view, camera, index, layout, { rect: view.rect! });
+    return encoder.finish();
+  }
 
-    // Each remaining view: rewrite the frame uniform for its camera, then
-    // a submit of its own — the queue runs writes and submits in order,
-    // so every pass in a view's submit sees that view's camera.
-    for (let i = 1; i < views.length; i++) {
-      const view = views[i]!;
-      const camera = view.camera! ?? frame.camera;
-      this.#writeFrameUniform(frame, shadows, view!, camera);
-      const viewEncoder = device.createCommandEncoder({ label: 'view' });
-      const cluster = viewEncoder.beginComputePass({ label: 'view clusters' });
-      cluster.setPipeline(this.clusterPipeline!);
-      cluster.setBindGroup(0, this.clusterSceneBindGroup);
-      cluster.setBindGroup(1, view.clusterBindGroup!);
-      cluster.dispatchWorkgroups(Math.ceil(CLUSTER_COUNT / 64));
-      cluster.end();
-      this.#renderView(viewEncoder, frame, view!, camera, i, layout, { rect: view.rect! });
-      device.queue.submit([viewEncoder.finish()]);
-    }
-
+  /**
+   * A submit that fails validation is discarded whole. Work done once (the
+   * environment bake, a shadow cube) is then marked done over black textures,
+   * so everything it could have carried is made again.
+   */
+  #healIfDiscarded(device: GPUDevice): void {
     device.popErrorScope().then((error) => {
       if (!error || this.device !== device) return;
       console.error(`M2D: a frame was discarded (${error.message}); re-baking what it carried`);
       this.environment?.invalidate();
       this.pointShadowCache = [];
-      // A bundle recorded over something the error invalidated would fail every frame.
       this.bundles.clear();
       for (const view of this.views) view.post.historyValid = false;
     }, () => {
-      // The scope's promise rejects once the device is lost; `device.lost`
-      // reports that, and a rejection a frame would only add noise.
+      // A lost device rejects this too, and `device.lost` already reports it.
     });
-    if (slot) this.#readStats(slot);
-    // What the cull decided last frame is the best answer this frame has.
-    this.stats.primitives = this.stats.drawn;
-    // Each view's unjittered camera is its next frame's previous.
-    for (const view of views) {
-      const camera = (view === primary ? frame.camera : view.camera) ?? frame.camera;
-      if (camera.viewProjection) {
-        view.previousViewProjection.set(camera.viewProjection);
-        view.previousValid = true;
-      }
-    }
-    this.frameCounter++;
+  }
+
+  /** Each view's unjittered camera, for the next frame's motion vectors. */
+  #keepPreviousCameras(frame: Frame3D): void {
+    this.views.forEach((view, i) => {
+      const camera = (i === 0 ? null : view.camera) ?? frame.camera;
+      if (!camera.viewProjection) return;
+      view.previousViewProjection.set(camera.viewProjection);
+      view.previousValid = true;
+    });
   }
 
   /** One view's main pass and post stack, into its canvas. */

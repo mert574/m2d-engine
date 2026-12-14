@@ -2,7 +2,7 @@
 
 `game.profiler` records what each frame spent its time on. Sources write to it: the engine, the renderers and your own code. Tools read it through `snapshot()`. It is off by default and keeps only the length of the last frames while off.
 
-The engine records frames and their length. It does not register zones or counters of its own yet, and both renderers answer `'unavailable'` for GPU time, so a snapshot holds the frames and whatever your game registers.
+The engine registers [zones](#the-engine-s-zones) for every phase of the frame. It has no counters of its own yet, and both renderers answer `'unavailable'` for GPU time.
 
 ## Recording
 
@@ -42,12 +42,38 @@ A zone is a named stretch of the frame. Register it once and wrap the work.
 ```ts
 const pathing = game.profiler.zone('pathing');
 
-game.profiler.begin(pathing);
-findPaths();
-game.profiler.end(pathing);
+const paths = game.profiler.measure(pathing, () => findPaths());
 ```
 
+`measure(id, work)` returns what `work` returns. `begin(id)` and `end(id)` mark the same zone without a function.
+
 Zones nest. Wrap a whole phase ("all paths") and never one item of a loop. `end` also closes any zone left open inside it, and the end of the frame closes the rest.
+
+### The engine's zones
+
+| Zone | Holds |
+| --- | --- |
+| `resize`, `clear` | A resize that was due, and clearing the canvas |
+| `input` | Delivering input at the start of the frame, and clearing it at the end |
+| `simulation` | The frame's ticks and the timers due. One `tick` for each tick, which holds `tick input`, `intents`, `navigation`, `tick entities`, `rules`, `tick hook` and `physics` |
+| `network` | On a client of a server: sending input, and reading the world to draw |
+| `events` | Showing what the ticks did |
+| `camera`, `update entities` | Presentation updates. `update hook` is the scene's `onUpdate` |
+| `update UI` | The scene's UI, then tweens and the screens over it |
+| `draw world` | See below |
+| `draw UI`, `draw overlays` | The scene's UI, then annotations, screens and the cursor |
+| `loading screen` | The frame drawn during a scene switch |
+
+Inside `draw world`:
+
+| 2D | 3D |
+| --- | --- |
+| `sort entities` | `fill frame`: describing the frame, animation included. Holds `stream models` |
+| `layer <name>` for each tile layer | `plan shadows`, `upload`, `lay out instances` |
+| `draw entities`, once between each pair of layers | `encode` and `submit`, once for each view |
+| `compose world`: lights, post effects and scaling, when the level uses them | |
+
+`draw hooks` is the scene's own drawing: `onDrawBackground` and `onDraw` in 2D, `onRender` in 3D. `submit batch` (one for each WebGL2 draw call) and `rasterize text` (one for each new label) appear under whatever drew them. Time spent in no zone is the frame's `unaccountedMs`.
 
 ## Counters, gauges and tables
 
@@ -85,13 +111,14 @@ An answer is for one frame on one clock and can arrive several frames later. The
 | `start` | The clock's reading when it began, in milliseconds |
 | `frameMs` | Its length, or `null` when nothing followed it |
 | `cpuMs` | From its start to its end: what the main thread spent |
+| `unaccountedMs` | The part of `cpuMs` that is in no zone |
 | `truncated` | A buffer was full or the frame never ended, so something is missing |
 | `zones` | `{ name, start, ms, depth }` in the order they began. `start` counts from the start of the frame |
 | `counters`, `gauges` | Values by name |
 | `tables` | Rows `{ name, count, value }` by table name |
 | `gpu` | GPU times by clock: `{ totalMs, spans }` or `'unavailable'`. A clock that has not answered is absent |
 
-A frame holds up to 512 zones and a table up to 256 rows.
+A frame holds up to 2048 zones and a table up to 256 rows.
 
 ## Summaries
 

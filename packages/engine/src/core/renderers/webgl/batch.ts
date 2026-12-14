@@ -4,6 +4,7 @@ import {
   MODE_SOLID, MODE_TEXTURE, MODE_GRADIENT, MODE_SHADOW
 } from './shaders.ts';
 import type { RendererStats } from '../baseRenderer.ts';
+import type { WebGLSources } from './sources.ts';
 
 const NO_BOUNDS = [0, 0, 1, 1];
 
@@ -74,6 +75,7 @@ function applyBlendFunc(gl: WebGL2RenderingContext, mode: string): void {
 export class Batch {
   gl: WebGL2RenderingContext;
   stats: RendererStats;
+  sources: WebGLSources;
   program: WebGLProgram;
   uniforms: Record<string, WebGLUniformLocation | null>;
   vertexData: Float32Array;
@@ -94,10 +96,10 @@ export class Batch {
   /** Optional pixel-space bounds of everything pushed since trackBounds(). */
   bounds: PushedBounds | null;
 
-  /** @param stats - Renderer stats object to count into. */
-  constructor(gl: WebGL2RenderingContext, stats: RendererStats, maxVertices = 16384) {
+  constructor(gl: WebGL2RenderingContext, stats: RendererStats, sources: WebGLSources, maxVertices = 16384) {
     this.gl = gl;
     this.stats = stats;
+    this.sources = sources;
 
     const { program, uniforms } = createProgram(gl, VERTEX_SHADER, FRAGMENT_SHADER, ATTRIBUTES);
     this.program = program;
@@ -240,6 +242,13 @@ export class Batch {
   /** Submit accumulated geometry as one draw call. */
   flush(): void {
     if (this.indexCount === 0) return;
+    const { profiler, submitBatch } = this.sources;
+    profiler.begin(submitBatch);
+    this.#submit();
+    profiler.end(submitBatch);
+  }
+
+  #submit(): void {
     const gl = this.gl;
     const key = this.key;
 

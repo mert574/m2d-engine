@@ -148,7 +148,7 @@ type MenuItemProperties = NonNullable<Extract<UIElementConfig, { type: 'menuItem
 
 const ZERO = { x: 0, y: 0, z: 0 };
 
-/** Frames between streaming sweeps; see `frame3D`. */
+/** Frames between streaming sweeps. The radii have tens of metres of slack, and a sweep walks every prop. */
 const STREAM_EVERY = 10;
 const UP = { x: 0, y: 1, z: 0 };
 const UNIT = { x: 1, y: 1, z: 1 };
@@ -1634,18 +1634,17 @@ export class Scene {
    * @param dt - Seconds; always `game.time.fixedTimestep`.
    */
   fixedUpdate(dt: number): void {
+    const { profiler, zones } = this.game;
     if (this.config.type === 'level') {
-      // A copy: a tick may remove entities (a death, a projectile hit) or
-      // add them (a spawner), and the set must not change under the loop.
-      for (const entity of [...this.game.entities]) entity.fixedUpdate(dt);
-      this.rules?.fixedUpdate();
+      profiler.measure(zones.tickEntities, () => this.#tickEntities(dt));
+      profiler.measure(zones.rules, () => this.rules?.fixedUpdate());
     }
+    profiler.measure(zones.tickHook, () => this.config.onFixedUpdate?.(dt));
+  }
 
-    // Scene-level simulation that is not an entity: a director spawning
-    // waves, a win condition.
-    if (this.config.onFixedUpdate) {
-      this.config.onFixedUpdate(dt);
-    }
+  #tickEntities(dt: number): void {
+    // A tick spawns and removes entities, so it walks a copy.
+    for (const entity of [...this.game.entities]) entity.fixedUpdate(dt);
   }
 
   /**
@@ -1664,11 +1663,7 @@ export class Scene {
       if (this.config.world?.postBind?.length && this.game.physics.dimensions !== 3 && !this.game.headless) this.#apply2DLook(this.#currentLook());
     }
 
-    // Scene-level presentation that is not an entity (a sky, a particle
-    // layer). Simulation goes in onFixedUpdate.
-    if (this.config.onUpdate) {
-      this.config.onUpdate(deltaTime);
-    }
+    this.game.profiler.measure(this.game.zones.updateHook, () => this.config.onUpdate?.(deltaTime));
   }
 
   /**
@@ -1689,32 +1684,17 @@ export class Scene {
   }
 
   draw(deltaTime: number): void {
-    // In edit mode the scene's own draw hooks are game code and stay out of
-    // the pass; what the document declares (layers, entities, props) still
-    // draws, which is the entities' own `draw` below.
-    const hooks = !this.game.editMode;
-    const level = this.config.type === 'level';
+    const { profiler, zones } = this.game;
+    // Game code stays out of an edited world; what the document declares still draws.
+    const hooks: Partial<SceneConfig> = this.game.editMode ? {} : this.config;
 
-    // World-space drawing that everything else sits on — a sky, parallax
-    // scenery. Runs inside the world pass, before the background layer and
-    // the entities, with the camera transform applied.
-    if (hooks && this.config.onDrawBackground) {
-      this.config.onDrawBackground(deltaTime);
-    }
-
-    if (level) {
+    profiler.measure(zones.drawHooks, () => hooks.onDrawBackground?.(deltaTime));
+    if (this.config.type === 'level') {
       this.drawWorld(deltaTime);
-      // Triggers, spawn points and the like: in the editor, or with r_showtools.
       drawToolVolumes2D(this.game);
-      // The baked navmesh, with r_shownav.
       drawNavMesh2D(this.game);
     }
-
-    // World-space drawing that does not belong to an entity. Runs inside the
-    // world pass, after entities, with the camera transform applied.
-    if (hooks && this.config.onDraw) {
-      this.config.onDraw(deltaTime);
-    }
+    profiler.measure(zones.drawHooks, () => hooks.onDraw?.(deltaTime));
   }
 
   /**
@@ -1724,23 +1704,29 @@ export class Scene {
    * entities that tie keep scene order, as they always did.
    */
   drawWorld(deltaTime: number): void {
-    const entities = this.#orderedEntities();
-    const layers = this.game.layers.layers;
-    let next = 0;
-    for (const entity of entities) {
-      while (next < layers.length && layers[next]![1].zIndex! <= entity.zIndex) {
-        this.game.layers.drawOne(layers[next]![1]);
-        next++;
-      }
-      // Off the view: no draw calls, and nothing the simulation can see.
-      if (entityInView(this.game, entity)) entity.draw(deltaTime);
-      else this.game.renderer.stats.culled++;
-      if (entity.light && !entity.dead && entity.visible !== false && lightInView(this.game, entity)) this.#drawLight2D(entity, entity.light as LightConfig);
+    const { profiler, zones, layers } = this.game;
+    const entities = profiler.measure(zones.sortEntities, () => this.#orderedEntities());
+    let drawn = 0;
+    const drawEntitiesUpTo = (end: number) => {
+      if (end <= drawn) return;
+      profiler.measure(zones.drawEntities, () => {
+        while (drawn < end) this.#drawEntity2D(entities[drawn++]!, deltaTime);
+      });
+    };
+    let below = 0;
+    for (const [, layer] of layers.layers) {
+      while (below < entities.length && entities[below]!.zIndex < layer.zIndex!) below++;
+      drawEntitiesUpTo(below);
+      layers.drawOne(layer);
     }
-    while (next < layers.length) {
-      this.game.layers.drawOne(layers[next]![1]);
-      next++;
-    }
+    drawEntitiesUpTo(entities.length);
+  }
+
+  #drawEntity2D(entity: Entity, deltaTime: number): void {
+    if (entityInView(this.game, entity)) entity.draw(deltaTime);
+    else this.game.renderer.stats.culled++;
+    const lit = entity.light && !entity.dead && entity.visible !== false;
+    if (lit && lightInView(this.game, entity)) this.#drawLight2D(entity, entity.light as LightConfig);
   }
 
   /**
@@ -1790,11 +1776,9 @@ export class Scene {
     this.#frameParticles = null;
     const game = this.game;
     const camera = game.camera as Camera3D;
-    // Models in and out with the camera, before the frame is filled, so
-    // what arrived this frame is drawn this frame. Every few frames is
-    // often enough: the radii have tens of metres of slack in them and
-    // the test walks every prop position.
-    if ((game.time?.frame ?? 0) % STREAM_EVERY === 0) this.streamModels(camera.position);
+    // Before the frame is filled, so what arrived this frame is drawn this frame.
+    const streamingDue = (game.time?.frame ?? 0) % STREAM_EVERY === 0;
+    if (streamingDue) game.profiler.measure(game.zones.streamModels, () => this.streamModels(camera.position));
     const frame = (game.renderer as WebGPURenderer).createFrame();
     frame.setCamera(camera);
 
@@ -1852,10 +1836,7 @@ export class Scene {
     if (environment && this.environments.has(environment)) frame.environment = this.environments.get(environment)!;
     // The level's own light and post look, from the document, in edit mode too.
     this.#applyFrameLook(frame);
-    // The game's chance to light and grade the frame — its sun, sky and
-    // post look, and an environment of its own over the level's. Edit mode
-    // skips it like every other hook.
-    if (!this.game.editMode) this.config.onRender?.(frame, deltaTime);
+    if (!game.editMode) game.profiler.measure(game.zones.drawHooks, () => this.config.onRender?.(frame, deltaTime));
     return frame;
   }
 

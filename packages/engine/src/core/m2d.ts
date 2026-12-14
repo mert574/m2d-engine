@@ -7,6 +7,8 @@ import { Nav } from './nav/nav.ts';
 import { Time } from './time.ts';
 import { Profiler, PROFILER_LEVELS } from './profiler/profiler.ts';
 import type { ProfilerLevel } from './profiler/profiler.ts';
+import { engineZones } from './profiler/engineZones.ts';
+import type { EngineZones } from './profiler/engineZones.ts';
 import { Rng } from './rng.ts';
 import { InputManager } from './input/index.ts';
 import { InputActions } from './input/actions.ts';
@@ -506,6 +508,7 @@ export class M2D {
   time!: Time;
   /** Records what each frame spent its time on. Simulation code may write to it and never reads it. */
   profiler!: Profiler;
+  zones!: EngineZones;
   /** Random numbers for simulation code, reseeded on every scene load and `reset()`. */
   rng!: Rng;
   /**
@@ -711,6 +714,7 @@ export class M2D {
 
     this.#initSimulation();
     this.#watchPageVisibility();
+    this.renderer.attachProfiler(this.profiler);
     this.renderer.gpuAskers.add(this.profiler);
     if (this.stats) this.renderer.gpuAskers.add(this.stats);
 
@@ -762,6 +766,7 @@ export class M2D {
    */
   #initSimulation(): void {
     this.profiler = new Profiler();
+    this.zones = engineZones(this.profiler);
 
     this.time = new Time({
       scale: this.constructorOptions.physicsTimeScale ?? this.options.timeScale,
@@ -1771,23 +1776,37 @@ export class M2D {
     // A scene switch requested by one of this tick's timers: the scene
     // being left does not tick again.
     if (this.sceneManager.loading) return false;
-    this.input.sample();
-    if (this.replica) {
-      // The server runs the world. A replica's tick is its input, sent.
-      this.net?.tick(this.input.snapshot);
-      return true;
-    }
-    this.players.sample();
-    // Intents filed for this tick run before anything moves, so an entity
-    // sees the result of a request in the same tick a press would land.
-    this.players.applyIntents(this.time.steps);
+    this.profiler.measure(this.zones.tick, () => {
+      if (this.replica) this.#replicaTick();
+      else this.#simulationTick(dt);
+    });
+    const switchRequested = this.sceneManager.loading;
+    return this.replica || !switchRequested;
+  }
+
+  /** The server runs the world. A replica's tick is its input, sent. */
+  #replicaTick(): void {
+    const { profiler, zones } = this;
+    profiler.measure(zones.tickInput, () => this.input.sample());
+    profiler.measure(zones.network, () => this.net?.tick(this.input.snapshot));
+  }
+
+  #simulationTick(dt: number): void {
+    const { profiler, zones } = this;
+    profiler.measure(zones.tickInput, () => {
+      this.input.sample();
+      this.players.sample();
+    });
+
+    // Before anything moves: an entity sees a request's result in the tick a press would land.
+    profiler.measure(zones.intents, () => this.players.applyIntents(this.time.steps));
+
     // Last tick's obstacle cuts land before this tick's constraints route.
-    this.nav.tick();
+    profiler.measure(zones.navigation, () => this.nav.tick());
+
     if (!this.isGameOver) this.sceneManager.getCurrentScene()?.fixedUpdate?.(dt);
-    this.physics.step(dt);
-    // One requested during the tick runs after it, and ends the frame's
-    // ticks. See SceneManager.switchTo.
-    return !this.sceneManager.loading;
+
+    profiler.measure(zones.physics, () => this.physics.step(dt));
   }
 
   /**
@@ -1884,15 +1903,12 @@ export class M2D {
   }
 
   drawWorld(currentScene: Scene, deltaTime = 0): void {
-    // Overlay annotations are per-frame submissions made during the world
-    // pass below; clearing here (not when they are drawn) means a game loop
-    // that never reaches drawOverlays cannot accumulate them across frames.
+    // Cleared here and not where they are drawn, so a loop that never calls
+    // drawOverlays does not pile them up.
     this.worldOverlay.clear();
     if (this.renderer.dimensions === 3) {
-      // A 3D renderer is retained: the scene describes the frame and the
-      // renderer draws it, instead of entities calling draw primitives —
-      // once per view, with the heavy half of the frame shared.
-      this.renderer.render!(currentScene.frame3D(deltaTime));
+      const frame = this.profiler.measure(this.zones.fillFrame, () => currentScene.frame3D(deltaTime));
+      this.renderer.render!(frame);
       return;
     }
     this.renderer.beginFrame();
@@ -1961,6 +1977,7 @@ export class M2D {
       return view;
     }
     const renderer = new (this.renderer.constructor as RendererClass)();
+    renderer.attachProfiler(this.profiler);
     renderer.init(canvas, {
       width, height,
       worldFilter: this.options.worldFilter,
@@ -2025,10 +2042,11 @@ export class M2D {
 
   /** False when the frame drew nothing. */
   #runFrame(currentTime: number): boolean {
-    if (this.pendingResize) this.resize();
-    this.input.beginFrame(currentTime);
+    const { profiler, zones } = this;
+    if (this.pendingResize) profiler.measure(zones.resize, () => this.resize());
+    profiler.measure(zones.input, () => this.input.beginFrame(currentTime));
     const drawn = this.#advanceAndDraw(currentTime);
-    this.input.endFrame();
+    profiler.measure(zones.input, () => this.input.endFrame());
     return drawn;
   }
 
@@ -2042,18 +2060,19 @@ export class M2D {
     const rawDelta = (currentTime - this.lastTime) / 1000;
     this.lastTime = currentTime;
 
-    this.renderer.beginGpuFrame(this.profiler.frame);
-    this.renderer.clear(this.clearColor);
+    const { profiler, zones } = this;
+    this.renderer.beginGpuFrame(profiler.frame);
+    profiler.measure(zones.clear, () => this.renderer.clear(this.clearColor));
 
     // Before the clocks: a timer armed by the last scene's teardown has no world to fire into yet.
     if (this.sceneManager.loading) {
-      this.drawLoading();
+      this.#loadingFrame();
       return true;
     }
-    this.time.tick(rawDelta, { paused: this.paused || this.editMode, step: this.fixedUpdate });
+    profiler.measure(zones.simulation, () => this.time.tick(rawDelta, { paused: this.paused || this.editMode, step: this.fixedUpdate }));
     const tickSwitchedScene = this.sceneManager.loading;
     if (tickSwitchedScene) {
-      this.drawLoading();
+      this.#loadingFrame();
       return true;
     }
 
@@ -2062,11 +2081,17 @@ export class M2D {
     if (this.isGameOver) this.#gameOverFrame(deltaTime);
     else this.#sceneFrame(deltaTime);
 
-    // Motion first: a tween writes the values the layout reads.
-    this.motion.update(deltaTime);
-    this.ui.update(deltaTime);
-    this.drawOverlays(deltaTime);
+    profiler.measure(zones.updateUI, () => {
+      // Motion first: a tween writes the values the layout reads.
+      this.motion.update(deltaTime);
+      this.ui.update(deltaTime);
+    });
+    profiler.measure(zones.drawOverlays, () => this.drawOverlays(deltaTime));
     return true;
+  }
+
+  #loadingFrame(): void {
+    this.profiler.measure(this.zones.loadingScreen, () => this.drawLoading());
   }
 
   /**
@@ -2084,31 +2109,36 @@ export class M2D {
 
   /** Show the player what the ticks did. A replica's results come from the server, interpolated. */
   #deliverTickResults(): void {
+    const { profiler, zones } = this;
     if (this.replica) {
-      this.net?.beforeDraw(this.time.unscaledDelta);
+      profiler.measure(zones.network, () => this.net?.beforeDraw(this.time.unscaledDelta));
       return;
     }
-    this.players.local.dispatch(this.players.local.drainEvents());
-    this.events.dispatch(this.events.take());
+    profiler.measure(zones.events, () => {
+      this.players.local.dispatch(this.players.local.drainEvents());
+      this.events.dispatch(this.events.take());
+    });
   }
 
   #sceneFrame(deltaTime: number): void {
     const scene = this.sceneManager.getCurrentScene();
     if (!scene) return;
+    const { profiler, zones } = this;
     if (!this.paused && !this.editMode) {
-      this.camera.update(deltaTime);
-      scene.update(this.time.delta);
+      profiler.measure(zones.camera, () => this.camera.update(deltaTime));
+      profiler.measure(zones.updateEntities, () => scene.update(this.time.delta));
     }
     // Paused too, so a pause menu can animate.
-    scene.updateUI(deltaTime);
-    this.drawWorld(scene, deltaTime);
-    this.drawUI(scene, deltaTime);
+    profiler.measure(zones.updateUI, () => scene.updateUI(deltaTime));
+    profiler.measure(zones.drawWorld, () => this.drawWorld(scene, deltaTime));
+    profiler.measure(zones.drawUI, () => this.drawUI(scene, deltaTime));
   }
 
   #gameOverFrame(deltaTime: number): void {
     const scene = this.sceneManager.getCurrentScene();
-    if (scene) this.drawWorld(scene, deltaTime);
-    this.drawGameOver();
+    const { profiler, zones } = this;
+    if (scene) profiler.measure(zones.drawWorld, () => this.drawWorld(scene, deltaTime));
+    profiler.measure(zones.drawUI, () => this.drawGameOver());
 
     if (this.input.isDown(KEY_RESTART)) {
       this.isGameOver = false;

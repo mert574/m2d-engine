@@ -291,4 +291,13 @@ Nothing yet: everything put off in the first design is in milestone 6.
 - **The suite waits for late answers** and accepts times or "unavailable", so phases 5 and 6 pass it as it stands and add tests of their own spans.
 - Still as before: the 3D renderer takes its timestamps and reads its statistics back every frame. Phase 5 moves them behind the askers.
 
+### Phase 3, CPU zones (14 Dec 2026)
+
+`engineZones.ts` (`game.zones`), `webgl/sources.ts`, `webgpu/sources.ts`, `test/gpu/engine/profiledFrame.test.ts`. Decisions a later phase meets:
+
+- **Whole phases use `measure(zone, work)`**, so the loop still reads as a loop. `begin` and `end` are for the per-batch site.
+- **A renderer has a profiler of its own until a game attaches one**, so it never asks whether there is one.
+- **Each batch is a zone**, so a frame holds 2048 of them (about 7 MB while recording). A frame with more is marked truncated.
+- **The zone test uses a clock that moves only where it is told**, so a delay must land in exactly one path. A new zone adds its row there.
+
 Related: [[3d]], [[upscaling]], [[working-style]], [[code-style]]

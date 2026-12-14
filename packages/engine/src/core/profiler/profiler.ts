@@ -61,6 +61,8 @@ export interface ProfiledFrame {
   frameMs: number | null;
   /** What the main thread spent on it. */
   cpuMs: number;
+  /** The part of `cpuMs` in no zone. */
+  unaccountedMs: number;
   /** A buffer was full or the frame never ended, so something is missing. */
   truncated: boolean;
   zones: ProfiledZone[];
@@ -96,7 +98,7 @@ export interface ProfilerOptions {
   clock?: () => number;
   /** Frames kept. Default 300. */
   frames?: number;
-  /** Zones a frame can hold. Default 512. */
+  /** Zones a frame can hold. Default 2048: a 2D frame has one per batch. */
   zonesPerFrame?: number;
   /** Rows a table can hold. Default 256. */
   rowsPerTable?: number;
@@ -184,7 +186,7 @@ export class Profiler implements GpuAsker {
   constructor(options: ProfilerOptions = {}) {
     this.clock = options.clock ?? (() => performance.now());
     this.capacity = options.frames ?? 300;
-    this.zonesPerFrame = options.zonesPerFrame ?? 512;
+    this.zonesPerFrame = options.zonesPerFrame ?? 2048;
     this.rowsPerTable = options.rowsPerTable ?? 256;
     this.#recentMs = new Float64Array(this.capacity);
   }
@@ -334,6 +336,14 @@ export class Profiler implements GpuAsker {
     if (depth >= 0) this.#closeZones(depth, this.clock());
   }
 
+  /** Do `work` inside a zone. Use `begin` and `end` where a closure a call is too much. */
+  measure<T>(zone: ZoneId, work: () => T): T {
+    this.begin(zone);
+    const result = work();
+    this.end(zone);
+    return result;
+  }
+
   count(counter: CounterId, amount = 1): void {
     if (this.#slot < 0) return;
     this.#counters[counter]!.values![this.#slot]! += amount;
@@ -400,26 +410,34 @@ export class Profiler implements GpuAsker {
 
   #readFrame(ring: Ring, slot: number): ProfiledFrame {
     const frameMs = ring.frameMs[slot]!;
+    const cpuMs = ring.cpuMs[slot]!;
+    const zones = this.#readZones(ring, slot);
+    const topLevelMs = zones.reduce((sum, zone) => zone.depth === 0 ? sum + zone.ms : sum, 0);
     return {
       frame: ring.numbers[slot]!,
       start: ring.starts[slot]!,
       frameMs: Number.isNaN(frameMs) ? null : frameMs,
-      cpuMs: ring.cpuMs[slot]!,
+      cpuMs,
+      unaccountedMs: Math.max(0, cpuMs - topLevelMs),
       truncated: ring.truncated[slot] === 1,
-      zones: Array.from({ length: ring.zoneCounts[slot]! }, (_, i) => {
-        const place = slot * this.zonesPerFrame + i;
-        return {
-          name: this.#zones[ring.zoneIds[place]!]!,
-          start: ring.zoneStarts[place]!,
-          ms: ring.zoneMs[place]!,
-          depth: ring.zoneDepths[place]!
-        };
-      }),
+      zones,
       counters: Object.fromEntries(this.#counters.map(({ name, values }) => [name, values![slot]!])),
       gauges: Object.fromEntries(this.#gauges.map(({ name, values }) => [name, values![slot]!])),
       tables: Object.fromEntries(this.#tables.map(({ name, rows }) => [name, usedRowsAt(rows, slot)])),
       gpu: structuredClone(Object.fromEntries(ring.gpu[slot]!))
     };
+  }
+
+  #readZones(ring: Ring, slot: number): ProfiledZone[] {
+    return Array.from({ length: ring.zoneCounts[slot]! }, (_, i) => {
+      const place = slot * this.zonesPerFrame + i;
+      return {
+        name: this.#zones[ring.zoneIds[place]!]!,
+        start: ring.zoneStarts[place]!,
+        ms: ring.zoneMs[place]!,
+        depth: ring.zoneDepths[place]!
+      };
+    });
   }
 
   // === The ring ===

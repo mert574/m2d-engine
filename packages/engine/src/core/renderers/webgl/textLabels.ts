@@ -1,6 +1,7 @@
 import { createTexture } from './device.ts';
 import { buildFontString, fontSizePx, applyLetterSpacing, type FontOptions } from '../geometry/font.ts';
 import type { Style, TextOptions } from '../baseRenderer.ts';
+import type { WebGLSources } from './sources.ts';
 
 /** A rasterized label: its texture, its size in coordinate units, and where
  * the draw call's (x, y) lands inside it. */
@@ -32,9 +33,11 @@ export class TextLabels {
   scratch: HTMLCanvasElement;
   measureContext: CanvasRenderingContext2D;
   cache: Map<string, Label>;
+  sources: WebGLSources;
 
-  constructor(gl: WebGL2RenderingContext) {
+  constructor(gl: WebGL2RenderingContext, sources: WebGLSources) {
     this.gl = gl;
+    this.sources = sources;
     this.scratch = document.createElement('canvas');
     this.scratch.width = 1;
     this.scratch.height = 1;
@@ -70,16 +73,11 @@ export class TextLabels {
   }
 
   /**
-   * Get (rasterizing on first use) the label for a drawText call.
-   * The returned anchor is the point inside the label that maps onto the
-   * call's (x, y), so position = (x - anchorX, y - anchorY).
-   */
-  /**
-   * @param options - drawText options.
+   * The label for a drawText call, rasterized on first use. Draw it at
+   * (x - anchorX, y - anchorY).
    * @param frame - Current frame index, for eviction.
-   * @param scale - Texels per coordinate unit. Labels are rasterized at this
-   *   density and drawn at their coordinate-space size, so UI text stays
-   *   sharp on HiDPI displays and at high render resolutions.
+   * @param scale - Texels per coordinate unit, so text stays sharp at high
+   *   resolutions.
    */
   get(options: TextOptions, frame: number, scale = 1): Label | null {
     // Round so a continuously changing scale cannot thrash the cache.
@@ -87,7 +85,8 @@ export class TextLabels {
     const key = `${labelKey(options)}\u0001${quantized}`;
     let entry: Label | null | undefined = this.cache.get(key);
     if (!entry) {
-      entry = this.#rasterize(options, quantized);
+      const { profiler, rasterizeText } = this.sources;
+      entry = profiler.measure(rasterizeText, () => this.#rasterize(options, quantized));
       if (!entry) return null;
       this.cache.set(key, entry);
     }

@@ -81,6 +81,8 @@ override endGpuFrame(): void {
 }
 ```
 
+A backend with zones or counters of its own overrides `attachProfiler(profiler)`, calls `super` and registers them on the profiler it was given. It is called before or after `init`. `webgl/sources.ts` and `webgpu/sources.ts` hold the two backends' sources. Until a game attaches one, `this.profiler` is an unread one that records nothing.
+
 While `gpuTiming` is `false` the backend makes no query and reads nothing back. It is decided as the frame begins and does not change inside it. A backend that draws through a second one gives it the same `gpuAskers` and passes both calls on, as the 3D renderer does for its HUD.
 
 ## Draw primitives

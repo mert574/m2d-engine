@@ -61,6 +61,7 @@
 import { identityViewport, type Viewport } from '../viewport.ts';
 import type { SpriteSheet } from '../spriteSheet.ts';
 import type { Geometry } from './geometry/primitives.ts';
+import { Profiler } from '../profiler/profiler.ts';
 import type { GpuAsker, GpuTimes } from '../profiler/profiler.ts';
 
 /**
@@ -466,6 +467,8 @@ export class BaseRenderer {
   fpsSum: number;
   fpsCount: number;
   stats: RendererStats;
+  /** Where its zones and counters go. One of its own until a game attaches another. */
+  profiler = new Profiler({ frames: 1 });
   gpuAskers: Set<GpuAsker> = new Set();
   /** Whether this frame's GPU work is measured. Never changes inside a frame. */
   gpuTiming = false;
@@ -597,6 +600,13 @@ export class BaseRenderer {
    * @param color - Background colour; transparent clear if omitted.
    */
   clear(color?: string): void { throw new Error('Method not implemented'); }
+
+  // === Profiling ===
+
+  /** A backend with zones or counters of its own registers them here again. */
+  attachProfiler(profiler: Profiler): void {
+    this.profiler = profiler;
+  }
 
   // === Frame control ===
 
