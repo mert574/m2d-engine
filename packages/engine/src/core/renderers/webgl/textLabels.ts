@@ -85,9 +85,10 @@ export class TextLabels {
     const key = `${labelKey(options)}\u0001${quantized}`;
     let entry: Label | null | undefined = this.cache.get(key);
     if (!entry) {
-      const { profiler, rasterizeText } = this.sources;
+      const { profiler, rasterizeText, labels } = this.sources;
       entry = profiler.measure(rasterizeText, () => this.#rasterize(options, quantized));
       if (!entry) return null;
+      profiler.count(labels);
       this.cache.set(key, entry);
     }
     entry.lastUsed = frame;
@@ -158,6 +159,7 @@ export class TextLabels {
     c.fillText(text, anchorX, anchorY);
 
     const texture = createTexture(this.gl, { source: canvas, smooth: true });
+    this.sources.uploaded(canvas.width * canvas.height * 4);
     return { texture, width, height, anchorX, anchorY, lastUsed: 0 };
   }
 }

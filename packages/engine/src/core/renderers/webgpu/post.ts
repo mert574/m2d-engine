@@ -5,6 +5,7 @@ import {
   LUMINANCE_SHADER, ADAPT_SHADER, BLOOM_PREFILTER_SHADER, BLOOM_DOWNSAMPLE_SHADER, BLOOM_UPSAMPLE_SHADER,
   COMPOSITE_SHADER
 } from './shaders/index.ts';
+import type { WebGPUSources } from './sources.ts';
 
 /**
  * The frame after the meshes.
@@ -69,6 +70,7 @@ interface DrawOptions {
  */
 export class PostPipelines {
   device: GPUDevice;
+  sources: WebGPUSources;
   sampler: GPUSampler;
   nearestSampler: GPUSampler;
   layouts: GPUBindGroupLayout[];
@@ -86,8 +88,9 @@ export class PostPipelines {
   identityLutView: GPUTextureView;
 
   /** `sceneLayout` — group 0: the frame uniform and storage arrays. */
-  constructor(device: GPUDevice, sceneLayout: GPUBindGroupLayout, canvasFormat: GPUTextureFormat) {
+  constructor(device: GPUDevice, sceneLayout: GPUBindGroupLayout, canvasFormat: GPUTextureFormat, sources: WebGPUSources) {
     this.device = device;
+    this.sources = sources;
     this.sampler = device.createSampler({
       label: 'post', minFilter: 'linear', magFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge'
     });
@@ -248,6 +251,7 @@ export class PostPass {
         usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
       });
       this.device.queue.copyExternalImageToTexture({ source: image }, { texture: this.lutTexture }, { width: image.width, height: image.height });
+      this.shared.sources.uploaded(image.width * image.height * 4);
       this.lutImage = image;
       this.lutView = this.lutTexture.createView();
     }

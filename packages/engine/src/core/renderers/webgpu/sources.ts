@@ -1,4 +1,15 @@
-import type { Profiler, ZoneId } from '../../profiler/profiler.ts';
+import type { CounterId, Profiler, ZoneId } from '../../profiler/profiler.ts';
+
+export const SHADOW_KINDS = ['sun', 'spot', 'point'] as const;
+export type ShadowKind = typeof SHADOW_KINDS[number];
+
+/**
+ * Why a pass's draw list was recorded instead of replayed: the pass had none,
+ * the scene's groups changed, the pass bound something else, other groups came
+ * within its reach, or the GPU refused a frame.
+ */
+export const RECORD_REASONS = ['new pass', 'groups changed', 'bindings changed', 'reach changed', 'frame discarded'] as const;
+export type RecordReason = typeof RECORD_REASONS[number];
 
 /** What the WebGPU renderer tells the profiler. */
 export class WebGPUSources {
@@ -8,6 +19,10 @@ export class WebGPUSources {
   layOutInstances!: ZoneId;
   encode!: ZoneId;
   submit!: ZoneId;
+  shadowPasses!: Record<ShadowKind, CounterId>;
+  drawListsRecorded!: Record<RecordReason, CounterId>;
+  environmentBakes!: CounterId;
+  #bytesUploaded!: CounterId;
 
   constructor(profiler: Profiler) {
     this.attach(profiler);
@@ -20,5 +35,13 @@ export class WebGPUSources {
     this.layOutInstances = profiler.zone('lay out instances');
     this.encode = profiler.zone('encode');
     this.submit = profiler.zone('submit');
+    this.shadowPasses = profiler.countersFor(SHADOW_KINDS, (kind) => `${kind} shadow passes`);
+    this.drawListsRecorded = profiler.countersFor(RECORD_REASONS, (reason) => `draw lists recorded: ${reason}`);
+    this.environmentBakes = profiler.counter('environment bakes');
+    this.#bytesUploaded = profiler.counter('bytes uploaded', { unit: 'bytes' });
+  }
+
+  uploaded(bytes: number): void {
+    this.profiler.count(this.#bytesUploaded, bytes);
   }
 }

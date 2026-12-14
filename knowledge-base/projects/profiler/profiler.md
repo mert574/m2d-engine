@@ -293,11 +293,20 @@ Nothing yet: everything put off in the first design is in milestone 6.
 
 ### Phase 3, CPU zones (14 Dec 2026)
 
-`engineZones.ts` (`game.zones`), `webgl/sources.ts`, `webgpu/sources.ts`, `test/gpu/engine/profiledFrame.test.ts`. Decisions a later phase meets:
+`engineSources.ts` (`game.zones`), `webgl/sources.ts`, `webgpu/sources.ts`, `test/gpu/engine/profiledFrame.test.ts`. Decisions a later phase meets:
 
 - **Whole phases use `measure(zone, work)`**, so the loop still reads as a loop. `begin` and `end` are for the per-batch site.
 - **A renderer has a profiler of its own until a game attaches one**, so it never asks whether there is one.
 - **Each batch is a zone**, so a frame holds 2048 of them (about 7 MB while recording). A frame with more is marked truncated.
 - **The zone test uses a clock that moves only where it is told**, so a delay must land in exactly one path. A new zone adds its row there.
+
+### Phase 4, counters (14 Dec 2026)
+
+Counters in `webgl/sources.ts`, `webgpu/sources.ts` and `engineSources.ts`, tested in `test/gpu/engine/profiledCounters.test.ts`. Decisions a later phase meets:
+
+- **Every batch names what ended it**, as an argument `Batch.flush` requires, so a new flush cannot be left out of the sum. The plan's "target change" became `end of pass`: nothing else changes the target with a batch open.
+- **All uploads go through `sources.uploaded(bytes)`**, and the test compares it with what the GPU calls were given.
+- **A dropped draw list remembers why** until its pass records again.
+- **A streamed model lands between frames**, where nothing is recorded, so the next frame counts it.
 
 Related: [[3d]], [[upscaling]], [[working-style]], [[code-style]]

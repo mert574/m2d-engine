@@ -216,7 +216,7 @@ What this does not make deterministic: two machines. Rapier's npm build is not c
 - A check never sits in a hot loop. A zone wraps a whole phase of the frame. The finest check is one per batch submitted or label rasterized.
 - The simulation writes and never reads, so a recorded run ends in the same state. `test/determinism.test.ts` pins this.
 - A GPU time arrives late and joins its frame by number. One whose frame has left the ring is dropped. A clock that cannot measure says `'unavailable'`, never 0.
-- `engineZones.ts` names the zones of the loop and the scene, as `game.zones`. Each renderer registers its own.
+- `engineSources.ts` names the zones and counters of the loop and the scene, as `game.zones` and `game.profilerCounters`. Each renderer registers its own.
 - A renderer measures the GPU only while one of its `gpuAskers` wants the times. It asks them once as each frame begins, so a reader is a property that says whether it is looking and there is no subscription to forget.
 - A full buffer marks its frame truncated.
 

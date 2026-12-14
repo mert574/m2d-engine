@@ -4,6 +4,7 @@ import {
 } from './device.ts';
 import { ATTRIBUTES, VERTEX_FLOATS, VERTEX_SHADER, BLUR_FRAGMENT_SHADER } from './shaders.ts';
 import type { ShadowStyle } from '../baseRenderer.ts';
+import type { WebGLSources } from './sources.ts';
 
 /** Bounds in whatever space the caller is working in. */
 export interface Region {
@@ -26,6 +27,7 @@ export interface Region {
  */
 export class ShadowPass {
   gl: WebGL2RenderingContext;
+  sources: WebGLSources;
   a: RenderTarget;
   b: RenderTarget;
   /**
@@ -47,10 +49,11 @@ export class ShadowPass {
   quad: Float32Array;
 
   constructor(
-    gl: WebGL2RenderingContext, width: number, height: number,
+    gl: WebGL2RenderingContext, sources: WebGLSources, width: number, height: number,
     pixelWidth = width, pixelHeight = height
   ) {
     this.gl = gl;
+    this.sources = sources;
     this.a = createRenderTarget(gl, pixelWidth, pixelHeight);
     this.b = createRenderTarget(gl, pixelWidth, pixelHeight);
     this.width = width;
@@ -203,6 +206,7 @@ export class ShadowPass {
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, q);
+    this.sources.uploaded(q.byteLength);
     gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
   }
 }

@@ -211,10 +211,10 @@ export class WebGLRenderer extends BaseRenderer {
     const gl = this.gl!;
     const { viewWidth, viewHeight, worldWidth, worldHeight } = this.viewport;
     this.batch = new Batch(gl, this.stats, this.#sources);
-    this.textures = new TextureCache(gl, this.imageSmoothing && this.textureFilter !== 'nearest');
+    this.textures = new TextureCache(gl, this.imageSmoothing && this.textureFilter !== 'nearest', this.#sources);
     this.labels = new TextLabels(gl, this.#sources);
-    this.shadowPass = new ShadowPass(gl, viewWidth, viewHeight, worldWidth, worldHeight);
-    this.effectsPass = new EffectsPass(gl, viewWidth, viewHeight, worldWidth, worldHeight, {
+    this.shadowPass = new ShadowPass(gl, this.#sources, viewWidth, viewHeight, worldWidth, worldHeight);
+    this.effectsPass = new EffectsPass(gl, this.#sources, viewWidth, viewHeight, worldWidth, worldHeight, {
       smooth: this.worldFilter !== 'nearest'
     });
     this.gradientCache.clear();
@@ -336,7 +336,7 @@ export class WebGLRenderer extends BaseRenderer {
   override clear(color?: string): void {
     const gl = this.gl!;
     if (!this.#ready) return;
-    this.batch!.flush();
+    this.batch!.flush('end of pass');
     const [r, g, b, a] = color ? parseColorPremultiplied(color) : [0, 0, 0, 0];
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.disable(gl.SCISSOR_TEST);
@@ -375,7 +375,7 @@ export class WebGLRenderer extends BaseRenderer {
 
   override endFrame(): void {
     if (!this.#ready) return;
-    this.batch!.flush();
+    this.batch!.flush('end of pass');
 
     if (this.targetIsScene) this.profiler.measure(this.#sources.composeWorld, () => this.#composeWorld());
 
@@ -412,7 +412,7 @@ export class WebGLRenderer extends BaseRenderer {
 
   override endScreenFrame(): void {
     if (!this.#ready) return;
-    this.batch!.flush();
+    this.batch!.flush('end of pass');
     this.inScreenPass = false;
   }
 
@@ -473,6 +473,7 @@ export class WebGLRenderer extends BaseRenderer {
       const texture = createTexture(gl, {
         pixels: bakeGradient(style.stops), width: GRADIENT_LUT_SIZE, height: 1, smooth: true
       });
+      this.#sources.uploaded(GRADIENT_LUT_SIZE * 4);
       entry = { texture, lastUsed: this.frameIndex };
       this.gradientCache.set(key, entry);
       this.batch!.invalidateState();
@@ -545,6 +546,7 @@ export class WebGLRenderer extends BaseRenderer {
     const gl = this.gl;
     const batch = this.batch!;
     const pass = this.shadowPass!;
+    this.profiler.count(this.#sources.dropShadows);
 
     // 1. Silhouette into the offscreen target, with the primitive's own alpha
     //    forced to 1: alpha is applied once, at composite time.
@@ -554,14 +556,14 @@ export class WebGLRenderer extends BaseRenderer {
     const space = this.#passSpace();
     pass.resize(space.width, space.height, space.pixelWidth, space.pixelHeight);
 
-    batch.flush();
+    batch.flush('drop shadow');
     pass.beginSilhouette();
     batch.setTarget(space.width, space.height, false);
     batch.invalidateState();
     batch.trackBounds(true);
     const opaque = { ...options, globalAlpha: 1, shadow: null };
     draw(opaque);
-    batch.flush();
+    batch.flush('drop shadow');
     const bounds = batch.bounds;
     batch.trackBounds(false);
 
@@ -586,7 +588,7 @@ export class WebGLRenderer extends BaseRenderer {
       const alpha = options.globalAlpha ?? 1;
       batch.begin({ mode: MODE_SHADOW, texture: pass.texture, shadowColor: parseColorPremultiplied(shadow.color || 'rgba(0,0,0,0.5)'), blend: options.blend });
       batch.push(positions, uvs, [alpha, alpha, alpha, alpha], QUAD_INDICES);
-      batch.flush();
+      batch.flush('drop shadow');
     } else {
       this.#bindCurrentTarget();
     }
@@ -1049,7 +1051,7 @@ export class WebGLRenderer extends BaseRenderer {
    */
   #clip(entry: Extract<StateEntry, { kind: 'clip' }>): void {
     const gl = this.gl!;
-    this.batch!.flush();
+    this.batch!.flush('clip');
     gl.enable(gl.STENCIL_TEST);
     gl.stencilFunc(gl.EQUAL, this.clipDepth, 0xff);
     gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
@@ -1062,7 +1064,7 @@ export class WebGLRenderer extends BaseRenderer {
 
   #unclip(entry: Extract<StateEntry, { kind: 'clip' }>): void {
     const gl = this.gl!;
-    this.batch!.flush();
+    this.batch!.flush('clip');
     gl.stencilFunc(gl.EQUAL, this.clipDepth, 0xff);
     gl.stencilOp(gl.KEEP, gl.KEEP, gl.DECR);
     this.#drawStencilGeometry(entry);
@@ -1078,7 +1080,7 @@ export class WebGLRenderer extends BaseRenderer {
     gl.colorMask(false, false, false, false);
     this.batch!.begin({ mode: MODE_SOLID });
     this.batch!.push(entry.positions, null, [0, 0, 0, 0], entry.indices);
-    this.batch!.flush();
+    this.batch!.flush('clip');
     // The stencil-only draw is bookkeeping, not a submitted primitive batch.
     this.stats.drawCalls--;
     gl.colorMask(true, true, true, true);

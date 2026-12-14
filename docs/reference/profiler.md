@@ -2,7 +2,7 @@
 
 `game.profiler` records what each frame spent its time on. Sources write to it: the engine, the renderers and your own code. Tools read it through `snapshot()`. It is off by default and keeps only the length of the last frames while off.
 
-The engine registers [zones](#the-engine-s-zones) for every phase of the frame. It has no counters of its own yet, and both renderers answer `'unavailable'` for GPU time.
+The engine registers [zones](#the-engine-s-zones) for every phase of the frame and [counters](#the-engine-s-counters) for what makes one expensive. Both renderers answer `'unavailable'` for GPU time.
 
 ## Recording
 
@@ -85,7 +85,41 @@ Inside `draw world`:
 
 `source` is `{ unit, note }`. `unit` is `'count'` (the default), `'ms'` or `'bytes'`. `note` is a line for a tool to show beside the numbers. Registering a name again returns the same source.
 
+`countersFor(kinds, name)` registers one counter for each of a fixed list of kinds and returns them by kind.
+
 Simulation code may write to the profiler. It never reads it. See [Determinism](../contributing/determinism).
+
+### The engine's counters
+
+Both dimensions count `bytes uploaded`, the buffers and images sent to the GPU. A 3D frame's number includes its HUD, and the HUD fills the 2D counters below.
+
+| 2D counter | Counts |
+| --- | --- |
+| `batches ended: <cause>` | WebGL2 draw calls by what ended them. The causes add up to the batches drawn |
+| `drop shadows` | Shapes, sprites and labels drawn with a `shadow` |
+| `labels rasterized` | Labels that were not in the cache |
+| `shadowed lights` | Lights drawn around shadow casters |
+| `light casters` | The casters those lights reach, counted once for each light |
+
+| Cause | The batch ended because |
+| --- | --- |
+| `blend` | The next draw uses another blend mode |
+| `drop shadow` | A shadow was drawn. Each one costs up to three batches |
+| `gradient` | The next draw uses a gradient, or another one |
+| `texture` | The next draw uses another image or label, or goes between an image and a plain colour |
+| `clip` | A clip began or ended. Each one costs up to four batches |
+| `buffer full` | The batch was as large as one can be |
+| `end of pass` | The world or a UI pass was finished |
+
+A draw that changes several things is put down to the first that applies, in the table's order.
+
+| 3D counter | Counts |
+| --- | --- |
+| `draw lists recorded: <reason>` | Passes whose draws were encoded again instead of replayed. The reason is `new pass`, `groups changed` (a geometry, material or level of detail came or went), `bindings changed` (a buffer or shadow map was replaced), `reach changed` (other groups came near a light) or `frame discarded` (the GPU refused the last frame) |
+| `sun shadow passes`, `spot shadow passes` | Shadow maps drawn |
+| `point shadow passes` | Faces of point light shadow cubes redrawn. A lamp with nothing moving near it redraws none |
+| `environment bakes` | Times the sky's light was computed again |
+| `models streamed in`, `models streamed out` | Prop models that arrived and were let go as the camera moved |
 
 ## GPU times
 

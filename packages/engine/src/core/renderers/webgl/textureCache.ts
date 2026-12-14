@@ -1,5 +1,6 @@
 import { createTexture, setTextureFiltering } from './device.ts';
 import type { TextureSource } from '../baseRenderer.ts';
+import type { WebGLSources } from './sources.ts';
 
 /** An uploaded texture and the size it was uploaded at. */
 export interface TextureEntry {
@@ -18,13 +19,15 @@ type SizedSource = { naturalWidth?: number; videoWidth?: number; width?: number 
 export class TextureCache {
   gl: WebGL2RenderingContext;
   smooth: boolean;
+  sources: WebGLSources;
   entries: WeakMap<object, TextureEntry>;
   /** Strong list so destroy() can release what was uploaded. */
   textures: Set<WebGLTexture>;
 
   /** @param smooth - Linear (true) or nearest filtering. */
-  constructor(gl: WebGL2RenderingContext, smooth: boolean) {
+  constructor(gl: WebGL2RenderingContext, smooth: boolean, sources: WebGLSources) {
     this.gl = gl;
+    this.sources = sources;
     this.smooth = smooth;
     this.entries = new WeakMap();
     this.textures = new Set();
@@ -44,6 +47,7 @@ export class TextureCache {
     if (source instanceof HTMLImageElement && !source.complete) return null;
 
     const texture = createTexture(this.gl, { source, smooth: this.smooth });
+    this.sources.uploaded(width * height * 4);
     entry = { texture, width, height };
     this.entries.set(source, entry);
     this.textures.add(texture);

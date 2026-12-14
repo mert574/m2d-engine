@@ -16,7 +16,7 @@ import { CollisionLayers } from '../core/collisionLayers.ts';
 import { CommandRegistry } from '../core/console/commands.ts';
 import { Time } from '../core/time.ts';
 import { Profiler } from '../core/profiler/profiler.ts';
-import { engineZones } from '../core/profiler/engineZones.ts';
+import { engineCounters, engineZones } from '../core/profiler/engineSources.ts';
 import { Rng } from '../core/rng.ts';
 import type { Entity } from '../core/entity.ts';
 import type { M2D, M2DOptions } from '../core/m2d.ts';
@@ -50,6 +50,7 @@ export function makeTestGame(options: TestGameOptions = {}): TestGame {
     rng: new Rng(1),
     profiler,
     zones: engineZones(profiler),
+    profilerCounters: engineCounters(profiler),
     physics: null,
     // No layers declared, as a game that declares none: one implicit layer.
     collisionLayers: new CollisionLayers([]),

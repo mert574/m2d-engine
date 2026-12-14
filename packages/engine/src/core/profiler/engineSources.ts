@@ -1,6 +1,7 @@
 import type { Profiler } from './profiler.ts';
 
 export type EngineZones = ReturnType<typeof engineZones>;
+export type EngineCounters = ReturnType<typeof engineCounters>;
 
 /** The zones of the frame loop and the scene. A renderer registers its own. */
 export function engineZones(profiler: Profiler) {
@@ -35,5 +36,12 @@ export function engineZones(profiler: Profiler) {
     fillFrame: profiler.zone('fill frame'),
     drawUI: profiler.zone('draw UI'),
     drawOverlays: profiler.zone('draw overlays')
+  };
+}
+
+export function engineCounters(profiler: Profiler) {
+  return {
+    modelsStreamedIn: profiler.counter('models streamed in'),
+    modelsStreamedOut: profiler.counter('models streamed out')
   };
 }

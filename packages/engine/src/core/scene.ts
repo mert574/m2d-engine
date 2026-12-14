@@ -1642,6 +1642,13 @@ export class Scene {
     profiler.measure(zones.tickHook, () => this.config.onFixedUpdate?.(dt));
   }
 
+  #countStreamedModels(): void {
+    const { profiler, profilerCounters: counters } = this.game;
+    const streamed = this.props.takeStreamed();
+    profiler.count(counters.modelsStreamedIn, streamed.in);
+    profiler.count(counters.modelsStreamedOut, streamed.out);
+  }
+
   #tickEntities(dt: number): void {
     // A tick spawns and removes entities, so it walks a copy.
     for (const entity of [...this.game.entities]) entity.fixedUpdate(dt);
@@ -1779,6 +1786,7 @@ export class Scene {
     // Before the frame is filled, so what arrived this frame is drawn this frame.
     const streamingDue = (game.time?.frame ?? 0) % STREAM_EVERY === 0;
     if (streamingDue) game.profiler.measure(game.zones.streamModels, () => this.streamModels(camera.position));
+    this.#countStreamedModels();
     const frame = (game.renderer as WebGPURenderer).createFrame();
     frame.setCamera(camera);
 

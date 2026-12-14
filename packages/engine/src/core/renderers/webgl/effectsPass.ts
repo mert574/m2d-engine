@@ -8,6 +8,7 @@ import {
   PRESENT_FRAGMENT_SHADER
 } from './shaders.ts';
 import { insideOutline, markWalls } from './standingWalls.ts';
+import type { WebGLSources } from './sources.ts';
 
 /**
  * The world's offscreen surface, plus lighting and full-screen post effects.
@@ -134,6 +135,7 @@ export class EffectsPass {
    * first use: most games never blur, and this is a full-size target.
    */
   sceneBlur: RenderTarget | null;
+  sources: WebGLSources;
   lightProgram: ProgramInfo;
   brightProgram: ProgramInfo;
   blurProgram: ProgramInfo;
@@ -155,10 +157,11 @@ export class EffectsPass {
    *   `worldFilter: 'nearest'` setting.
    */
   constructor(
-    gl: WebGL2RenderingContext, width: number, height: number,
+    gl: WebGL2RenderingContext, sources: WebGLSources, width: number, height: number,
     pixelWidth = width, pixelHeight = height, options: { smooth?: boolean } = {}
   ) {
     this.gl = gl;
+    this.sources = sources;
     this.width = width;
     this.height = height;
     this.pixelWidth = pixelWidth;
@@ -328,6 +331,7 @@ export class EffectsPass {
     const gl = this.gl;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.lightBuffer);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.lightData, 0, floats);
+    this.sources.uploaded(floats * 4);
     gl.drawArrays(gl.TRIANGLES, 0, floats / VERTEX_FLOATS);
   }
 
@@ -454,6 +458,8 @@ export class EffectsPass {
     const maxX = Math.min(this.pixelWidth, Math.ceil(right * sx));
     const maxY = Math.min(this.pixelHeight, Math.ceil(bottom * sy));
     if (minX >= maxX || minY >= maxY) return 0;
+    const { profiler, shadowedLights, lightCasters } = this.sources;
+    profiler.count(shadowedLights);
 
     gl.enable(gl.SCISSOR_TEST);
     gl.scissor(minX, minY, maxX - minX, maxY - minY);
@@ -468,10 +474,12 @@ export class EffectsPass {
     const walls: Array<PassCaster & { rise: readonly [number, number] }> = [];
     const blockers: Array<PassCaster['points']> = [];
     const lightZ = light.z ?? 0;
+    let castersInReach = 0;
     for (const caster of casters) {
       const [riseX, riseY] = caster.rise ?? [0, 0];
       if (caster.minX + Math.min(0, riseX) > right || caster.maxX + Math.max(0, riseX) < left ||
           caster.minY + Math.min(0, riseY) > bottom || caster.maxY + Math.max(0, riseY) < top) continue;
+      castersInReach++;
       if (caster.rise) walls.push({ ...caster, rise: caster.rise });
       // Too low to reach a light hanging above it: a barrier under a lamp.
       if (caster.z < lightZ) continue;
@@ -497,6 +505,8 @@ export class EffectsPass {
         data.push(ax, ay, bx, by, b2x, b2y, ax, ay, b2x, b2y, a2x, a2y);
       }
     }
+
+    profiler.count(lightCasters, castersInReach);
 
     let drawCalls = 0;
     gl.enable(gl.STENCIL_TEST);
@@ -754,6 +764,7 @@ export class EffectsPass {
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quadBuffer);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, q);
+    this.sources.uploaded(q.byteLength);
     gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
   }
 }

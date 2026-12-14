@@ -4,7 +4,7 @@ import {
   MODE_SOLID, MODE_TEXTURE, MODE_GRADIENT, MODE_SHADOW
 } from './shaders.ts';
 import type { RendererStats } from '../baseRenderer.ts';
-import type { WebGLSources } from './sources.ts';
+import type { BatchBreak, WebGLSources } from './sources.ts';
 
 const NO_BOUNDS = [0, 0, 1, 1];
 
@@ -161,7 +161,7 @@ export class Batch {
     // never matched, and every call re-flushed (found by the types, Nov 2026).
     const sign = flipY ? -1 : 1;
     if (this.resolution[0] !== width || this.resolution[1] !== height || this.flipY !== sign) {
-      this.flush();
+      this.flush('end of pass');
       this.resolution = [width, height];
       this.flipY = sign;
       this.resolutionDirty = true;
@@ -172,7 +172,8 @@ export class Batch {
    * Start (or continue) a batch with the given paint state.
    */
   begin(key: PaintKey): void {
-    if (this.key && !sameKey(this.key, key)) this.flush();
+    const change = this.key && paintChange(this.key, key);
+    if (change) this.flush(change);
     this.key = key;
   }
 
@@ -223,7 +224,7 @@ export class Batch {
   #ensureCapacity(vertexCount: number, indexCount: number): void {
     const maxVertices = this.vertexData.length / VERTEX_FLOATS;
     if (vertexCount > maxVertices || indexCount > this.indexData.length) {
-      this.flush();
+      this.flush('buffer full');
       const gl = this.gl;
       const newMax = Math.max(vertexCount, maxVertices * 2);
       this.vertexData = new Float32Array(newMax * VERTEX_FLOATS);
@@ -235,14 +236,15 @@ export class Batch {
       return;
     }
     if (this.vertexCount + vertexCount > maxVertices || this.indexCount + indexCount > this.indexData.length) {
-      this.flush();
+      this.flush('buffer full');
     }
   }
 
   /** Submit accumulated geometry as one draw call. */
-  flush(): void {
+  flush(cause: BatchBreak): void {
     if (this.indexCount === 0) return;
-    const { profiler, submitBatch } = this.sources;
+    const { profiler, submitBatch, batchBreaks } = this.sources;
+    profiler.count(batchBreaks[cause]);
     profiler.begin(submitBatch);
     this.#submit();
     profiler.end(submitBatch);
@@ -261,6 +263,7 @@ export class Batch {
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.vertexData, 0, this.vertexCount * VERTEX_FLOATS);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indexBuffer);
     gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, this.indexData, 0, this.indexCount);
+    this.sources.uploaded(this.vertexCount * VERTEX_FLOATS * 4 + this.indexCount * 4);
     gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_INT, 0);
     gl.bindVertexArray(null);
 
@@ -327,18 +330,28 @@ export class Batch {
   }
 }
 
-function sameKey(a: PaintKey, b: PaintKey): boolean {
-  if (a.mode !== b.mode) return false;
-  // Blend is checked before the per-mode shortcuts: two solid fills with
-  // different blend modes are different paint states and must not merge.
-  if ((a.blend || 'normal') !== (b.blend || 'normal')) return false;
-  if (a.mode === MODE_SOLID) return true;
-  if ((a.texture || null) !== (b.texture || null)) return false;
-  if (a.mode === MODE_GRADIENT) {
-    return a.gradientType === b.gradientType && sameArray(a.gradient, b.gradient);
+/** Why `to` cannot join a batch painted with `from`, or null when it can. */
+function paintChange(from: PaintKey, to: PaintKey): BatchBreak | null {
+  if ((from.blend || 'normal') !== (to.blend || 'normal')) return 'blend';
+  if (from.mode !== to.mode) {
+    if (from.mode === MODE_SHADOW || to.mode === MODE_SHADOW) return 'drop shadow';
+    if (from.mode === MODE_GRADIENT || to.mode === MODE_GRADIENT) return 'gradient';
+    return 'texture';
   }
-  if (a.mode === MODE_SHADOW) return sameArray(a.shadowColor, b.shadowColor);
-  return true;
+  switch (to.mode) {
+    case MODE_SOLID:
+      return null;
+    case MODE_GRADIENT:
+      return sameTexture(from, to) && from.gradientType === to.gradientType && sameArray(from.gradient, to.gradient) ? null : 'gradient';
+    case MODE_SHADOW:
+      return sameTexture(from, to) && sameArray(from.shadowColor, to.shadowColor) ? null : 'drop shadow';
+    default:
+      return sameTexture(from, to) ? null : 'texture';
+  }
+}
+
+function sameTexture(a: PaintKey, b: PaintKey): boolean {
+  return (a.texture || null) === (b.texture || null);
 }
 
 function sameArray(a: readonly number[] | null | undefined, b: readonly number[] | null | undefined): boolean {

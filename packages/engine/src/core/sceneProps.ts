@@ -72,6 +72,8 @@ export class SceneProps {
   streamable: Set<string>;
   /** Of the scene's models, the ones currently asked for. */
   wanted: Set<string>;
+  /** Streamable models that came and went since `takeStreamed`. */
+  #streamed = { in: 0, out: 0 };
   /** In-flight loads by key, so two asks share one fetch. */
   loading: Map<string, Promise<Model | null>>;
   /**
@@ -177,6 +179,13 @@ export class SceneProps {
     }));
   }
 
+  /** A model lands between frames, so the frame that first draws it asks here. */
+  takeStreamed(): { in: number; out: number } {
+    const streamed = this.#streamed;
+    this.#streamed = { in: 0, out: 0 };
+    return streamed;
+  }
+
   /**
    * One model in, with its prop batches built if it has any.
    *
@@ -200,6 +209,7 @@ export class SceneProps {
       if (this.gone || !this.wanted.has(key)) return null;
       scene.models.set(key, model);
       this.addModelBatches(key);
+      if (this.streamable.has(key)) this.#streamed.in++;
       return model;
     }, (error) => {
       this.loading.delete(key);
@@ -310,6 +320,7 @@ export class SceneProps {
     const model = scene.models.get(key);
     if (!model) return;
     scene.models.delete(key);
+    this.#streamed.out++;
     this.batches = this.batches.filter((batch) => batch.modelKey !== key);
     scene.game.renderer?.unloadModel?.(model);
   }

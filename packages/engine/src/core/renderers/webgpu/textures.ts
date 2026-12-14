@@ -13,6 +13,7 @@
 import { toHalf } from '../../hdr.ts';
 import type { DecodedImage } from '../../gltf.ts';
 import type { TranscodedTexture, TranscodeTarget } from './basis.ts';
+import type { WebGPUSources } from './sources.ts';
 
 /** What `copyExternalImageToTexture` accepts, with the size the cache reads. */
 type ExternalImage = GPUCopyExternalImageSource & { width: number; height: number };
@@ -47,6 +48,7 @@ const COMPRESSED_FORMATS: Record<TranscodeTarget, CompressedFormat> = {
 
 export class TextureCache3D {
   device: GPUDevice;
+  sources: WebGPUSources;
   textures = new WeakMap<WeakKey, GPUTexture>();
   /**
    * Bytes of GPU memory the uploaded images hold, so a streaming
@@ -66,8 +68,9 @@ export class TextureCache3D {
   blackHDR: GPUTexture;
   sampler: GPUSampler;
 
-  constructor(device: GPUDevice) {
+  constructor(device: GPUDevice, sources: WebGPUSources) {
     this.device = device;
+    this.sources = sources;
     this.blitSampler = device.createSampler({ minFilter: 'linear', magFilter: 'linear' });
     this.blitModule = device.createShaderModule({ code: BLIT_SHADER, label: 'mip blit' });
     /** 1x1 white, for a material slot with no texture. */
@@ -121,6 +124,7 @@ export class TextureCache3D {
       { bytesPerRow: width * 8, rowsPerImage: height },
       { width, height }
     );
+    this.sources.uploaded(width * height * 8);
     if (mipLevelCount > 1) this.#generateMips(texture, 'rgba16float', mipLevelCount);
     this.textures.set(image, texture);
     return texture;
@@ -166,6 +170,7 @@ export class TextureCache3D {
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
     });
     this.device.queue.copyExternalImageToTexture({ source: external }, { texture }, { width, height });
+    this.sources.uploaded(width * height * 4);
     if (mipLevelCount > 1) this.#generateMips(texture, format, mipLevelCount);
     this.textures.set(source, texture);
     this.#count(source, width * height * 4 * (mipLevelCount > 1 ? 4 / 3 : 1));
@@ -239,7 +244,9 @@ export class TextureCache3D {
         { width: blocksWide * block, height: blocksHigh * block }
       );
     }
-    this.#count(image, image.mips.reduce((total, level) => total + level.byteLength, 0));
+    const bytes = image.mips.reduce((total, level) => total + level.byteLength, 0);
+    this.sources.uploaded(bytes);
+    this.#count(image, bytes);
     (image as TranscodedTexture).mips = null;
     return texture;
   }

@@ -7,8 +7,8 @@ import { Nav } from './nav/nav.ts';
 import { Time } from './time.ts';
 import { Profiler, PROFILER_LEVELS } from './profiler/profiler.ts';
 import type { ProfilerLevel } from './profiler/profiler.ts';
-import { engineZones } from './profiler/engineZones.ts';
-import type { EngineZones } from './profiler/engineZones.ts';
+import { engineCounters, engineZones } from './profiler/engineSources.ts';
+import type { EngineCounters, EngineZones } from './profiler/engineSources.ts';
 import { Rng } from './rng.ts';
 import { InputManager } from './input/index.ts';
 import { InputActions } from './input/actions.ts';
@@ -509,6 +509,7 @@ export class M2D {
   /** Records what each frame spent its time on. Simulation code may write to it and never reads it. */
   profiler!: Profiler;
   zones!: EngineZones;
+  profilerCounters!: EngineCounters;
   /** Random numbers for simulation code, reseeded on every scene load and `reset()`. */
   rng!: Rng;
   /**
@@ -767,6 +768,7 @@ export class M2D {
   #initSimulation(): void {
     this.profiler = new Profiler();
     this.zones = engineZones(this.profiler);
+    this.profilerCounters = engineCounters(this.profiler);
 
     this.time = new Time({
       scale: this.constructorOptions.physicsTimeScale ?? this.options.timeScale,

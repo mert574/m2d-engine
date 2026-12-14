@@ -1,5 +1,6 @@
 import { SKY_BAKE_SHADER, PREFILTER_SHADER, IRRADIANCE_SHADER, BRDF_LUT_SHADER } from './shaders/index.ts';
 import type { Frame3D } from '../frame3d.ts';
+import type { WebGPUSources } from './sources.ts';
 
 /**
  * The lighting environment: the sky as a cubemap, prefiltered for
@@ -36,6 +37,7 @@ const FORMAT = 'rgba16float';
 
 export class Environment {
   device: GPUDevice;
+  sources: WebGPUSources;
   /** The settings of the last bake, so `update` re-bakes only on change. */
   key: string | null;
   prefilteredMips: number;
@@ -60,8 +62,9 @@ export class Environment {
   lutPending: boolean;
 
   /** `sceneLayout` — group 0: the frame uniform and storage arrays. */
-  constructor(device: GPUDevice, sceneLayout: GPUBindGroupLayout) {
+  constructor(device: GPUDevice, sceneLayout: GPUBindGroupLayout, sources: WebGPUSources) {
     this.device = device;
+    this.sources = sources;
     this.key = null;
     this.prefilteredMips = PREFILTER_MIPS;
 
@@ -126,7 +129,9 @@ export class Environment {
     const buffer = this.device.createBuffer({
       label: 'bake', size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
     });
-    this.device.queue.writeBuffer(buffer, 0, new Float32Array(params));
+    const data = new Float32Array(params);
+    this.device.queue.writeBuffer(buffer, 0, data);
+    this.sources.uploaded(data.byteLength);
     const group = this.device.createBindGroup({
       layout: this.bakeLayout,
       entries: [

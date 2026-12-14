@@ -288,6 +288,11 @@ export class Profiler implements GpuAsker {
     return this.#counters.push({ name, ...described(source), values: this.#column() }) - 1 as CounterId;
   }
 
+  /** One counter for each of a fixed set of kinds. */
+  countersFor<Kind extends string>(kinds: readonly Kind[], name: (kind: Kind) => string): Record<Kind, CounterId> {
+    return Object.fromEntries(kinds.map((kind) => [kind, this.counter(name(kind))])) as Record<Kind, CounterId>;
+  }
+
   /** A value that stands between frames. `read` is called once per recorded frame. */
   gauge(name: string, read: () => number, source: Partial<ProfiledSource> = {}): void {
     const known = this.#gauges.find((gauge) => gauge.name === name);

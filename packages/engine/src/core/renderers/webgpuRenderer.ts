@@ -12,7 +12,7 @@ import { initBasis, bestTranscodeTarget, transcodeKTX2 } from './webgpu/basis.ts
 import { setKTX2Decoder } from '../gltf.ts';
 import { Environment } from './webgpu/environment.ts';
 import { PostPipelines, PostPass } from './webgpu/post.ts';
-import { WebGPUSources } from './webgpu/sources.ts';
+import { WebGPUSources, type RecordReason, type ShadowKind } from './webgpu/sources.ts';
 import type { Profiler } from '../profiler/profiler.ts';
 import { Frame3D, INSTANCE_FLOATS, LIGHT_FLOATS, MAX_LIGHTS } from './frame3d.ts';
 import type { Camera3DLike, FrameCamera, Geometry3D, Group, Light3D, Material3D, StaticBatch } from './frame3d.ts';
@@ -109,6 +109,7 @@ interface PassLimits {
 
 /** One shadow map to draw: its target layer, its light matrix, and its limits. */
 interface ShadowPass3D extends PassLimits {
+  kind: ShadowKind;
   view: GPUTextureView;
   matrix: Float32Array;
 }
@@ -274,6 +275,8 @@ export class WebGPURenderer extends BaseRenderer {
   pointShadowCache: ({ key: string; hashes: Int32Array; strength: number } | null | undefined)[];
   bundles: Map<string, BundleEntry>;
   bundleSignature: unknown[];
+  /** Why the passes without a bundle lost theirs. */
+  #droppedBundles = new Map<string, RecordReason>();
   sunShadowLayers: GPUTextureView[];
   spotShadowLayers: GPUTextureView[];
   shadowPassUniforms: GPUBuffer[];
@@ -754,8 +757,8 @@ export class WebGPURenderer extends BaseRenderer {
       }));
     }
     this.shadowSampler = device.createSampler({ compare: 'less', magFilter: 'linear', minFilter: 'linear' });
-    this.environment = new Environment(device, this.sceneBindGroupLayout);
-    this.postPipelines = new PostPipelines(device, this.sceneBindGroupLayout, this.format!);
+    this.environment = new Environment(device, this.sceneBindGroupLayout, this.#sources);
+    this.postPipelines = new PostPipelines(device, this.sceneBindGroupLayout, this.format!, this.#sources);
     this.materialBindGroupLayout = device.createBindGroupLayout({
       label: 'material',
       entries: [
@@ -769,7 +772,7 @@ export class WebGPURenderer extends BaseRenderer {
         { binding: 6, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } }
       ]
     });
-    this.textures = new TextureCache3D(device);
+    this.textures = new TextureCache3D(device, this.#sources);
     this.defaultMaterial = this.#materialBindGroup(null);
 
     // KTX2 textures in a model transcode to the best compressed format
@@ -1158,8 +1161,13 @@ export class WebGPURenderer extends BaseRenderer {
     const signature = this.#layoutSignature(layout);
     const recorded = this.bundleSignature;
     if (signature.length === recorded.length && signature.every((v, i) => v === recorded[i])) return;
-    this.bundles.clear();
+    this.#dropBundles('groups changed');
     this.bundleSignature = signature;
+  }
+
+  #dropBundles(reason: RecordReason): void {
+    for (const key of this.bundles.keys()) this.#droppedBundles.set(key, reason);
+    this.bundles.clear();
   }
 
   /** The shared work and the primary view. */
@@ -1170,7 +1178,10 @@ export class WebGPURenderer extends BaseRenderer {
     for (const copy of layout.copies) {
       encoder.copyBufferToBuffer(copy.buffer, 0, this.instanceBuffer!, copy.offset * INSTANCE_BYTES, copy.count * INSTANCE_BYTES);
     }
-    if (this.environment!.update(encoder, frame, primary.sceneBindGroup!)) this.stats.stateChanges++;
+    if (this.environment!.update(encoder, frame, primary.sceneBindGroup!)) {
+      this.stats.stateChanges++;
+      this.profiler.count(this.#sources.environmentBakes);
+    }
     this.#encodeCull(encoder, primary, layout);
     this.#encodeShadows(encoder, primary, shadows, layout);
     this.#renderView(encoder, frame, primary, frame.camera, 0, layout, {
@@ -1204,8 +1215,9 @@ export class WebGPURenderer extends BaseRenderer {
   }
 
   #encodeShadows(encoder: GPUCommandEncoder, primary: View3D, shadows: ShadowPlan, layout: Layout): void {
-    shadows.passes.forEach(({ view, matrix, reach, sphere }, i) => {
-      this.device!.queue.writeBuffer(this.shadowPassUniforms[i]!, 0, matrix);
+    shadows.passes.forEach(({ kind, view, matrix, reach, sphere }, i) => {
+      this.profiler.count(this.#sources.shadowPasses[kind]);
+      this.#write(this.shadowPassUniforms[i]!, 0, matrix);
       const pass = encoder.beginRenderPass({
         label: 'shadow',
         colorAttachments: [],
@@ -1240,7 +1252,7 @@ export class WebGPURenderer extends BaseRenderer {
       console.error(`M2D: a frame was discarded (${error.message}); re-baking what it carried`);
       this.environment?.invalidate();
       this.pointShadowCache = [];
-      this.bundles.clear();
+      this.#dropBundles('frame discarded');
       for (const view of this.views) view.post.historyValid = false;
     }, () => {
       // A lost device rejects this too, and `device.lost` already reports it.
@@ -1356,7 +1368,7 @@ export class WebGPURenderer extends BaseRenderer {
         first++;
       }
       if (first > start) {
-        this.device!.queue.writeBuffer(this.instanceBuffer!, start * INSTANCE_BYTES, data, start * INSTANCE_FLOATS, (first - start) * INSTANCE_FLOATS);
+        this.#write(this.instanceBuffer!, start * INSTANCE_BYTES, data, start * INSTANCE_FLOATS, (first - start) * INSTANCE_FLOATS);
       }
       for (const batch of entry.batches) {
         copies.push({ buffer: this.#batchBuffer(batch), offset: first, count: batch.count });
@@ -1384,8 +1396,8 @@ export class WebGPURenderer extends BaseRenderer {
       lodRanges[g * 2 + 1] = Number.isFinite(entry.lod[1]) ? entry.lod[1]! : 3.4e38;
     });
     starts[entries.length] = total;
-    this.device!.queue.writeBuffer(this.groupStartsBuffer!, 0, starts);
-    this.device!.queue.writeBuffer(this.groupLodBuffer!, 0, lodRanges);
+    this.#write(this.groupStartsBuffer!, 0, starts);
+    this.#write(this.groupLodBuffer!, 0, lodRanges);
 
     // Indirect arguments: index count and where in the remap list the
     // pass's slots for this group begin; the cull fills the instance counts.
@@ -1401,7 +1413,7 @@ export class WebGPURenderer extends BaseRenderer {
         args[o + 4] = p * total + groups[g]!.start;
       }
     }
-    if (count) this.device!.queue.writeBuffer(this.argsBuffer!, 0, args, 0, count * 5);
+    if (count) this.#write(this.argsBuffer!, 0, args, 0, count * 5);
     return { groups, total, copies, passCount };
   }
 
@@ -1424,7 +1436,7 @@ export class WebGPURenderer extends BaseRenderer {
       const o = 4 + (views.length + i) * 24;
       mat4.frustumPlanes(pass.matrix, data.subarray(o, o + 24));
     });
-    this.device!.queue.writeBuffer(this.cullParams!, 0, data);
+    this.#write(this.cullParams!, 0, data);
   }
 
   /** A resident batch's GPU copy, uploaded on first sight and again when it has grown. */
@@ -1440,7 +1452,7 @@ export class WebGPURenderer extends BaseRenderer {
       gpu = { buffer, version: -1, capacity: records.length };
       this.batchCache.set(batch, gpu);
     }
-    this.device!.queue.writeBuffer(gpu.buffer, 0, records);
+    this.#write(gpu.buffer, 0, records);
     gpu.version = batch.version;
     return gpu.buffer;
   }
@@ -1538,7 +1550,7 @@ export class WebGPURenderer extends BaseRenderer {
       this.morphData.set(weights, offset);
       offset += weights.length;
     }
-    this.device!.queue.writeBuffer(this.morphBuffer!, 0, this.morphData, 0, count);
+    this.#write(this.morphBuffer!, 0, this.morphData, 0, count);
   }
 
   #uploadJoints(frame: Frame3D) {
@@ -1550,7 +1562,7 @@ export class WebGPURenderer extends BaseRenderer {
       this.jointData.set(skin, offset);
       offset += skin.length;
     }
-    this.device!.queue.writeBuffer(this.jointBuffer!, 0, this.jointData, 0, count * 16);
+    this.#write(this.jointBuffer!, 0, this.jointData, 0, count * 16);
   }
 
   /** A joint buffer for at least `count` matrices; the scene bind group is rebuilt when it grows. */
@@ -1690,7 +1702,7 @@ export class WebGPURenderer extends BaseRenderer {
     const count = Math.min(lights.length, MAX_LIGHTS);
     if (!count) return;
     for (let i = 0; i < count; i++) this.lightData.set(lights[i]!, i * LIGHT_FLOATS);
-    this.device!.queue.writeBuffer(this.lightBuffer!, 0, this.lightData, 0, count * LIGHT_FLOATS);
+    this.#write(this.lightBuffer!, 0, this.lightData, 0, count * LIGHT_FLOATS);
   }
 
   /**
@@ -1769,7 +1781,10 @@ export class WebGPURenderer extends BaseRenderer {
     let skipped = 0;
     for (let g = 0; g < layout.groups.length; g++) if (outOfReach(layout.groups[g]!, limits)) skipped = Math.imul(skipped ^ (g + 1), 2654435761) | 0;
     let entry = this.bundles.get(key);
-    if (!entry || entry.skipped !== skipped || entry.binds.some((b, i) => b !== binds[i])) {
+    const reason = entry ? outdated(entry, skipped, binds) : this.#droppedBundles.get(key) ?? 'new pass';
+    if (!entry || reason) {
+      this.profiler.count(this.#sources.drawListsRecorded[reason!]);
+      this.#droppedBundles.delete(key);
       const encoder = this.device!.createRenderBundleEncoder({ label: key, ...formats });
       binds.forEach((group, i) => encoder.setBindGroup(i, group));
       const draws = this.stats.drawCalls, changes = this.stats.stateChanges;
@@ -1932,7 +1947,7 @@ export class WebGPURenderer extends BaseRenderer {
       size: data.byteLength,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
     });
-    device.queue.writeBuffer(uniform, 0, data);
+    this.#write(uniform, 0, data);
     if (material) this.materialUniforms.set(material, uniform);
     const texture = (image: DecodedImage, fallback: GPUTexture, srgb: boolean) => (image ? textures.get(image, { srgb }) : fallback).createView();
     return device.createBindGroup({
@@ -1974,7 +1989,7 @@ export class WebGPURenderer extends BaseRenderer {
       total += count;
     });
     new Uint32Array(data.buffer, 0, 4)[0] = fields.length;
-    this.device!.queue.writeBuffer(this.particleUniform!, 0, data);
+    this.#write(this.particleUniform!, 0, data);
     return total;
   }
 
@@ -1995,7 +2010,6 @@ export class WebGPURenderer extends BaseRenderer {
     this.#sceneBindGroup();
   }
 
-  /** The GPU copy of a geometry, uploaded on first sight. */
   /**
    * One shared all-white colour buffer, grown to the largest vertex
    * count that asks, bound wherever a geometry carries no colours of
@@ -2016,6 +2030,7 @@ export class WebGPURenderer extends BaseRenderer {
     });
     new Uint8Array(this.whiteColorBuffer.getMappedRange()).fill(255);
     this.whiteColorBuffer.unmap();
+    this.#sources.uploaded(capacity * 4);
     this.whiteColorCapacity = capacity;
   }
 
@@ -2025,7 +2040,7 @@ export class WebGPURenderer extends BaseRenderer {
     const info = this.device!.createBuffer({
       label: 'morph info', size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
     });
-    this.device!.queue.writeBuffer(info, 0, new Uint32Array([morphs.count, morphs.vertices, 0, 0]));
+    this.#write(info, 0, new Uint32Array([morphs.count, morphs.vertices, 0, 0]));
     if (geometry) this.morphBuffers.set(geometry, [deltas, info]);
     return this.device!.createBindGroup({
       layout: this.morphBindGroupLayout!,
@@ -2036,6 +2051,12 @@ export class WebGPURenderer extends BaseRenderer {
     });
   }
 
+  #write(buffer: GPUBuffer, offset: number, data: Float32Array | Uint32Array, first = 0, count = data.length - first): void {
+    this.device!.queue.writeBuffer(buffer, offset, data, first, count);
+    this.#sources.uploaded(count * data.BYTES_PER_ELEMENT);
+  }
+
+  /** The GPU copy of a geometry, uploaded on first sight. */
   #geometry(geometry: Geometry3D): GpuGeometry {
     let gpu = this.geometryCache.get(geometry);
     if (gpu) return gpu;
@@ -2046,6 +2067,7 @@ export class WebGPURenderer extends BaseRenderer {
       const Ctor = array.constructor as new (b: ArrayBuffer, offset: number, length: number) => typeof array;
       new Ctor(buffer.getMappedRange(), 0, array.length).set(array as never);
       buffer.unmap();
+      this.#sources.uploaded(array.byteLength);
       return buffer;
     };
     gpu = {
@@ -2185,7 +2207,7 @@ export class WebGPURenderer extends BaseRenderer {
     const j = FRAME_OFFSETS.jitter;
     data[j] = jx; data[j + 1] = jy; data[j + 2] = view.worldWidth; data[j + 3] = view.worldHeight;
     data.set(view.previousValid ? view.previousViewProjection : vp, FRAME_OFFSETS.previousViewProjection);
-    this.device!.queue.writeBuffer(this.frameUniform!, 0, data);
+    this.#write(this.frameUniform!, 0, data);
   }
 
   /**
@@ -2245,7 +2267,7 @@ export class WebGPURenderer extends BaseRenderer {
         const matrix = mat4.multiply(projection, view);
         cascades.push({ matrix, split: end, radius });
         // A caster reaches a cascade from up to the shadow distance beyond it, toward the sun.
-        passes.push({ view: this.sunShadowLayers[i]!, matrix, reach: far * 2 });
+        passes.push({ kind: 'sun', view: this.sunShadowLayers[i]!, matrix, reach: far * 2 });
         start = end;
       }
     }
@@ -2286,7 +2308,7 @@ export class WebGPURenderer extends BaseRenderer {
         const layer = spots.length;
         spots.push({ matrix, index });
         frame.lights[index]![14] = layer + 1;
-        passes.push({ view: this.spotShadowLayers[layer]!, matrix, reach: distanceFrom(camera, p) + range, sphere: { x: p.x, y: p.y, z: p.z, r: range } });
+        passes.push({ kind: 'spot', view: this.spotShadowLayers[layer]!, matrix, reach: distanceFrom(camera, p) + range, sphere: { x: p.x, y: p.y, z: p.z, r: range } });
       }
     }
 
@@ -2363,7 +2385,7 @@ export class WebGPURenderer extends BaseRenderer {
           const stale = !cached || cached.hashes[i] !== casters.hashes[i] || (casters.dirty & (1 << i));
           if (!stale) return;
           projection ??= mat4.perspective(Math.PI / 2, 1, POINT_SHADOW_NEAR, range);
-          passes.push({ view: this.pointShadowFaces[cube * 6 + i]!, matrix: mat4.multiply(projection, cubeFaceView(face, p)), reach: distanceFrom(camera, p) + range, sphere: { x: p.x, y: p.y, z: p.z, r: range } });
+          passes.push({ kind: 'point', view: this.pointShadowFaces[cube * 6 + i]!, matrix: mat4.multiply(projection, cubeFaceView(face, p)), reach: distanceFrom(camera, p) + range, sphere: { x: p.x, y: p.y, z: p.z, r: range } });
         });
         this.pointShadowCache[cube] = { key, hashes: casters.hashes, strength };
         points.push({ index, range });
@@ -2552,6 +2574,11 @@ function castersNear(frame: Frame3D, position: { x: number; y: number; z: number
 
 /** A pass that may see every group: the camera's own. */
 const NO_LIMITS: PassLimits = Object.freeze({ reach: Infinity, sphere: null });
+
+function outdated(recorded: BundleEntry, skipped: number, binds: GPUBindGroup[]): RecordReason | null {
+  if (recorded.binds.some((group, i) => group !== binds[i])) return 'bindings changed';
+  return recorded.skipped === skipped ? null : 'reach changed';
+}
 
 /**
  * Whether a pass can see nothing of a group: its level of detail starts
