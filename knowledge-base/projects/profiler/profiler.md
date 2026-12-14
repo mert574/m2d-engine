@@ -1,0 +1,273 @@
+# Frame profiler
+
+Goal: say exactly what a slow frame spent its time on, in 2D and 3D, and use that to find why frame times have risen. Roadmap line: "Frame profiler".
+
+## Decisions
+
+Agreed with the owner, 14 Dec 2026:
+
+- **Off by default, and off costs next to nothing.** No profiler check sits in a hot loop: a zone wraps a whole phase ("all entities"), never one entity. The finest check is one per batch submitted or label rasterized. Per-class timing is a second version of the entity loop, chosen once per tick.
+- **It ships in production builds.** A slowdown is often only seen there. Revisit a separate debug build when the engine is mature and has many active developers.
+- **Every rendering feature can be switched off to see its cost**, the hard ones included: those come last, in milestone 6, and are part of the plan. A switch skips the work; setting a strength to zero is not a switch (`r_film` does that today, and its shader pass still runs).
+
+Proposed in the design, and open to change until their phase starts:
+
+- **One recorder, many readers.** The overlay, the trace export, the benchmark and the MCP tool read the same recorded frames. None of them measures on its own, except the benchmark on commits older than the recorder.
+- **Sources and readers do not know each other.** A source registers its zones, counters, gauges or tables by name, and a reader shows whatever is registered. A source added later appears everywhere without a reader changing.
+- **Three levels, in a `prof` cvar that is never saved.** `0` keeps one frame-time number a frame; `1` records CPU zones, counters and GPU spans; `2` adds cost per actor and constraint class.
+- **Perfetto is the timeline viewer.** We export its trace format and build no timeline of our own.
+- **Debug switches are `r_dbg_*` cvars**, never saved and never in the settings menu. The `r_*` cvars that exist stay the player's settings.
+
+### Invariants
+
+Each gets a test in the phase that introduces it.
+
+| Question | Answer |
+| --- | --- |
+| Who owns the data | The recorder. Readers get copies or read-only views |
+| Who writes | Engine code, through zones and counters; renderers, through GPU spans |
+| May the simulation read it | Never. A profiled run and an unprofiled run end in bit-identical state |
+| What exists while it is off | The frame-time ring and nothing else: no zone buffers, no GPU queries, no profiling readbacks |
+| What persists | Nothing. Every load starts at level 0 |
+| A GPU result arrives late | It joins the frame it was recorded in, by frame number. If that frame has left the ring, it is dropped |
+| The browser cannot time the GPU | The span reads "unavailable", never 0 |
+| A buffer is full | The frame is marked truncated. It is never silently short |
+
+### What the code does today
+
+Read on 14 Dec 2026; nothing here has been measured.
+
+- FPS is a one-second average, the readout's milliseconds are `1000 / fps`, and its graph plots those averages. A single slow frame is invisible.
+- `gpuMs` in 3D runs from the cull pass to the primary view's composite. It leaves out the environment bake, which is encoded before it, and the HUD, which is a WebGL2 renderer on a second canvas. 2D has no GPU time.
+- The 3D renderer takes its timestamps and reads its statistics back every frame, whether or not anything shows them.
+
+## Plan
+
+Six milestones, each a layer on the ones before it (owner, 14 Dec 2026; the rule is in [[working-style]]). A phase uses only what earlier phases or the engine already have, and never reopens an earlier phase to finish it. **Uses** lists the earlier phases it stands on. One commit per phase, with its tests and its docs page. Sizes are relative: S, M, L.
+
+| Milestone | Phases | What exists afterwards |
+| --- | --- | --- |
+| **1. Foundation** | 1 Recorder; 2 Renderer contract | Somewhere to put every measurement, and the way renderers report theirs |
+| **2. Instrument the frame** | 3 CPU zones; 4 Counters; 5 3D GPU spans; 6 2D GPU spans and the HUD; 7 Class costs | Every measurement of a frame, CPU and GPU, 2D and 3D |
+| **3. Measure and investigate** | 8 Benchmark; 9 Comparing commits; 10 Investigation | Repeatable numbers, a baseline, and where the slowdown came from |
+| **4. Price each feature** | 11 Pass switches; 12 Automatic costs | What each rendering feature costs |
+| **5. Everyday tools** | 13 Overlay; 14 Export and the MCP tool | A tool anyone can open when a game feels slow |
+| **6. Full coverage** | 15 Shader switches; 16 Render target switches; 17 GPU memory; 18 The server; 19 The CI workflow, disabled | Everything can be switched off and measured, and CI is ready once it has a machine |
+
+**Checkpoint after milestone 3.** The investigation decides which fixes to make and which phase of milestone 6 comes first. It does not change the order of the layers.
+
+### Milestone 1: foundation
+
+**Phase 1. The recorder (L).** Data only: no engine code is timed yet and nothing is drawn.
+- A ring of recent frames (300 to start) in preallocated arrays. A frame holds nested zones (`begin(id)`, `end(id)`), counters, gauges (values that stand between frames) and tables (rows by name, with a count and a value).
+- GPU spans can be added to a frame after it ended, by frame number and by clock, since two renderers can draw one frame.
+- The `prof` cvar with levels 0 and 1. Buffers are made when recording starts and released when it stops. True frame times are kept at every level.
+- Freezing the ring, by hand or when a frame passes a budget, with the frames before it kept.
+- A plain-data JSON snapshot. Over it, the arithmetic every reader needs: median, p95, p99, worst, and whether two sets of samples differ by more than their spread.
+- The clock is passed in, so a headless game can record.
+
+*Uses:* none.
+
+*Done when:* each invariant that does not concern a renderer has a test, with made-up zones and spans; a planted spike freezes the ring; the determinism suite passes with recording on.
+
+**Phase 2. The renderer contract (M).**
+- What every renderer answers: GPU timing on or off, named spans for a frame number on a named clock, or "unavailable".
+- Who is reading: a list of askers, which the expanded readout and the tests join. Phase 5 is where the 3D renderer starts to obey it.
+- Both backends implement it, answering "unavailable" for GPU spans. The test renderer reports scripted spans, so everything above this layer can be tested without a GPU.
+
+*Uses:* 1.
+
+*Done when:* the conformance suite covers the contract for both backends, and scripted spans land in the right recorded frames, late ones included.
+
+### Milestone 2: instrument the frame
+
+Sources only. Each phase is checked through the snapshot, so none waits for a reader.
+
+**Phase 3. CPU zones (M).**
+- Simulation: input, intents, navigation, entities, rules, physics, and the number of ticks in the frame. Up to six catch-up ticks can run in one frame.
+- Presentation, both dimensions: event dispatch, camera, entity updates, UI update, world draw, UI draw, overlays.
+- 2D: sorting, each tile layer, entity draws, batch submission, text rasterizing.
+- 3D: model streaming, filling the frame, shadow planning, uploads, instance layout, encoding, submit. Animation advances inside the entity loop, so it is counted in filling the frame, and phase 7 separates it.
+- Unaccounted time is a row of its own, so a missing zone shows.
+
+*Uses:* 1.
+
+*Done when:* a delay placed in any one zone shows in that zone and its parents and nowhere else, in a 2D and a 3D test game.
+
+**Phase 4. Counters (M).**
+- 2D: batch breaks by cause (texture, blend, gradient, clip, drop shadow, buffer full, target change), drop shadows drawn, labels rasterized, shadowed lights and casters, bytes uploaded.
+- 3D: draw lists re-recorded and why, shadow passes by kind, point-shadow faces redrawn, environment bakes, bytes uploaded, models streamed.
+
+*Uses:* 1.
+
+*Done when:* each counter has a test that provokes exactly that cause, and the 2D break causes add up to the batches drawn.
+
+**Phase 5. 3D GPU spans (L).**
+- Environment bake, cull and clusters, each kind of shadow, main, each post stage, and extra views as a group. A whole-frame span is kept, since passes can overlap and their sum can differ from the total.
+- The timestamps and the statistics readback the renderer takes every frame today move behind the contract's askers.
+
+*Uses:* 1, 2.
+
+*Done when:* a test shows every pass the renderer encodes belongs to a span; with nobody asking, no query set is created and nothing is mapped; an adapter without timestamps reports "unavailable".
+
+**Phase 6. 2D GPU spans and the HUD (M).**
+- Five segments one after another: world, lights, post, UI, overlays. WebGL runs one elapsed-time query at a time, so they cannot nest.
+- Results from a disjoint period are dropped.
+- The HUD over a 3D game is drawn by the same WebGL2 backend, so it is timed by the same code, on its own clock beside the WebGPU spans.
+
+*Uses:* 1, 2.
+
+*Done when:* the conformance suite covers the 2D backend with and without the timer extension, and a 3D game reports its HUD.
+
+**Phase 7. Class costs (M).** Level 2 of `prof`
+- Time and count per actor and constraint class, in fixed updates, updates and draws, and per animated model in 3D, as tables. They come from a second version of the entity loop.
+- Its table says that the mode itself slows the frame.
+
+*Uses:* 1, 3.
+
+*Done when:* a planted slow constraint tops the table, the entity loop at levels 0 and 1 is unchanged, and the determinism suite passes at level 2.
+
+### Milestone 3: measure and investigate
+
+**Phase 8. The benchmark (L).** `npm run bench`
+- Plays fixed scenes in the GPU Chrome with a fixed seed and resolution and no input, uncapped from the display's refresh rate. First set: the showcase, one lit 2D level (the facility), the yard and the yard's lot.
+- Feeds the page a synthetic frame clock, so each frame runs the same number of ticks however fast the machine is.
+- Serves the page cross-origin isolated, for finer browser timers.
+- Reads the recorder's snapshot from the page. The yard and the facility have no `?debug` handle to the game yet, so they gain the one other examples have.
+- Can also time frames from outside, around the page's animation-frame callback, which needs nothing from the engine.
+- Warms up, repeats each scene, and reports the summary with the spread between repeats as the noise floor. Results are JSON files, with the machine and GPU adapter named.
+- Uses the models already built. When one is missing it says which, and `npm run build-assets` fetches and compiles it before a run, never during one. It refuses a software GPU unless told otherwise.
+
+*Uses:* 1, and the sources of 3 to 7.
+
+*Done when:* two runs of the same commit agree within the noise floor; a deliberate 1 ms delay is detected, by the recorder and from outside; and unaccounted CPU time is under 5% of the frame in all four scenes.
+
+**Phase 9. Comparing commits (M).**
+- Compares two result files, and calls a difference real only above the noise floor. A stored baseline is one such file.
+- `npm run bench -- --compare <commit>` makes both files from separate checkouts, interleaved so a warming machine affects both alike. A commit older than the recorder is timed from outside, and only that number is compared.
+- Assets are the job of whoever compares (owner, 14 Dec 2026): copy the built ones into both checkouts. The harness only names a file that is missing.
+
+*Uses:* 1, 8.
+
+*Done when:* it finds a slowdown planted in a scratch commit, reports none between a commit and itself, and has compared the engine before phase 1 with the engine now, recording off. Any cost above the noise floor is removed before moving on. Later phases that add hooks repeat that comparison.
+
+**Phase 10. The investigation (M).** This phase produces findings, not features.
+- Record the baseline for all four scenes.
+- Compare against older commits to find where frame times rose. Candidates: before and after the TypeScript conversion, the Canvas removal and the engine-surface work.
+- Measure the suspects from reading the code, each with what already exists:
+
+| Suspect | Measured with |
+| --- | --- |
+| The 3D environment re-bake, about 90 small passes whenever the sun or sky changes, so possibly every frame of a day/night transition | Its GPU span and counter, in a run that plays the transition |
+| The 3D statistics readback while nothing showed it | The commits before and after phase 5 |
+| The frame object and entry lists rebuilt every 3D frame | CPU zones |
+| The 2D entity list copied and sorted every frame | CPU zones |
+| Labels that change every frame | The text zone and counter |
+
+- Each fix is its own commit, with before and after numbers.
+
+*Uses:* 3 to 9.
+
+*Done when:* the record names what got slower, when and by how much, or shows that nothing measurable did, and every suspect in the table is confirmed or cleared with a number.
+
+### Milestone 4: price each feature
+
+**Phase 11. Pass switches (L).**
+- The contract: a renderer lists its features as switches. A switch says when it has taken effect, since some will have to compile first, and which other features go off with it. The existing `r_*` switches are listed too.
+- Work that skips a pass or a group of draws. 3D: sky, opaque meshes, transparents, particles, point and spot lights, environment re-bakes. 2D: lights, light shadows, bloom, blur, drop shadows, text, tile layers, particles. Both: the HUD.
+
+*Uses:* 2, and the counters and spans of 4 to 6 to prove the work is gone.
+
+*Done when:* a test per switch shows its passes or draws are gone and come back; with every switch at its default the frame is unchanged; and the renderer contract says a new feature ships with a switch.
+
+**Phase 12. Automatic costs (M).** `prof_costs`, which the benchmark can also run in its page
+- Pauses the simulation, then alternates each listed switch off and on, waiting until it has taken effect and skipping the frames right after.
+- Compares CPU and GPU milliseconds, never FPS. Where the GPU cannot be timed, the game says so and the benchmark uses uncapped frame times.
+- Adds a run at a lower `r_resolution`, to show whether filling pixels is the limit.
+- Prints a ranked table with the noise level, and says the rows do not add up to the frame.
+- Restores every setting, also after an error, and writes nothing to storage.
+
+*Uses:* 1, 5, 6, 8, 11.
+
+*Done when:* a pass made deliberately expensive ranks first, a feature the scene does not use reads as no cost, stored settings are identical before and after, and the record has the table for all four scenes. That includes drop shadows, the one suspect a zone cannot isolate.
+
+### Milestone 5: everyday tools
+
+Readers only. Neither phase adds a measurement.
+
+**Phase 13. The overlay (M).**
+- A stacked frame graph, the CPU and GPU breakdown, counters, gauges and tables, and a hint: CPU-bound, GPU-bound, or catching up on ticks. A frozen ring can be stepped through.
+- The F3 readout shows true frame times in place of `1000 / fps`.
+- Built from the engine's UI, loaded on first use, with its own cost in a zone of its own.
+
+*Uses:* 1, and the sources of 3 to 7.
+
+*Done when:* it reads correctly in a 2D and a 3D game on a desktop and a phone-sized view, the hint is right for a scene forced into each of the three states, and one slow frame shows in the readout as the worst.
+
+**Phase 14. Export and the MCP tool (M).**
+- `prof_capture` and `prof_export` write a trace Perfetto opens. Optionally the same zones appear in Chrome DevTools, beside garbage collection and function-level detail.
+- `profile_scene` in the editor's MCP server runs a scene and returns the breakdown, class costs included.
+
+*Uses:* 1, and the sources of 3 to 7.
+
+*Done when:* an exported trace opens in Perfetto with CPU zones, GPU spans and counters on the right frames, and an agent can find a planted slow constraint through MCP alone.
+
+### Milestone 6: full coverage
+
+Planned work that comes last because the rest is useful without it (owner, 14 Dec 2026). Phases 15 to 19 do not depend on each other, so the investigation can reorder them. Each adds a source or a switch to a list that readers already show, so none changes an earlier phase.
+
+**Phase 15. Shader switches (L).** Features that are part of a larger shader:
+- 3D: normal maps, reflections, fog, film effects.
+- 2D: vignette, grading, grain, distortion, and the composite's other effects.
+- Each uses a second version of the shader without the feature, compiled when it is first switched off. The default shader does not change.
+
+*Uses:* 11, 12.
+
+*Done when:* each switch has a test that the feature's code is absent from the shader in use, nothing extra is compiled until a switch is used, and `prof_costs` prices them unchanged.
+
+**Phase 16. Render target switches (M).** 4x MSAA, and the main 3D pass's extra targets (normal and depth, velocity)
+- Changing one rebuilds the pipelines and targets that depend on it. The post stages that read a missing target go off with it, and the switch says so.
+- [[upscaling]] needs the main pass without MSAA too, so whichever project gets there first builds it for both.
+
+*Uses:* 11.
+
+*Done when:* each switch can go off and on in a running game with no GPU validation error, and the frame afterwards matches the one before.
+
+**Phase 17. GPU memory by owner (M).** Textures, geometry, render targets and buffers, in 2D and 3D, as gauges, with the largest items named in a table.
+
+*Uses:* 1.
+
+*Done when:* creating and freeing a known texture moves the right row by its size, and a level that is loaded and left returns to the starting total.
+
+**Phase 18. The server (M).** The match worker records ticks with its own clock: the simulation zones, replication, and how late each tick runs. Off by default, as in the browser. A capture is the same snapshot, so the export reads it.
+
+*Uses:* 1, 3, 7, 14.
+
+*Done when:* a slow constraint planted in a running match is named from the server's own capture, and a match with recording off ticks as before.
+
+**Phase 19. The CI workflow, disabled (S).** A GitHub Actions workflow that runs the benchmark against a stored baseline from the same machine and reports only what is above the noise floor.
+- It ships disabled (owner, 14 Dec 2026). It needs a runner with a GPU, since GitHub's standard runners have none, and the owner will choose one later. It never runs on the owner's computer.
+- Disabled means no push, pull request or schedule trigger, and a job that is skipped until a repository variable names the runner. Enabling it is setting that variable and adding the triggers, both written down in the workflow's docs page.
+- The repository is public, so a self-hosted runner must never run a pull request from a fork.
+
+*Uses:* 8, 9.
+
+*Done when:* the workflow is valid and a manual start skips the job while no runner is named, and the command it would run reports a planted slowdown when run by hand. Seeing it pass on a real runner waits for the runner.
+
+### Open questions
+
+| Question | Settled in |
+| --- | --- |
+| Whether the Node GPU tests offer WebGL timer queries on every platform, or need a stand-in | Phase 6 |
+| How the benchmark serves a scene without the examples' dev server, whose start builds missing assets at every quality level | Phase 8 |
+| How it opens a level directly where a page starts on its menu, on old commits too | Phase 8 |
+| Which GPUs and browsers we treat as the reference, beyond the owner's machines | Phase 10 |
+| Which GPU runner CI uses, and when the workflow is enabled | The owner, after phase 19 |
+
+## Backlog
+
+Nothing yet: everything put off in the first design is in milestone 6.
+
+## Record
+
+Related: [[3d]], [[upscaling]], [[working-style]], [[code-style]]

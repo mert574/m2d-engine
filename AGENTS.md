@@ -93,6 +93,7 @@ that covers it in the same change, following
 | `projects/pathfinding/pathfinding.md` | One navigation API over a baked navmesh in 2D and 3D: the choice of recast-navigation-js, the phases and their record. |
 | `projects/npc-ai/npc-ai.md` | The behaviour ladder (patrol, alert, telegraph, attack, recover), sight and hearing, and the games that adopted it. |
 | `projects/scripting/scripting.md` | Planned: attaching a script to an object or event from the editor. |
+| `projects/profiler/profiler.md` | Planned: a frame profiler for 2D and 3D, with a benchmark that compares commits, switches that price each rendering feature and GPU time per pass; its decisions, invariants and six milestones. |
 | `projects/upscaling/upscaling.md` | Planned: rendering below the output size and upscaling temporally. |
 | `projects/asset-caching/asset-caching.md` | Planned: content-hashed asset URLs and a service worker that serves them from cache. |
 | `projects/asset-import/asset-import.md` | Planned: bringing 3D models and 2D art into a project; which importer for each format. |
