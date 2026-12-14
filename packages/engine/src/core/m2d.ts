@@ -2037,7 +2037,7 @@ export class M2D {
     if (this.headless) throw new Error('M2D headless: there is no frame loop; drive the simulation with game.step()');
     this.profiler.beginFrame();
     if (this.#runFrame(currentTime)) {
-      this.renderer.endGpuFrame();
+      this.profiler.measure(this.zones.gpuTimers, () => this.renderer.endGpuFrame());
       this.profiler.endFrame();
     } else {
       this.profiler.interrupt();
@@ -2066,7 +2066,7 @@ export class M2D {
     this.lastTime = currentTime;
 
     const { profiler, zones } = this;
-    this.renderer.beginGpuFrame(profiler.frame);
+    profiler.measure(zones.gpuTimers, () => this.renderer.beginGpuFrame(profiler.frame));
     profiler.measure(zones.clear, () => this.renderer.clear(this.clearColor));
 
     // Before the clocks: a timer armed by the last scene's teardown has no world to fire into yet.

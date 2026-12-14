@@ -42,6 +42,9 @@ dist/
 /examples/src/yard/textures/
 /examples/src/yard/models/dev/
 
+# The benchmark's builds, checkouts and results
+/.bench/
+
 # Logs
 *.log
 npm-debug.log*

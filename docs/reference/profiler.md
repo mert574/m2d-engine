@@ -68,6 +68,7 @@ Zones nest. Wrap a whole phase ("all paths") and never one item of a loop. `end`
 | Zone | Holds |
 | --- | --- |
 | `resize`, `clear` | A resize that was due, and clearing the canvas |
+| `GPU timers` | Starting and reading the [GPU times](#gpu-times): what measuring itself costs |
 | `input` | Delivering input at the start of the frame, and clearing it at the end |
 | `simulation` | The frame's ticks and the timers due. One `tick` for each tick, which holds `tick input`, `intents`, `navigation`, `tick entities`, `rules`, `tick hook` and `physics` |
 | `network` | On a client of a server: sending input, and reading the world to draw |
@@ -220,13 +221,15 @@ A frame holds up to 2048 zones and a table up to 256 rows.
 ## Summaries
 
 ```ts
-import { summarize, compareSamples } from 'm2d-engine';
+import { averageProfile, summarize, compareSamples } from 'm2d-engine';
 
 summarize(game.profiler.frameTimes());
 compareSamples(before, after);
 ```
 
 `summarize(samples)` returns `{ count, median, p95, p99, worst, spread }`, or `null` without samples. `spread` is the distance between the quarter and three-quarter points.
+
+`averageProfile(game.profiler.snapshot())` returns the average frame: zones inside their parent, GPU times, counters and table rows. `prof_print` and the [benchmark](../contributing/benchmark) read it.
 
 `compareSamples(before, after)` returns `{ difference, noise, real }`. `difference` is between the medians, `noise` is the larger spread and `real` is whether the difference is larger than the noise. It returns `null` when either side has fewer than three samples.
 

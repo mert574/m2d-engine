@@ -29,6 +29,7 @@
     "test:gpu": "npm run test:gpu --workspace packages/engine",
     "test:browser": "npm run test:browser --workspace packages/engine",
     "test:editor": "node scripts/driveEditor.ts",
+    "bench": "node packages/bench/src/cli.ts",
     "lint": "oxlint --quiet ."
   },
   "author": "Mert Yildiz",

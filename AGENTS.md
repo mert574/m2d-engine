@@ -21,6 +21,7 @@ camera or a renderer:
 | `packages/kit` | `m2d-kit`: the stock cast, scenery (sky, particles, ambient sound), prefab templates and helpers — too opinionated for the engine, too reusable for one game. TypeScript, published as compiled JavaScript with declarations; no DOM at load |
 | `packages/editor-core` | The editor's headless core (document, writer, commands, validation). TypeScript, no DOM |
 | `packages/editor-host` | The editor's host: serves one game's project to the editor, holds the open documents and their history, and is the MCP server agents edit through |
+| `packages/bench` | `npm run bench`: plays fixed example scenes in a Chrome with the GPU and measures their frames |
 | `packages/editor` | The editor app: DOM panels around engine viewports |
 | `examples` | The demo games and the demo site |
 | `docs` | The VitePress documentation site |
@@ -62,6 +63,7 @@ that covers it in the same change, following
 | Architecture and the rules each module keeps | `docs/contributing/architecture.md` |
 | The determinism contract: what simulation code may read | `docs/contributing/determinism.md` |
 | Tests, conformance harness, Chromium setup | `docs/contributing/testing.md` |
+| The benchmark: measuring frames, reading a result | `docs/contributing/benchmark.md` |
 | TypeScript: the shared config, the package entries, the source condition, no `any` | `docs/contributing/typescript.md` |
 | Adding a demo, deployment | `docs/contributing/adding-a-demo.md`, `docs/contributing/deployment.md` |
 | Common issues | `docs/contributing/troubleshooting.md` |
@@ -115,6 +117,7 @@ npm run lint           # no `any`, no comment that silences the compiler
 npm run test:node      # fast engine suite, no GPU
 npm run test:gpu       # WebGL2 and WebGPU renderers in Node, on the GPU or Mesa's CPU drivers
 npm run test:browser   # browser tier in headless Chromium: input, edit mode, context loss; on demand
+npm run bench          # frame times of fixed scenes on the GPU
 npm run build          # site/ = docs + demos
 npx playwright install chromium   # once, for test:browser
 ```

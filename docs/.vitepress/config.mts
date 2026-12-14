@@ -108,6 +108,7 @@ export default defineConfig({
             { text: 'Architecture', link: '/contributing/architecture' },
             { text: 'Determinism', link: '/contributing/determinism' },
             { text: 'Testing', link: '/contributing/testing' },
+            { text: 'Benchmark', link: '/contributing/benchmark' },
             { text: 'TypeScript', link: '/contributing/typescript' },
             { text: 'Writing a renderer backend', link: '/contributing/renderer-backend' },
             { text: 'Adding a demo', link: '/contributing/adding-a-demo' },

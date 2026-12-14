@@ -121,6 +121,7 @@ describe('a 2D frame', () => {
     ['resize', ({ game }) => { game.pendingResize = true; delay(game, 'resize'); }],
     ['input', ({ game }) => delay(game.input, 'beginFrame')],
     ['clear', ({ gl }) => delay(gl, 'clear')],
+    ['GPU timers', ({ game }) => delay(game.renderer, 'endGpuFrame')],
     ['simulation', ({ game }) => { game.time.after(0, () => { now += DELAY; }); }],
     ['simulation > tick > tick input', ({ game }) => delay(game.input, 'sample')],
     ['simulation > tick > intents', ({ game }) => delay(game.players, 'applyIntents')],
@@ -174,8 +175,8 @@ describe('a 2D frame', () => {
   });
 
   it('a delay in no zone is unaccounted for', async () => {
-    const { game, gl } = await play2D();
-    delay(gl, 'endGpuFrame');
+    const { game } = await play2D();
+    delayRead(game.sceneManager, 'loading');
     const frame = drawFrame(game);
     expect(slowZones(frame)).toBe('');
     expect(frame).toMatchObject({ cpuMs: DELAY, unaccountedMs: DELAY });

@@ -9,6 +9,7 @@ export function engineZones(profiler: Profiler) {
     resize: profiler.zone('resize'),
     input: profiler.zone('input'),
     clear: profiler.zone('clear'),
+    gpuTimers: profiler.zone('GPU timers'),
     loadingScreen: profiler.zone('loading screen'),
 
     simulation: profiler.zone('simulation'),

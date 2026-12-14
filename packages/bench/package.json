@@ -1,0 +1,31 @@
+{
+  "name": "m2d-bench",
+  "private": true,
+  "version": "0.1.0",
+  "description": "The m2d benchmark: plays fixed example scenes in a Chrome with the GPU and measures their frames",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -b tsconfig.json"
+  },
+  "author": "Mert Yildiz",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "m2d-editor-host": "*",
+    "m2d-engine": "*",
+    "playwright-core": "^1.64.1",
+    "vite": "^8.3.5"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "vitest": "^5.0.5"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mert574/m2d-engine.git",
+    "directory": "packages/bench"
+  }
+}

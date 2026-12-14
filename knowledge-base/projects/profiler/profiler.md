@@ -130,10 +130,10 @@ Sources only. Each phase is checked through the snapshot, so none waits for a re
 ### Milestone 3: measure and investigate
 
 **Phase 8. The benchmark (L).** `npm run bench`
-- Plays fixed scenes in the GPU Chrome with a fixed seed and resolution and no input, uncapped from the display's refresh rate. First set: the showcase, one lit 2D level (the facility), the yard and the yard's lot.
+- Plays fixed scenes in the GPU Chrome with a fixed seed and resolution and no input, uncapped from the display's refresh rate, one frame at a time. First set: the showcase, one lit 2D level (the facility), the yard and the yard's lot.
 - Feeds the page a synthetic frame clock, so each frame runs the same number of ticks however fast the machine is.
 - Serves the page cross-origin isolated, for finer browser timers.
-- Reads the recorder's snapshot from the page. The yard and the facility have no `?debug` handle to the game yet, so they gain the one other examples have.
+- Reads the recorder's snapshot from the page. The build adds a line to the engine's source that hands over the game, so no example needs a `?debug` handle and commits from before the benchmark work too.
 - Can also time frames from outside, around the page's animation-frame callback, which needs nothing from the engine.
 - Warms up, repeats each scene, and reports the summary with the spread between repeats as the noise floor. Results are JSON files, with the machine and GPU adapter named.
 - Uses the models already built. When one is missing it says which, and `npm run build-assets` fetches and compiles it before a run, never during one. It refuses a software GPU unless told otherwise.
@@ -351,5 +351,15 @@ Checked in the app's built-in browser on the owner's Mac, on the scroller's lane
 ### `prof_print`, ahead of the overlay (14 Dec 2026)
 
 The owner could start a recording but not read it: `game` is no global, and each demo exposes it under its own name or not at all. `prof_print` (`report.ts`) prints a snapshot in any game's console. **A tool is reached through the game's console, never through DevTools globals.** The overlay of phase 13 can show the same report's numbers.
+
+### Phase 8, the benchmark (14 Dec 2026)
+
+`packages/bench`, documented in `docs/contributing/benchmark.md`. Decisions a later phase meets:
+
+- **A frame starts when the GPU has finished the one before.** Uncapped frames outran the GPU and Chrome blocked the page at random: the same frame took 0.4 to 7 ms of CPU, and no GPU timer answered. One at a time it takes 0.61 to 0.79 ms. `frame` is therefore the CPU and the GPU one after the other, not the frame rate a player gets.
+- **The bench builds a checkout itself, with today's Vite and that checkout's config**, and adds the line that hands over the game. The server falls back to the source folder for files a build does not copy.
+- **Each visit is measured with the recorder off first**, from outside, then with it on.
+- **The WebGL2 timer reports a fraction of the frame on Apple's GPU**: 39 of 174 ms in the showcase, 17 of 82 ms in the facility. `frame` is the number for 2D.
+- **`GPU timers` is a zone.** It was the 6% of the yard's frame that no zone named.
 
 Related: [[3d]], [[upscaling]], [[working-style]], [[code-style]]

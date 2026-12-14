@@ -29,6 +29,8 @@ export type {
   ProfilerOptions, ProfilerUnit, ProfileSnapshot, TableId, ZoneId
 } from './core/profiler/profiler.ts';
 export { summarize, compareSamples } from './core/profiler/summary.ts';
+export { averageProfile } from './core/profiler/averages.ts';
+export type { AverageRow, AverageZone, ProfileAverages } from './core/profiler/averages.ts';
 export type { Comparison, Summary } from './core/profiler/summary.ts';
 export { Camera } from './core/camera.ts';
 export type { CameraBounds } from './core/camera.ts';
