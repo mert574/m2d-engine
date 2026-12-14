@@ -74,6 +74,14 @@ function quiet(renderer: WebGPURenderer) {
   return renderer;
 }
 
+/** Draw a frame someone wants the GPU's numbers of. */
+function renderMeasured(renderer: WebGPURenderer, frame: Frame3D) {
+  renderer.gpuAskers.add({ wantsGpuTimes: true });
+  renderer.beginGpuFrame(0);
+  renderer.render(frame);
+  renderer.endGpuFrame();
+}
+
 function canvasInDocument(width: number, height: number) {
   const canvas = createCanvasElement(width, height);
   canvas.style.width = `${width}px`;
@@ -185,7 +193,7 @@ describe('the 3D renderer', () => {
     for (let i = 0; i < 50; i++) batch.push({ position: { x: 2 + (i % 5) * 0.3, y: 0.5 + Math.floor(i / 5) * 0.3, z: 0 }, scale: 0.25 });
     for (let i = 0; i < 50; i++) batch.push({ position: { x: -500, y: 0, z: i } });  // all unseen
     frame.addBatch(batch);
-    renderer.render(frame);
+    renderMeasured(renderer, frame);
     // The picture still has the red box in it, through the indirect draw.
     // (Pixels must be read in the task that drew them; the statistics can wait.)
     const pixels = await readPixels(renderer);
@@ -217,7 +225,7 @@ describe('the 3D renderer', () => {
     }
     frame.addBatch(near);
     frame.addBatch(far);
-    renderer.render(frame);
+    renderMeasured(renderer, frame);
     await renderer.flushStats();
     const stats = renderer.getStats();
     expect(stats.instances).toBe(2 + 40);
@@ -264,7 +272,7 @@ describe('the 3D renderer', () => {
     const camera = cameraAt(W, H);
     const frame = yardFrame(renderer, camera);
     frame.add(box(), { position: { x: 2, y: 0.5, z: 0 }, castShadow: false });
-    renderer.render(frame);
+    renderMeasured(renderer, frame);
     await renderer.flushStats();
     const stats = renderer.getStats();
     expect(stats.drawn).toBe(3);

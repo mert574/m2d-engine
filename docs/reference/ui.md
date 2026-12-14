@@ -385,7 +385,7 @@ A steppable row keeps faint chevrons either side of its value; they brighten wit
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `expanded` | `false` | Collapsed is a pill with frame rate and frame time; expanded adds primitives, draw calls, per-call ratio, state changes, sprites, text and shapes |
+| `expanded` | `false` | Collapsed is a pill with frame rate and frame time; expanded adds primitives, draw calls, per-call ratio, state changes, sprites, text, shapes and the world's GPU time |
 | `graph` | `true` | Draw the frame-time trace when expanded |
 | `visible` | `true` | |
 

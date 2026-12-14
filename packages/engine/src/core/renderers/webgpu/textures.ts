@@ -273,6 +273,7 @@ export class TextureCache3D {
         ]
       });
       const pass = encoder.beginRenderPass({
+        ...this.sources.gpu.pass('mipmaps'),
         colorAttachments: [{
           view: texture.createView({ baseMipLevel: level, mipLevelCount: 1 }),
           loadOp: 'clear', storeOp: 'store'

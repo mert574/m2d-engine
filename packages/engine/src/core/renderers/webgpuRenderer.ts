@@ -127,7 +127,7 @@ interface StagingSlot {
   buffer: GPUBuffer | null;
   size: number;
   pending: boolean;
-  layout?: { passCount: number; viewCount: number; indexCounts: number[]; argsBytes: number };
+  layout?: { passCount: number; viewCount: number; indexCounts: number[] };
 }
 
 /** A recorded pass: the bundle and what it was recorded over. */
@@ -189,8 +189,7 @@ type PassEncoder = GPURenderPassEncoder | GPURenderBundleEncoder;
  *
  * **Statistics.** How many instances each pass drew is decided on the GPU,
  * so `stats.drawn`, `casters` and `triangles` come back a frame late
- * through a staging buffer, and `gpuMs` — the cull pass to the composite —
- * where the adapter has `timestamp-query`.
+ * through a staging buffer, and only while someone asks for GPU times.
  *
  * **The HUD.** A canvas holds one context, so the UI pass cannot share this
  * renderer's canvas. The renderer makes a second canvas, laid exactly over
@@ -229,10 +228,10 @@ const CASCADE_LAMBDA = 0.6;
 /** The 3D renderer's statistics, over the base set. */
 export interface Stats3D extends RendererStats {
   instances: number;
-  drawn: number;
-  casters: number;
-  triangles: number;
-  gpuMs: number;
+  /** What the GPU's cull kept. Null while nobody asks for GPU times. */
+  drawn: number | null;
+  casters: number | null;
+  triangles: number | null;
 }
 
 export class WebGPURenderer extends BaseRenderer {
@@ -317,9 +316,6 @@ export class WebGPURenderer extends BaseRenderer {
   remapBuffer: GPUBuffer | null;
   remapCapacity: number;
   staging: StagingSlot[];
-  querySet: GPUQuerySet | null;
-  timeBuffer: GPUBuffer | null;
-  hasTimestamps: boolean;
   geometryCache: WeakMap<Geometry3D, GpuGeometry>;
   materialUniforms: WeakMap<Material3D, GPUBuffer>;
   morphBuffers: WeakMap<Geometry3D, GPUBuffer[]>;
@@ -460,10 +456,7 @@ export class WebGPURenderer extends BaseRenderer {
     this.remapCapacity = 0;
     /** Staging buffers the statistics read back through; a few, so a frame never waits on a map. */
     this.staging = [];
-    this.querySet = null;
-    this.timeBuffer = null;
-    this.hasTimestamps = false;
-    Object.assign(this.stats, { instances: 0, drawn: 0, casters: 0, triangles: 0, gpuMs: 0 });
+    Object.assign(this.stats, { instances: 0, drawn: null, casters: null, triangles: null });
     /** @type {WeakMap<object, {positions: GPUBuffer, normals: GPUBuffer, uvs: GPUBuffer, index: GPUBuffer, count: number, format: GPUIndexFormat}>} */
     this.geometryCache = new WeakMap();
     /**
@@ -710,13 +703,6 @@ export class WebGPURenderer extends BaseRenderer {
     });
     if (!device.features.has('indirect-first-instance')) {
       throw new Error('M2D: the WebGPU adapter lacks indirect-first-instance, which the 3D renderer draws with');
-    }
-    this.hasTimestamps = device.features.has('timestamp-query');
-    if (this.hasTimestamps) {
-      this.querySet = device.createQuerySet({ label: 'frame time', type: 'timestamp', count: 2 });
-      this.timeBuffer = device.createBuffer({
-        label: 'frame time', size: 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC
-      });
     }
     this.#ensureRemapBuffer(256);
     this.#ensureGroupBuffers(1, 16);
@@ -1029,11 +1015,10 @@ export class WebGPURenderer extends BaseRenderer {
     this.jointBuffer?.destroy();
     this.jointBuffer = null;
     this.jointCapacity = 0;
-    for (const buffer of [this.cullParams, this.groupStartsBuffer, this.groupLodBuffer, this.argsBuffer, this.remapBuffer, this.timeBuffer, this.particleUniform]) buffer?.destroy();
+    for (const buffer of [this.cullParams, this.groupStartsBuffer, this.groupLodBuffer, this.argsBuffer, this.remapBuffer, this.particleUniform]) buffer?.destroy();
     for (const slot of this.staging) slot.buffer?.destroy();
     this.staging = [];
-    this.querySet?.destroy();
-    this.querySet = this.timeBuffer = null;
+    this.#sources.gpu.release();
     this.cullParams = this.groupStartsBuffer = this.groupLodBuffer = this.argsBuffer = this.remapBuffer = this.cullBindGroup = null;
     this.groupStartsCapacity = this.argsCapacity = this.remapCapacity = 0;
     this.batchCache = new WeakMap();
@@ -1072,12 +1057,20 @@ export class WebGPURenderer extends BaseRenderer {
 
   override beginGpuFrame(frame: number): void {
     super.beginGpuFrame(frame);
+    if (this.gpuTiming && this.device) this.#sources.gpu.begin(this.device);
+    else this.#sources.gpu.release();
     this.uiBackend?.beginGpuFrame(frame);
   }
 
   override endGpuFrame(): void {
-    if (this.gpuTiming) this.reportGpuTimes(this.gpuFrame, 'unavailable');
+    if (this.gpuTiming) this.#reportWhenTimed(this.gpuFrame);
     this.uiBackend?.endGpuFrame();
+  }
+
+  async #reportWhenTimed(frame: number): Promise<void> {
+    const times = await this.#sources.gpu.end();
+    const destroyed = !this.device;
+    if (!destroyed) this.reportGpuTimes(frame, times);
   }
 
   // === The frame ===
@@ -1121,14 +1114,15 @@ export class WebGPURenderer extends BaseRenderer {
     const { commands, stats } = profiler.measure(zones.encode, () => this.#encodeFrame(frame, shadows, layout));
     profiler.measure(zones.submit, () => device.queue.submit([commands]));
     for (let i = 1; i < this.views.length; i++) {
-      const viewCommands = profiler.measure(zones.encode, () => this.#encodeSideView(frame, shadows, layout, i));
+      const viewCommands = profiler.measure(zones.encode, () => (
+        this.#sources.gpu.group('other views', () => this.#encodeSideView(frame, shadows, layout, i))
+      ));
       profiler.measure(zones.submit, () => device.queue.submit([viewCommands]));
     }
     this.#healIfDiscarded(device);
 
     if (stats) this.#readStats(stats);
-    // What the cull decided last frame is the best answer this frame has.
-    this.stats.primitives = this.stats.drawn;
+    this.stats.primitives = this.stats.instances;
     this.#keepPreviousCameras(frame);
     this.frameCounter++;
   }
@@ -1184,20 +1178,14 @@ export class WebGPURenderer extends BaseRenderer {
     }
     this.#encodeCull(encoder, primary, layout);
     this.#encodeShadows(encoder, primary, shadows, layout);
-    this.#renderView(encoder, frame, primary, frame.camera, 0, layout, {
-      rect: primary.rect,
-      timestampWrites: this.hasTimestamps ? { querySet: this.querySet!, endOfPassWriteIndex: 1 } : undefined
-    });
+    this.#renderView(encoder, frame, primary, frame.camera, 0, layout);
     this.currentTexture = primary.currentTexture;
-    const stats = this.#stageStats(encoder, layout);
+    const stats = this.gpuTiming ? this.#stageStats(encoder, layout) : this.#forgetStats();
     return { commands: encoder.finish(), stats };
   }
 
   #encodeCull(encoder: GPUCommandEncoder, primary: View3D, layout: Layout): void {
-    const pass = encoder.beginComputePass({
-      label: 'cull',
-      ...(this.hasTimestamps && { timestampWrites: { querySet: this.querySet!, beginningOfPassWriteIndex: 0 } })
-    });
+    const pass = encoder.beginComputePass({ label: 'cull', ...this.#sources.gpu.pass('cull') });
     pass.setPipeline(this.cullPipeline!);
     pass.setBindGroup(0, this.cullSceneBindGroup);
     pass.setBindGroup(1, this.cullBindGroup);
@@ -1220,6 +1208,7 @@ export class WebGPURenderer extends BaseRenderer {
       this.#write(this.shadowPassUniforms[i]!, 0, matrix);
       const pass = encoder.beginRenderPass({
         label: 'shadow',
+        ...this.#sources.gpu.pass(`${kind} shadows`),
         colorAttachments: [],
         depthStencilAttachment: { view, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' }
       });
@@ -1234,10 +1223,10 @@ export class WebGPURenderer extends BaseRenderer {
     const camera = view.camera ?? frame.camera;
     this.#writeFrameUniform(frame, shadows, view, camera);
     const encoder = this.device!.createCommandEncoder({ label: 'view' });
-    const clusters = encoder.beginComputePass({ label: 'view clusters' });
+    const clusters = encoder.beginComputePass({ label: 'view clusters', ...this.#sources.gpu.pass('cull') });
     this.#dispatchClusters(clusters, view);
     clusters.end();
-    this.#renderView(encoder, frame, view, camera, index, layout, { rect: view.rect! });
+    this.#renderView(encoder, frame, view, camera, index, layout);
     return encoder.finish();
   }
 
@@ -1270,10 +1259,11 @@ export class WebGPURenderer extends BaseRenderer {
   }
 
   /** One view's main pass and post stack, into its canvas. */
-  #renderView(encoder: GPUCommandEncoder, frame: Frame3D, view: View3D, camera: RenderCamera, passIndex: number, layout: Layout, { rect = null, timestampWrites = undefined }: { rect?: number[] | null; timestampWrites?: GPURenderPassTimestampWrites | undefined } = {}) {
+  #renderView(encoder: GPUCommandEncoder, frame: Frame3D, view: View3D, camera: RenderCamera, passIndex: number, layout: Layout) {
     const resolves = view.post.attachments;
     const pass = encoder.beginRenderPass({
       label: 'main',
+      ...this.#sources.gpu.pass('main'),
       colorAttachments: view.colorViews.map((target, i) => ({
         view: target,
         resolveTarget: resolves[i],
@@ -1330,8 +1320,7 @@ export class WebGPURenderer extends BaseRenderer {
       lut: (post.grade?.lut ?? null) as LutImage | null,
       bloomScatter: frame.bloom?.scatter ?? 0.75,
       filter: this.worldFilter,
-      rect,
-      timestampWrites
+      rect: view.rect
     });
   }
 
@@ -1457,13 +1446,15 @@ export class WebGPURenderer extends BaseRenderer {
     return gpu.buffer;
   }
 
-  /**
-   * Queue the frame's indirect arguments (and timestamps) into a free
-   * staging buffer, to be read once the GPU is done with them.
-   */
+  #forgetStats(): null {
+    this.stats.drawn = this.stats.casters = this.stats.triangles = null;
+    return null;
+  }
+
+  /** Copy the cull's indirect arguments into a free staging buffer, to be read once the GPU is done with them. */
   #stageStats(encoder: GPUCommandEncoder, layout: Layout): StagingSlot | null {
     const argsBytes = layout.passCount * layout.groups.length * ARGS_BYTES;
-    const size = Math.max(4, argsBytes) + 16;
+    const size = Math.max(4, argsBytes);
     let slot = this.staging.find((s) => !s.pending && s.size >= size);
     if (!slot) {
       if (this.staging.filter((s) => !s.pending).length >= 3) return null;
@@ -1476,21 +1467,17 @@ export class WebGPURenderer extends BaseRenderer {
       slot.size = size;
     }
     if (argsBytes) encoder.copyBufferToBuffer(this.argsBuffer!, 0, slot.buffer!, 0, argsBytes);
-    if (this.hasTimestamps) {
-      encoder.resolveQuerySet(this.querySet!, 0, 2, this.timeBuffer!, 0);
-      encoder.copyBufferToBuffer(this.timeBuffer!, 0, slot.buffer!, Math.max(4, argsBytes), 16);
-    }
     slot.pending = true;
     slot.layout = {
       passCount: layout.passCount, viewCount: this.views.length,
-      indexCounts: layout.groups.map((g) => g.gpu.count), argsBytes
+      indexCounts: layout.groups.map((g) => g.gpu.count)
     };
     return slot;
   }
 
   /** Read a staged frame's statistics when the GPU has finished with them. */
   #readStats(slot: StagingSlot) {
-    const { passCount, viewCount, indexCounts, argsBytes } = slot.layout!;
+    const { passCount, viewCount, indexCounts } = slot.layout!;
     const buffer = slot.buffer!;
     const promise = buffer.mapAsync(GPUMapMode.READ).then(() => {
       // The renderer may have been destroyed while the map was pending.
@@ -1507,13 +1494,8 @@ export class WebGPURenderer extends BaseRenderer {
           else if (p >= viewCount) casters += count;
         }
       }
-      if (this.hasTimestamps) {
-        const o = Math.max(4, argsBytes);
-        const t0 = view.getBigUint64(o, true);
-        const t1 = view.getBigUint64(o + 8, true);
-        if (t1 > t0) this.stats.gpuMs = Number(t1 - t0) / 1e6;
-      }
       buffer.unmap();
+      if (!this.gpuTiming) return;
       this.stats.drawn = drawn;
       this.stats.casters = casters;
       this.stats.triangles = Math.round(triangles);
@@ -1521,7 +1503,7 @@ export class WebGPURenderer extends BaseRenderer {
     this.statsPending = promise;
   }
 
-  /** Resolves when the statistics of the frame most recently drawn have been read. For tests. */
+  /** Resolves when the statistics of the last frame drawn for an asker have been read. For tests. */
   async flushStats() {
     await this.device?.queue.onSubmittedWorkDone();
     await this.statsPending;

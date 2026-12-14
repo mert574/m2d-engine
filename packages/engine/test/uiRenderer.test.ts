@@ -527,6 +527,23 @@ describe('UI widgets', () => {
       expect(texts).toContain('2');
     });
 
+    it('shows the world\'s GPU time when expanded, and says so when there is none', () => {
+      const stats = attach(new PerformanceStats({ x: 10, y: 10, expanded: true, graph: false }));
+      const shown = () => {
+        backend.reset();
+        stats.draw();
+        const texts = backend.optionsFor('drawText').map((call) => call.text);
+        return texts[texts.indexOf('gpu') + 1];
+      };
+      const answer = { frame: 1, clock: backend.gpuClock };
+      expect(shown()).toBe('—');
+      stats.addGpuFrame({ ...answer, times: { totalMs: 3.456, spans: [] } });
+      stats.addGpuFrame({ ...answer, clock: 'another', times: { totalMs: 9, spans: [] } });
+      expect(shown()).toBe('3.46 ms');
+      stats.addGpuFrame({ ...answer, times: 'unavailable' });
+      expect(shown()).toBe('unavailable');
+    });
+
     it('is set in the theme mono face, so columns line up', () => {
       attach(new PerformanceStats({ x: 10, y: 10 })).draw();
 

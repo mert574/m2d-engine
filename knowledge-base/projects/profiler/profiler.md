@@ -309,4 +309,14 @@ Counters in `webgl/sources.ts`, `webgpu/sources.ts` and `engineSources.ts`, test
 - **A dropped draw list remembers why** until its pass records again.
 - **A streamed model lands between frames**, where nothing is recorded, so the next frame counts it.
 
+### Phase 5, 3D GPU spans (14 Dec 2026)
+
+`webgpu/gpuTimer.ts` (tested in `test/gpuTimer.test.ts` without a GPU and `test/gpu/webgpu.timing.test.ts`). Decisions a later phase meets:
+
+- **Every pass has its own pair of timestamps**, spread into its descriptor by `sources.gpu.pass(name)`. Passes of one name are one span. The test reads the descriptors, so a new pass without a name fails it.
+- **A span and the total are busy time**, the union of their passes. First start to last end would count the GPU waiting for the CPU between submits.
+- **Query set and buffers go when nobody asks.** The statistics readback goes with them, so `drawn`, `casters` and `triangles` are `null` then, and `primitives` is the instance count.
+- **`gpuMs` is gone from the statistics.** The readout is an asker and shows the answer.
+- A pass the GPU left unstamped makes the frame "unavailable".
+
 Related: [[3d]], [[upscaling]], [[working-style]], [[code-style]]

@@ -57,7 +57,6 @@ interface DrawOptions {
   loadOp?: GPULoadOp;
   rect?: readonly number[] | null;
   blendConstant?: number | null;
-  timestampWrites?: GPURenderPassTimestampWrites | undefined;
 }
 
 /**
@@ -330,10 +329,10 @@ export class PostPass {
     return group;
   }
 
-  #draw(encoder: GPUCommandEncoder, pipeline: GPURenderPipeline, target: GPUTextureView, sceneBindGroup: GPUBindGroup, group: GPUBindGroup, { loadOp = 'clear', rect = null, blendConstant = null, timestampWrites = undefined }: DrawOptions = {}) {
+  #draw(stage: string, encoder: GPUCommandEncoder, pipeline: GPURenderPipeline, target: GPUTextureView, sceneBindGroup: GPUBindGroup, group: GPUBindGroup, { loadOp = 'clear', rect = null, blendConstant = null }: DrawOptions = {}) {
     const pass = encoder.beginRenderPass({
-      colorAttachments: [{ view: target, loadOp, storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }],
-      ...(timestampWrites && { timestampWrites })
+      ...this.shared.sources.gpu.pass(stage),
+      colorAttachments: [{ view: target, loadOp, storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 1 } }]
     });
     // The content rectangle: the rest of the canvas stays the clear's black,
     // which is the letterbox.
@@ -346,18 +345,8 @@ export class PostPass {
     pass.end();
   }
 
-  /**
-   * Run the stack onto `target`.
-   * @param {object} options
-   * @param {object} options.effects - Which stages run: `ao`, `taa`, `dof`, `motionBlur`, `autoExposure`, `bloom`
-   * @param {object|null} [options.lut] - A grading LUT image, or null
-   * @param {number} [options.bloomScatter] - How far bloom spreads: each upsample's blend toward the wider level
-   * @param {'linear'|'nearest'} [options.filter] - How the world is upscaled to the canvas
-   * @param {number[]|null} [options.rect] - The content rectangle in canvas pixels
-   * `timestampWrites` stamps the last pass, the composite. Returns the
-   * draw calls issued.
-   */
-  run(encoder: GPUCommandEncoder, sceneBindGroup: GPUBindGroup, target: GPUTextureView, { effects, lut = null, bloomScatter = 0.75, filter = 'linear', rect = null, timestampWrites = undefined }: {
+  /** Run the stack onto `target`. Returns the draw calls issued. */
+  run(encoder: GPUCommandEncoder, sceneBindGroup: GPUBindGroup, target: GPUTextureView, { effects, lut = null, bloomScatter = 0.75, filter = 'linear', rect = null }: {
     effects: PostEffects;
     lut?: LutImage | null;
     /** How far bloom spreads: each upsample's blend toward the wider level. */
@@ -366,50 +355,49 @@ export class PostPass {
     filter?: 'linear' | 'nearest';
     /** The content rectangle in canvas pixels. */
     rect?: readonly number[] | null;
-    timestampWrites?: GPURenderPassTimestampWrites;
   }): number {
     const p = this.shared.pipelines;
     const v = this.views;
     let draws = 0;
-    const draw = (pipeline: GPURenderPipeline, out: GPUTextureView, views: GPUTextureView[], options?: DrawOptions) => {
-      this.#draw(encoder, pipeline, out, sceneBindGroup, this.#group(views), options);
+    const draw = (stage: string, pipeline: GPURenderPipeline, out: GPUTextureView, views: GPUTextureView[], options?: DrawOptions) => {
+      this.#draw(stage, encoder, pipeline, out, sceneBindGroup, this.#group(views), options);
       draws++;
     };
 
     if (effects.ao) {
-      draw(p.ao, v.aoRaw, [v.normalDepth]);
-      draw(p.aoBlur, v.ao, [v.aoRaw, v.normalDepth]);
+      draw('ambient occlusion', p.ao, v.aoRaw, [v.normalDepth]);
+      draw('ambient occlusion', p.aoBlur, v.ao, [v.aoRaw, v.normalDepth]);
     }
-    draw(p.resolve, v.lit, [v.direct, v.indirect, v.ao, v.normalDepth]);
+    draw('resolve', p.resolve, v.lit, [v.direct, v.indirect, v.ao, v.normalDepth]);
     let current = v.lit;
 
     if (effects.taa) {
       const [write, read] = this.frameIndex % 2 ? [v.historyA, v.historyB] : [v.historyB, v.historyA];
-      draw(p.taa, write, [current, this.historyValid ? read : current, v.velocity]);
+      draw('anti-aliasing', p.taa, write, [current, this.historyValid ? read : current, v.velocity]);
       current = write;
       this.historyValid = true;
     } else {
       this.historyValid = false;
     }
     if (effects.dof) {
-      draw(p.dofDown, v.dofHalf, [current, v.normalDepth]);
-      draw(p.dofTile, v.dofTiles, [v.dofHalf]);
-      draw(p.dofDilate, v.dofTilesDilated, [v.dofTiles]);
-      draw(p.dofFar, v.dofFar, [v.dofHalf]);
-      draw(p.dofNear, v.dofNear, [v.dofHalf, v.dofTilesDilated]);
-      draw(p.dofCombine, v.dof, [current, v.normalDepth, v.dofFar, v.dofNear]);
+      draw('depth of field', p.dofDown, v.dofHalf, [current, v.normalDepth]);
+      draw('depth of field', p.dofTile, v.dofTiles, [v.dofHalf]);
+      draw('depth of field', p.dofDilate, v.dofTilesDilated, [v.dofTiles]);
+      draw('depth of field', p.dofFar, v.dofFar, [v.dofHalf]);
+      draw('depth of field', p.dofNear, v.dofNear, [v.dofHalf, v.dofTilesDilated]);
+      draw('depth of field', p.dofCombine, v.dof, [current, v.normalDepth, v.dofFar, v.dofNear]);
       current = v.dof;
     }
     if (effects.motionBlur) {
-      draw(p.motionBlur, v.motion, [current, v.velocity]);
+      draw('motion blur', p.motionBlur, v.motion, [current, v.velocity]);
       current = v.motion;
     }
 
     let exposureView = this.exposureViews[this.exposureIndex]!;
     if (effects.autoExposure) {
       const next = 1 - this.exposureIndex;
-      draw(p.luminance, this.lumView, [current]);
-      draw(p.adapt, this.exposureViews[next]!, [this.lumView, exposureView]);
+      draw('exposure', p.luminance, this.lumView, [current]);
+      draw('exposure', p.adapt, this.exposureViews[next]!, [this.lumView, exposureView]);
       this.exposureIndex = next;
       exposureView = this.exposureViews[next]!;
     }
@@ -418,17 +406,17 @@ export class PostPass {
     let bloomView = this.shared.blackView;
     if (effects.bloom && levels.length) {
       const scatter = Math.min(0.95, Math.max(0.05, bloomScatter));
-      draw(p.prefilter, levels[0]!.view, [current, exposureView]);
-      for (let i = 1; i < levels.length; i++) draw(p.downsample, levels[i]!.view, [levels[i - 1]!.view]);
+      draw('bloom', p.prefilter, levels[0]!.view, [current, exposureView]);
+      for (let i = 1; i < levels.length; i++) draw('bloom', p.downsample, levels[i]!.view, [levels[i - 1]!.view]);
       for (let i = levels.length - 1; i > 0; i--) {
-        draw(p.upsample, levels[i - 1]!.view, [levels[i]!.view], { loadOp: 'load', blendConstant: scatter });
+        draw('bloom', p.upsample, levels[i - 1]!.view, [levels[i]!.view], { loadOp: 'load', blendConstant: scatter });
       }
       bloomView = levels[0]!.view;
     }
 
     const sampler = filter === 'nearest' ? this.shared.nearestSampler : this.shared.sampler;
-    this.#draw(encoder, p.composite, target, sceneBindGroup,
-      this.#group([current, exposureView, bloomView, this.#lut(lut)], sampler), { rect, timestampWrites });
+    this.#draw('composite', encoder, p.composite, target, sceneBindGroup,
+      this.#group([current, exposureView, bloomView, this.#lut(lut)], sampler), { rect });
     draws++;
     this.frameIndex++;
     return draws;

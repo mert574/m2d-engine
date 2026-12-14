@@ -146,6 +146,7 @@ export class Environment {
 
   #draw(encoder: GPUCommandEncoder, pipeline: GPURenderPipeline, view: GPUTextureView, sceneBindGroup: GPUBindGroup, bakeGroup: GPUBindGroup) {
     const pass = encoder.beginRenderPass({
+      ...this.sources.gpu.pass('environment bake'),
       colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store' }]
     });
     pass.setPipeline(pipeline);

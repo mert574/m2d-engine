@@ -2,7 +2,7 @@
 
 `game.profiler` records what each frame spent its time on. Sources write to it: the engine, the renderers and your own code. Tools read it through `snapshot()`. It is off by default and keeps only the length of the last frames while off.
 
-The engine registers [zones](#the-engine-s-zones) for every phase of the frame and [counters](#the-engine-s-counters) for what makes one expensive. Both renderers answer `'unavailable'` for GPU time.
+The engine registers [zones](#the-engine-s-zones) for every phase of the frame and [counters](#the-engine-s-counters) for what makes one expensive. The 3D renderer times [each pass](#_3d-spans) on the GPU. The 2D renderer answers `'unavailable'`.
 
 ## Recording
 
@@ -133,7 +133,23 @@ const reader = {
 game.renderer.gpuAskers.add(reader);
 ```
 
-An answer is for one frame on one clock and can arrive several frames later. The profiler adds it to the frame it was measured in, and drops it when that frame has left the recording. A 3D game has two clocks, `webgpu` for the world and `webgl2` for the HUD, and their times do not compare. `times` is `{ totalMs, spans }`, or `'unavailable'` when the browser cannot measure.
+An answer is for one frame on one clock and can arrive several frames later. The profiler adds it to the frame it was measured in, and drops it when that frame has left the recording. A 3D game has two clocks, `webgpu` for the world and `webgl2` for the HUD, and their times do not compare. `times` is `{ totalMs, spans }`, or `'unavailable'` when the browser cannot measure. Some browsers round GPU times to 0.1 ms, so a short span can read 0.
+
+`totalMs` is the time in which at least one span was running. Spans can overlap, so it can be less than their sum.
+
+### 3D spans
+
+| Span | Covers |
+| --- | --- |
+| `mipmaps` | Smaller copies of images seen for the first time |
+| `environment bake` | The sky's light, when the sky changed |
+| `cull` | Choosing what each pass draws, and which lights reach where |
+| `sun shadows`, `spot shadows`, `point shadows` | The shadow maps drawn this frame |
+| `main` | The sky, every mesh and the particles |
+| `ambient occlusion`, `resolve`, `anti-aliasing`, `depth of field`, `motion blur`, `exposure`, `bloom`, `composite` | Each post stage that ran. `resolve` joins the light and adds fog. `composite` is the last step, onto the canvas |
+| `other views` | Everything drawn for the [views](./engine-options) beyond the first |
+
+A frame that drew no world answers with no spans.
 
 ## The snapshot
 

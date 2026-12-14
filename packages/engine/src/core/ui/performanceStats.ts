@@ -3,7 +3,7 @@ import type { UIElementOptions } from './uiElement.ts';
 import type { TextAlign } from './text.ts';
 import type { Stats3D } from '../renderers/webgpuRenderer.ts';
 import type { NetClient } from '../../net/client.ts';
-import type { GpuAsker } from '../profiler/profiler.ts';
+import type { GpuAsker, GpuFrame, GpuTimes } from '../profiler/profiler.ts';
 
 /**
  * A world position as the readout shows it and `teleport` takes it back:
@@ -34,7 +34,7 @@ const NET_ROWS: Array<[label: string, read: (net: NetClient) => string]> = [
  * A counter's label, and how to read it. A 2D renderer's rows read only the
  * counts every renderer keeps.
  */
-type StatRow = [label: string, read: (stats: Stats3D) => string | number];
+type StatRow = [label: string, read: (stats: Stats3D) => string | number | null];
 
 /** Rows shown when expanded: label, and how to read it off the stats. */
 const DETAIL_ROWS: StatRow[] = [
@@ -50,8 +50,7 @@ const DETAIL_ROWS: StatRow[] = [
 
 /**
  * Rows for a 3D renderer, whose counts the GPU decides: instances
- * submitted, drawn after culling, shadow casters, triangles drawn, and
- * the GPU's own frame time where the adapter reports it.
+ * submitted, drawn after culling, shadow casters and triangles drawn.
  */
 const DETAIL_ROWS_3D: StatRow[] = [
   ['instances', (s) => s.instances],
@@ -59,8 +58,7 @@ const DETAIL_ROWS_3D: StatRow[] = [
   ['casters', (s) => s.casters],
   ['triangles', (s) => s.triangles],
   ['draw calls', (s) => s.drawCalls],
-  ['state chg', (s) => s.stateChanges],
-  ['gpu', (s) => (s.gpuMs > 0 ? `${s.gpuMs.toFixed(2)} ms` : '—')]
+  ['state chg', (s) => s.stateChanges]
 ];
 
 export interface PerformanceStatsOptions extends UIElementOptions {
@@ -83,6 +81,7 @@ export class PerformanceStats extends UIElement implements GpuAsker {
   labelWidth: number;
   panelWidth: number;
   graphHeight: number;
+  #gpuTimes: GpuTimes | 'unavailable' | null = null;
 
   constructor(options: PerformanceStatsOptions = {}) {
     super({ pivot: 'top-left', ...options });
@@ -100,8 +99,14 @@ export class PerformanceStats extends UIElement implements GpuAsker {
     return this.visible && this.expanded;
   }
 
+  /** The world's time. A 3D game's HUD answers on a clock of its own. */
+  addGpuFrame({ clock, times }: GpuFrame): void {
+    if (clock === this.game?.renderer.gpuClock) this.#gpuTimes = times;
+  }
+
   toggle(): boolean {
     this.expanded = !this.expanded;
+    this.#gpuTimes = null;
     return this.expanded;
   }
 
@@ -111,7 +116,8 @@ export class PerformanceStats extends UIElement implements GpuAsker {
 
   /** The rows for the renderer in use: a 3D renderer counts differently. */
   get rows(): StatRow[] {
-    return this.game?.renderer?.dimensions === 3 ? DETAIL_ROWS_3D : DETAIL_ROWS;
+    const rows = this.game?.renderer?.dimensions === 3 ? DETAIL_ROWS_3D : DETAIL_ROWS;
+    return [...rows, ['gpu', () => gpuText(this.#gpuTimes)]];
   }
 
   /** The player's position line, when it is asked for and there is a player. */
@@ -251,6 +257,12 @@ function frameMs(fps: number): string {
   return fps > 0 ? (1000 / fps).toFixed(1) : '--';
 }
 
-function format(value: string | number): string {
+function gpuText(times: GpuTimes | 'unavailable' | null): string {
+  if (times === null) return '—';
+  return times === 'unavailable' ? times : `${times.totalMs.toFixed(2)} ms`;
+}
+
+function format(value: string | number | null): string {
+  if (value === null) return '—';
   return typeof value === 'number' ? value.toLocaleString() : String(value);
 }
