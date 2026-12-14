@@ -99,7 +99,9 @@ game.commands.register('give', {
 
 `io` has `print`, `warn`, `error` and `clear`, so a command's output lands in the scrollback it was typed into. A command that throws is reported as an error line, not a crash. Arguments are split on whitespace with double quotes honoured (`echo "two words"`).
 
-Built-ins: `help [name]`, `find <text>`, `cvars [filter]`, `set`, `toggle`, `reset`, `echo`, `clear`, `scene <name>`, `scenes`, `entities`, `noclip`, `teleport`, `net`.
+Built-ins: `help [name]`, `find <text>`, `cvars [filter]`, `set`, `toggle`, `reset`, `echo`, `clear`, `scene <name>`, `scenes`, `entities`, `noclip`, `teleport`, `net`, `prof_print`.
+
+`prof_print` prints what the [profiler](./profiler) recorded: CPU and GPU time, counts and the slowest classes.
 
 `net` prints the connection: who, how fast, how far behind and how often corrected.
 

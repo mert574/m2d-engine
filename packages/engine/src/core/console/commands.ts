@@ -19,6 +19,7 @@
  * while both follow the naming conventions.
  */
 
+import { profileReport } from '../profiler/report.ts';
 import { positionText } from '../ui/performanceStats.ts';
 import type { CVarEntry, CVarRegistry, CVarValue } from './cvars.ts';
 import type { Entity } from '../entity.ts';
@@ -213,6 +214,20 @@ export function registerBuiltins(commands: CommandRegistry, game: M2D): void {
       io.print(`traffic     in ${kb(stats.bytesIn)} (${(stats.inRate / 1024).toFixed(1)} KB/s) · out ${kb(stats.bytesOut)} (${(stats.outRate / 1024).toFixed(1)} KB/s)`);
       io.print(`messages    ${stats.messagesIn} in · ${stats.messagesOut} out · ${stats.hidden} hidden by interest`);
       void args;
+    }
+  });
+
+  commands.register('prof_print', {
+    description: 'Print what the recorded frames spent their time on; set prof 1 or 2 first',
+    run(_args, io) {
+      const { profiler } = game;
+      if (profiler.level === 0) {
+        io.print("nothing is recorded. Type 'prof 1', or 'prof 2' for the cost of each class, play a little, then 'prof_print'");
+        return;
+      }
+      const lines = profileReport(profiler.snapshot());
+      if (!lines.length) io.print('no frame is recorded yet');
+      for (const line of lines) io.print(line);
     }
   });
 

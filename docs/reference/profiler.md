@@ -6,11 +6,24 @@ The engine registers [zones](#the-engine-s-zones) for every phase of the frame a
 
 ## Recording
 
+In any game with the [developer console](./console), open it with the backquote key:
+
+1. Type `prof 1`, or `prof 2` for the cost of each class.
+2. Close it and play for a few seconds.
+3. Open it and type `prof_print`. The report is longer than the console: scroll it with the wheel or PageUp.
+4. Type `prof 0` to stop.
+
+`prof_print` averages the recorded frames, the last 300. It lists CPU zones under the one they are in, the slowest first, then GPU times, counts and the slowest classes. Anything under 0.005 ms is left out. The last frames include drawing the console, under `overlays`.
+
+From code:
+
 ```ts
-game.profiler.level = 1;        // or `prof 1` in the console
+game.profiler.level = 1;
 // play for a while
 console.log(JSON.stringify(game.profiler.snapshot()));
 ```
+
+`game` is the instance your page created. It is not a global, so the browser's own console sees it only when the page puts it on `window`.
 
 | Level | Records |
 | --- | --- |

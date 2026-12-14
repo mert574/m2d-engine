@@ -520,7 +520,8 @@ export class Profiler implements GpuAsker {
 
   #closeZones(depth: number, now: number): void {
     const ring = this.#ring!;
-    const at = now - ring.starts[this.#slot]!;
+    // Rounded as the starts are, or a zone shorter than the rounding ends before it began.
+    const at = Math.fround(now - ring.starts[this.#slot]!);
     while (this.#depth > depth) {
       const place = this.#openPlaces[--this.#depth]!;
       if (place !== NO_ROOM) ring.zoneMs[place] = at - ring.zoneStarts[place]!;

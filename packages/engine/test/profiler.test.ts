@@ -1,6 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Profiler } from '../src/core/profiler/profiler.ts';
-import type { ProfilerLevel, ProfilerOptions, ProfileSnapshot } from '../src/core/profiler/profiler.ts';
+import type { GpuTimes, ProfilerLevel, ProfilerOptions, ProfileSnapshot } from '../src/core/profiler/profiler.ts';
+import { profileReport } from '../src/core/profiler/report.ts';
 import { compareSamples, summarize } from '../src/core/profiler/summary.ts';
 import { CVarRegistry } from '../src/core/console/cvars.ts';
 import { M2D } from '../src/core/m2d.ts';
@@ -158,7 +159,64 @@ describe('frames', () => {
   });
 });
 
+describe('the report', () => {
+  it('averages the frames: zones inside their parent by cost, GPU spans, counts and rows', () => {
+    const profiler = recording();
+    const [draw, batch, idle, tick] = [profiler.zone('draw'), profiler.zone('batch'), profiler.zone('idle'), profiler.zone('tick')];
+    const uploads = profiler.counter('uploads', { unit: 'bytes' });
+    profiler.counter('never');
+    const classes = profiler.table('draw: actors', { unit: 'ms' });
+    const gpu: Array<GpuTimes | 'unavailable'> = [{ totalMs: 4, spans: [{ name: 'UI', start: null, ms: 1 }, { name: 'world', start: null, ms: 3 }] }, 'unavailable'];
+    for (const times of gpu) {
+      frame(profiler, 16, () => {
+        profiler.measure(tick, () => wait(1));
+        profiler.measure(idle, () => {});
+        profiler.measure(draw, () => {
+          for (let i = 0; i < 3; i++) profiler.measure(batch, () => wait(1));
+        });
+        profiler.count(uploads, 2048);
+        profiler.addRow(classes, 'Hedge', 2, 160);
+        profiler.addGpuFrame({ frame: profiler.frame, clock: 'webgl2', times });
+      });
+    }
+    expect(profileReport(profiler.snapshot())).toEqual([
+      '2 frames, 16.00 ms long (median), 16.00 ms (95th percentile)',
+      'CPU 4.00 ms a frame',
+      '  draw 3.00 ms',
+      '    batch 3.00 ms (3 calls)',
+      '  tick 1.00 ms',
+      'GPU (webgl2) 4.00 ms a frame',
+      '  world 3.00 ms',
+      '  UI 1.00 ms',
+      'Counts a frame',
+      '  uploads 2.0 KB',
+      'Slowest by name',
+      '  Hedge, draw: actors 2.00 ms (160 calls)'
+    ]);
+  });
+
+  it('says when a clock measured nothing, and is empty without frames', () => {
+    const profiler = recording();
+    expect(profileReport(profiler.snapshot())).toEqual([]);
+    frame(profiler, 16, () => profiler.addGpuFrame({ frame: profiler.frame, clock: 'webgl2', times: 'unavailable' }));
+    expect(profileReport(profiler.snapshot())).toContain('GPU (webgl2) unavailable');
+  });
+});
+
 describe('zones', () => {
+  it('never take less than no time, wherever the clock stands', () => {
+    const profiler = recording();
+    const zone = profiler.zone('instant');
+    for (let i = 0; i < 50; i++) {
+      frame(profiler, 16, () => {
+        wait(i / 10);
+        profiler.begin(zone);
+        profiler.end(zone);
+      });
+    }
+    expect(new Set(profiler.snapshot().frames.map(({ zones }) => zones[0]!.ms))).toEqual(new Set([0]));
+  });
+
   it('nest, and keep the order they began in', () => {
     const profiler = recording();
     const [simulation, physics, draw] = ['simulation', 'physics', 'draw'].map((name) => profiler.zone(name)) as
@@ -580,6 +638,24 @@ describe('in a game', () => {
     expect(sequence.at(-1)).toBe('endGpuFrame');
     expect(sequence.filter((method) => method === 'beginGpuFrame')).toHaveLength(1);
     expect(sequence).toContain('drawRect');
+    game.destroy();
+  });
+
+  it('`prof_print` prints the report in any game, and says how to start one', () => {
+    const game = makeGame();
+    const printed: string[] = [];
+    const add = (text: string) => { printed.push(text); };
+    const type = (line: string) => {
+      printed.length = 0;
+      game.commands.execute(line, { print: add, warn: add, error: add });
+      return printed.join('\n');
+    };
+    expect(type('prof_print')).toContain("'prof 1'");
+    type('prof 1');
+    expect(type('prof_print')).toBe('no frame is recorded yet');
+    update(game);
+    update(game);
+    expect(type('prof_print')).toMatch(/^1 frame\nCPU /);
     game.destroy();
   });
 

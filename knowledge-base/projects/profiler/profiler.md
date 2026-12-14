@@ -348,4 +348,8 @@ Checked in the app's built-in browser on the owner's Mac, on the scroller's lane
 - **Leads, from single short recordings and not yet conclusions:** the lane spent about 16 ms of GPU time a frame, most of it in `world`, in about 190 batches, over half of them ended by a texture change. The lot spent 9 ms on the world and 7 ms on the HUD, 5 of them in `overlays`. Its largest CPU cost was physics, at 2.8 of 4.7 ms.
 - **Chrome's software GPU needs a third of a second for its first 2D frame**, so a GPU timing test paces its frames and waits by time, never by a number of frames.
 
+### `prof_print`, ahead of the overlay (14 Dec 2026)
+
+The owner could start a recording but not read it: `game` is no global, and each demo exposes it under its own name or not at all. `prof_print` (`report.ts`) prints a snapshot in any game's console. **A tool is reached through the game's console, never through DevTools globals.** The overlay of phase 13 can show the same report's numbers.
+
 Related: [[3d]], [[upscaling]], [[working-style]], [[code-style]]
