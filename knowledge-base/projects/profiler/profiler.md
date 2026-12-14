@@ -396,4 +396,19 @@ The owner could start a recording but not read it: `game` is no global, and each
 
 Baseline at `f70f3e4`, 3 repeats, frame and CPU in ms: showcase 11.56 and 4.94, facility 6.29 and 2.65, yard 5.38 and 0.80, lot 20.95 and 3.69.
 
+### Circuit at 60 fps (14 Dec 2026)
+
+The owner asked why an M1 Max plays `circuit` at only 60 to 70 fps. Its frame was 1.3 ms of CPU and about 19 ms of filling pixels. The benchmark missed it because its view had a fifth of a Retina window's pixels, so it now has `--view`, and `circuit` as a scene. Frame in ms at `1512x860@2`:
+
+| Scene | Before (`777d0e8`) | After |
+| --- | --- | --- |
+| circuit | 20.1 | 6.9 |
+| facility | 11.8 | 8.3 |
+| showcase | 23.1 | 14.2 |
+
+- **Post effects cost 8 ms, most of it bloom.** A wide blur read about 185 texels for each pixel, twice. Bloom and the `blur` effect now run on a target up to 8 times smaller, chosen so that the blur is still at least 4 texels wide there.
+- **The HUD's text shadows cost 5 ms.** Each of 13 a frame cleared and blurred targets the size of the screen. A label now keeps its blurred shadow beside its texture. A label whose transform scales it, and every other shape, still goes offscreen: a later saving is targets the size of the shape.
+- Multisampling costs nothing measurable here: off, 20.1 ms.
+- `test/gpu/webglBlur.test.ts` holds both to the exact result, within 4 and 12 of 255.
+
 Related: [[3d]], [[upscaling]], [[working-style]], [[code-style]]

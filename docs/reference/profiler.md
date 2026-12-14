@@ -119,7 +119,7 @@ Both dimensions count `bytes uploaded`, the buffers and images sent to the GPU. 
 | Cause | The batch ended because |
 | --- | --- |
 | `blend` | The next draw uses another blend mode |
-| `drop shadow` | A shadow was drawn. Each one costs up to three batches |
+| `drop shadow` | A shadow was drawn offscreen, which costs up to three batches. A label keeps its own shadow and does without, unless its transform scales it |
 | `gradient` | The next draw uses a gradient, or another one |
 | `texture` | The next draw uses another image or label, or goes between an image and a plain colour |
 | `clip` | A clip began or ended. Each one costs up to four batches |

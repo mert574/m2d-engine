@@ -4,7 +4,7 @@ import {
 } from './device.ts';
 import {
   ATTRIBUTES, VERTEX_FLOATS, VERTEX_SHADER, BLUR_FRAGMENT_SHADER,
-  LIGHT_FRAGMENT_SHADER, BRIGHT_FRAGMENT_SHADER, COMPOSITE_FRAGMENT_SHADER,
+  LIGHT_FRAGMENT_SHADER, BRIGHT_FRAGMENT_SHADER, SHRINK_FRAGMENT_SHADER, COMPOSITE_FRAGMENT_SHADER,
   PRESENT_FRAGMENT_SHADER
 } from './shaders.ts';
 import { insideOutline, markWalls } from './standingWalls.ts';
@@ -34,7 +34,7 @@ import type { WebGLSources } from './sources.ts';
  *
  *   1. world pass draws into `scene` (with stencil)
  *   2. lights accumulate additively into `light`, over the ambient clear
- *   3. optional bloom: bright-pass `scene * light` into `bloomA`, blur it
+ *   3. optional bloom: bright-pass `scene * light` into a smaller target, blur it
  *   4. composite `scene * light + bloom`, vignetted, to the default framebuffer
  *
  * The screen (UI) pass runs after all of that, straight to the default
@@ -118,6 +118,23 @@ export interface PassPost {
   flash?: { color?: readonly number[]; strength?: number };
 }
 
+/** Where a blur is drawn, sized when one is. */
+interface BlurTargets {
+  result: RenderTarget;
+  between: RenderTarget;
+}
+
+function createBlurTargets(gl: WebGL2RenderingContext): BlurTargets {
+  return { result: createRenderTarget(gl, 1, 1), between: createRenderTarget(gl, 1, 1) };
+}
+
+/** A blur at least this wide, in texels, leaves nothing of the grid it was drawn on. */
+const SMOOTH_SIGMA = 4;
+
+function shrinkFor(sigma: number): number {
+  return sigma >= 8 * SMOOTH_SIGMA ? 8 : sigma >= 4 * SMOOTH_SIGMA ? 4 : sigma >= 2 * SMOOTH_SIGMA ? 2 : 1;
+}
+
 export class EffectsPass {
   gl: WebGL2RenderingContext;
   /** Coordinate space of the world pass, in world units. */
@@ -128,16 +145,13 @@ export class EffectsPass {
   pixelHeight: number;
   scene: RenderTarget;
   light: RenderTarget;
-  bloomA: RenderTarget;
-  bloomB: RenderTarget;
-  /**
-   * Holds the blurred scene for the `blur` post effect. Allocated on
-   * first use: most games never blur, and this is a full-size target.
-   */
-  sceneBlur: RenderTarget | null;
+  bloom: BlurTargets;
+  /** The blurred scene, for the `blur` post effect. */
+  sceneBlur: BlurTargets;
   sources: WebGLSources;
   lightProgram: ProgramInfo;
   brightProgram: ProgramInfo;
+  shrinkProgram: ProgramInfo;
   blurProgram: ProgramInfo;
   compositeProgram: ProgramInfo;
   presentProgram: ProgramInfo;
@@ -178,12 +192,12 @@ export class EffectsPass {
     // Stencil: shadowed lights mark the occluded region per light and draw
     // around it. See #drawShadowedLight.
     this.light = createRenderTarget(gl, pixelWidth, pixelHeight, { stencil: true });
-    this.bloomA = createRenderTarget(gl, pixelWidth, pixelHeight);
-    this.bloomB = createRenderTarget(gl, pixelWidth, pixelHeight);
-    this.sceneBlur = null;
+    this.bloom = createBlurTargets(gl);
+    this.sceneBlur = createBlurTargets(gl);
 
     this.lightProgram = createProgram(gl, VERTEX_SHADER, LIGHT_FRAGMENT_SHADER, ATTRIBUTES);
     this.brightProgram = createProgram(gl, VERTEX_SHADER, BRIGHT_FRAGMENT_SHADER, ATTRIBUTES);
+    this.shrinkProgram = createProgram(gl, VERTEX_SHADER, SHRINK_FRAGMENT_SHADER, ATTRIBUTES);
     this.blurProgram = createProgram(gl, VERTEX_SHADER, BLUR_FRAGMENT_SHADER, ATTRIBUTES);
     this.compositeProgram = createProgram(gl, VERTEX_SHADER, COMPOSITE_FRAGMENT_SHADER, ATTRIBUTES);
     this.presentProgram = createProgram(gl, VERTEX_SHADER, PRESENT_FRAGMENT_SHADER, ATTRIBUTES);
@@ -218,16 +232,17 @@ export class EffectsPass {
     const gl = this.gl;
     deleteRenderTarget(gl, this.scene);
     deleteRenderTarget(gl, this.light);
-    deleteRenderTarget(gl, this.bloomA);
-    deleteRenderTarget(gl, this.bloomB);
-    if (this.sceneBlur) deleteRenderTarget(gl, this.sceneBlur);
-    this.sceneBlur = null;
+    for (const { result, between } of [this.bloom, this.sceneBlur]) {
+      deleteRenderTarget(gl, result);
+      deleteRenderTarget(gl, between);
+    }
     gl.deleteVertexArray(this.quadVao);
     gl.deleteVertexArray(this.lightVao);
     gl.deleteBuffer(this.quadBuffer);
     gl.deleteBuffer(this.lightBuffer);
     gl.deleteProgram(this.lightProgram.program);
     gl.deleteProgram(this.brightProgram.program);
+    gl.deleteProgram(this.shrinkProgram.program);
     gl.deleteProgram(this.blurProgram.program);
     gl.deleteProgram(this.compositeProgram.program);
     gl.deleteProgram(this.presentProgram.program);
@@ -253,9 +268,6 @@ export class EffectsPass {
     // buffer too, so there is nothing to pass here.
     resizeRenderTarget(gl, this.scene, pixelWidth, pixelHeight);
     resizeRenderTarget(gl, this.light, pixelWidth, pixelHeight);
-    resizeRenderTarget(gl, this.bloomA, pixelWidth, pixelHeight);
-    resizeRenderTarget(gl, this.bloomB, pixelWidth, pixelHeight);
-    if (this.sceneBlur) resizeRenderTarget(gl, this.sceneBlur, pixelWidth, pixelHeight);
     this.width = width;
     this.height = height;
     this.pixelWidth = pixelWidth;
@@ -590,18 +602,11 @@ export class EffectsPass {
     let sceneTexture = this.scene.texture;
     if (blurStrength > 0) {
       calls += this.#blurScene(blurStrength);
-      // `#blurScene` allocates the target on its first run.
-      sceneTexture = this.sceneBlur!.texture;
+      sceneTexture = this.sceneBlur.result.texture;
     }
 
     if (bloom && (bloom.strength ?? 0) > 0) {
       calls += this.#bloom(bloom, sceneTexture);
-    } else {
-      // Nothing to add: clear the bloom texture so the composite reads zero.
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.bloomA.framebuffer);
-      gl.viewport(0, 0, this.pixelWidth, this.pixelHeight);
-      gl.clearColor(0, 0, 0, 1);
-      gl.clear(gl.COLOR_BUFFER_BIT);
     }
 
     const vignette = post?.vignette;
@@ -620,7 +625,7 @@ export class EffectsPass {
     gl.uniform1f(uniforms.u_flipY!, -1);
     this.#bindUnit(uniforms.u_scene!, 0, sceneTexture);
     this.#bindUnit(uniforms.u_light!, 1, this.light.texture);
-    this.#bindUnit(uniforms.u_bloom!, 2, this.bloomA.texture);
+    this.#bindUnit(uniforms.u_bloom!, 2, this.bloom.result.texture);
     gl.uniform1f(uniforms.u_bloomStrength!, bloom ? (bloom.strength ?? 0) : 0);
     gl.uniform1f(uniforms.u_vignette!, vignette ? (vignette.strength ?? 0) : 0);
     gl.uniform1f(uniforms.u_vignetteStart!, vignette ? (vignette.start ?? 0.55) : 0.55);
@@ -653,89 +658,82 @@ export class EffectsPass {
     return calls + 1;
   }
 
+  /** @returns GPU draw calls issued. */
+  #blurScene(strength: number): number {
+    const sigma = this.#worldToPixels(Math.max(0.5, strength / 2));
+    const shrink = this.#shrinkInto(this.sceneBlur, sigma, this.shrinkProgram, this.scene.texture);
+    this.#drawFullQuad();
+    return 1 + this.#blur(this.sceneBlur, sigma / shrink);
+  }
+
+  /** @returns GPU draw calls issued. */
+  #bloom(bloom: NonNullable<PassPost['bloom']>, sceneTexture: WebGLTexture): number {
+    const { uniforms } = this.brightProgram;
+    const sigma = this.#worldToPixels(Math.max(1, (bloom.blur ?? 24) / 2));
+    const shrink = this.#shrinkInto(this.bloom, sigma, this.brightProgram, sceneTexture);
+    this.#bindUnit(uniforms.u_light!, 1, this.light.texture);
+    this.gl.uniform1f(uniforms.u_threshold!, bloom.threshold ?? 0.65);
+    this.#drawFullQuad();
+    return 1 + this.#blur(this.bloom, sigma / shrink);
+  }
+
+  /** The blur steps in texels, so a size in world units would tighten as the render resolution rises. */
+  #worldToPixels(size: number): number {
+    return size * this.pixelWidth / this.width;
+  }
+
   /**
-   * Separable Gaussian over the whole scene, into `sceneBlur`.
-   * `bloomB` is borrowed as the horizontal intermediate — it is only read
-   * by the bloom pass, which runs after this.
+   * Make ready to draw `source` into `targets`, made as small as a blur of
+   * `sigma` pixels hides. A wide blur at full size reads hundreds of texels
+   * for every pixel of the screen.
+   * @returns How many times smaller than the source the targets are.
+   */
+  #shrinkInto(targets: BlurTargets, sigma: number, { program, uniforms }: ProgramInfo, source: WebGLTexture): number {
+    const gl = this.gl;
+    const shrink = shrinkFor(sigma);
+    const width = Math.ceil(this.pixelWidth / shrink);
+    const height = Math.ceil(this.pixelHeight / shrink);
+    resizeRenderTarget(gl, targets.result, width, height);
+    resizeRenderTarget(gl, targets.between, width, height);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, targets.result.framebuffer);
+    gl.viewport(0, 0, width, height);
+    gl.useProgram(program);
+    gl.bindVertexArray(this.quadVao);
+    gl.uniform2f(uniforms.u_resolution!, this.width, this.height);
+    gl.uniform1f(uniforms.u_flipY!, 1);
+    gl.uniform1i(uniforms.u_shrink!, shrink);
+    gl.uniform2f(uniforms.u_step!, 1 / (width * shrink), 1 / (height * shrink));
+    this.#bindUnit(uniforms.u_scene!, 0, source);
+    return shrink;
+  }
+
+  /**
+   * Separable Gaussian over `targets.result`, in place. The viewport is the targets' already.
+   * @param sigma - In the targets' own texels.
    * @returns GPU draw calls issued.
    */
-  #blurScene(strength: number): number {
+  #blur({ result, between }: BlurTargets, sigma: number): number {
     const gl = this.gl;
-    if (!this.sceneBlur) {
-      this.sceneBlur = createRenderTarget(gl, this.pixelWidth, this.pixelHeight);
-    }
+    const { program, uniforms } = this.blurProgram;
+    gl.useProgram(program);
+    gl.uniform2f(uniforms.u_resolution!, this.width, this.height);
+    gl.uniform1f(uniforms.u_flipY!, 1);
+    gl.uniform1f(uniforms.u_sigma!, sigma);
+    gl.uniform1i(uniforms.u_radius!, Math.min(128, Math.ceil(sigma * 3)));
 
-    const sigma = Math.max(0.5, strength / 2);
-    const radius = Math.min(128, Math.ceil(sigma * 3));
-    // The kernel steps in texels, so a strength given in world units has to
-    // be converted or the blur would tighten as the render resolution rises.
-    const texelScale = this.pixelWidth / this.width;
-
-    const blur = this.blurProgram;
-    gl.useProgram(blur.program);
-    gl.bindVertexArray(this.quadVao);
-    gl.viewport(0, 0, this.pixelWidth, this.pixelHeight);
-    gl.uniform2f(blur.uniforms.u_resolution!, this.width, this.height);
-    gl.uniform1f(blur.uniforms.u_flipY!, 1);
-    gl.uniform1f(blur.uniforms.u_sigma!, sigma * texelScale);
-    gl.uniform1i(blur.uniforms.u_radius!, Math.min(128, Math.ceil(radius * texelScale)));
-
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.bloomB.framebuffer);
-    this.#bindUnit(blur.uniforms.u_texture!, 0, this.scene.texture);
-    gl.uniform2f(blur.uniforms.u_direction!, 1 / this.pixelWidth, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, between.framebuffer);
+    this.#bindUnit(uniforms.u_texture!, 0, result.texture);
+    gl.uniform2f(uniforms.u_direction!, 1 / result.width, 0);
     this.#drawFullQuad();
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneBlur!.framebuffer);
-    this.#bindUnit(blur.uniforms.u_texture!, 0, this.bloomB.texture);
-    gl.uniform2f(blur.uniforms.u_direction!, 0, 1 / this.pixelHeight);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, result.framebuffer);
+    this.#bindUnit(uniforms.u_texture!, 0, between.texture);
+    gl.uniform2f(uniforms.u_direction!, 0, 1 / result.height);
     this.#drawFullQuad();
 
     gl.bindVertexArray(null);
     return 2;
-  }
-
-  #bloom(bloom: NonNullable<PassPost['bloom']>, sceneTexture: WebGLTexture = this.scene.texture): number {
-    const gl = this.gl;
-    const threshold = bloom.threshold ?? 0.65;
-    const sigma = Math.max(1, (bloom.blur ?? 24) / 2);
-    const radius = Math.min(128, Math.ceil(sigma * 3));
-
-    // Bright pass over the lit scene, into bloomA.
-    const bright = this.brightProgram;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.bloomA.framebuffer);
-    gl.viewport(0, 0, this.pixelWidth, this.pixelHeight);
-    gl.useProgram(bright.program);
-    gl.bindVertexArray(this.quadVao);
-    gl.uniform2f(bright.uniforms.u_resolution!, this.width, this.height);
-    gl.uniform1f(bright.uniforms.u_flipY!, 1);
-    this.#bindUnit(bright.uniforms.u_scene!, 0, sceneTexture);
-    this.#bindUnit(bright.uniforms.u_light!, 1, this.light.texture);
-    gl.uniform1f(bright.uniforms.u_threshold!, threshold);
-    this.#drawFullQuad();
-
-    // Separable blur, A -> B -> A.
-    const blur = this.blurProgram;
-    gl.useProgram(blur.program);
-    gl.uniform2f(blur.uniforms.u_resolution!, this.width, this.height);
-    gl.uniform1f(blur.uniforms.u_flipY!, 1);
-    // The blur steps in texels, so a radius given in world units has to be
-    // converted or bloom would tighten as the render resolution rises.
-    const texelScale = this.pixelWidth / this.width;
-    gl.uniform1f(blur.uniforms.u_sigma!, sigma * texelScale);
-    gl.uniform1i(blur.uniforms.u_radius!, Math.min(128, Math.ceil(radius * texelScale)));
-
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.bloomB.framebuffer);
-    this.#bindUnit(blur.uniforms.u_texture!, 0, this.bloomA.texture);
-    gl.uniform2f(blur.uniforms.u_direction!, 1 / this.pixelWidth, 0);
-    this.#drawFullQuad();
-
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.bloomA.framebuffer);
-    this.#bindUnit(blur.uniforms.u_texture!, 0, this.bloomB.texture);
-    gl.uniform2f(blur.uniforms.u_direction!, 0, 1 / this.pixelHeight);
-    this.#drawFullQuad();
-
-    gl.bindVertexArray(null);
-    return 3;
   }
 
   #bindUnit(location: WebGLUniformLocation | null, unit: number, texture: WebGLTexture): void {

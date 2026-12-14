@@ -17,7 +17,7 @@ import { bakeGradient, gradientKey, GRADIENT_LUT_SIZE } from './geometry/gradien
 import { createContext, createTexture } from './webgl/device.ts';
 import { Batch, MODE_SOLID, MODE_TEXTURE, MODE_GRADIENT, MODE_SHADOW } from './webgl/batch.ts';
 import { TextureCache } from './webgl/textureCache.ts';
-import { TextLabels } from './webgl/textLabels.ts';
+import { TextLabels, type Label } from './webgl/textLabels.ts';
 import { ShadowPass, expand } from './webgl/shadowPass.ts';
 import { EffectsPass } from './webgl/effectsPass.ts';
 import { SegmentTimer } from './webgl/segmentTimer.ts';
@@ -1001,8 +1001,14 @@ export class WebGLRenderer extends BaseRenderer {
     // Rasterize at the density the active pass is presented with: UI text
     // follows the display, world text follows the render resolution.
     const space = this.#passSpace();
-    const entry = this.labels!.get(options, this.frameIndex, space.pixelWidth / space.width);
+    // A shadow's blur is the pass's, so a label's own shadow fits while the transform does not scale it.
+    const shadow = options.shadow && mat.isRigid(this.#matrixFor(options)) ? options.shadow : null;
+    const entry = this.labels!.get(options, this.frameIndex, space.pixelWidth / space.width, shadow && (shadow.blur || 0));
     if (!entry) return;
+    if (shadow) {
+      this.#drawLabelShadow(options, entry, shadow);
+      options = { ...options, shadow: undefined };
+    }
 
     const x = options.x - entry.anchorX;
     const y = options.y - entry.anchorY;
@@ -1012,6 +1018,21 @@ export class WebGLRenderer extends BaseRenderer {
       null,
       { x: 0, y: 0, width: entry.width, height: entry.height }
     ));
+  }
+
+  #drawLabelShadow(options: TextOptions, { shadow, width, height, anchorX, anchorY }: Label, style: ShadowStyle): void {
+    if (!shadow) return;
+    this.profiler.count(this.#sources.dropShadows);
+    const { texture, margin } = shadow;
+    const left = options.x - anchorX - margin, top = options.y - anchorY - margin;
+    const right = left + width + 2 * margin, bottom = top + height + 2 * margin;
+    const offset = mat.translation(style.offsetX || 0, style.offsetY || 0);
+    const positions = mat.applyToPositions(
+      mat.multiply(offset, this.#matrixFor(options)), [left, top, right, top, right, bottom, left, bottom]
+    );
+    const color = this.#tintColor(style.color || 'rgba(0,0,0,0.5)', options.globalAlpha ?? 1);
+    this.batch!.begin({ mode: MODE_TEXTURE, texture, blend: options.blend });
+    this.batch!.push(positions, [0, 0, 1, 0, 1, 1, 0, 1], color, QUAD_INDICES);
   }
 
   // === Transform & clip stacks ===

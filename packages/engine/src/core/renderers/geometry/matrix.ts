@@ -97,6 +97,12 @@ export function maxScale(m: Mat2D): number {
   return Math.sqrt(Math.max(m[0] * m[0] + m[1] * m[1], m[2] * m[2] + m[3] * m[3]));
 }
 
+/** Whether it only moves and turns: lengths and angles stay as they are. */
+export function isRigid([a, b, c, d]: Mat2D): boolean {
+  const near = (value: number, target: number) => Math.abs(value - target) < 1e-4;
+  return near(a * a + b * b, 1) && near(c * c + d * d, 1) && near(a * c + b * d, 0);
+}
+
 /**
  * Inverse of an affine matrix, or null when it is singular (a zero scale).
  */

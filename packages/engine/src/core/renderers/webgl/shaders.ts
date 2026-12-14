@@ -145,27 +145,45 @@ void main() {
 }
 `;
 
-/** Bright-pass over the lit scene, feeding the bloom blur. */
-export const BRIGHT_FRAGMENT_SHADER = `#version 300 es
+/** The mean of the `u_shrink` x `u_shrink` pixels under a texel of a smaller target, each through `sampleAt`. */
+const shrinkShader = (uniforms: string, sampleAt: string) => `#version 300 es
 precision highp float;
 
 in vec2 v_uv;
 
-uniform sampler2D u_scene;
-uniform sampler2D u_light;
-uniform float u_threshold;
-
+uniform int u_shrink;
+uniform vec2 u_step;        // one source pixel, in uv
+${uniforms}
 out vec4 fragColor;
 
+vec3 sampleAt(vec2 uv) {
+${sampleAt}
+}
+
 void main() {
-  vec3 lit = texture(u_scene, v_uv).rgb * texture(u_light, v_uv).rgb;
+  vec3 sum = vec3(0.0);
+  for (int y = 0; y < u_shrink; y++) {
+    for (int x = 0; x < u_shrink; x++) {
+      sum += sampleAt(v_uv + (vec2(x, y) + 0.5 - 0.5 * float(u_shrink)) * u_step);
+    }
+  }
+  fragColor = vec4(sum / float(u_shrink * u_shrink), 1.0);
+}
+`;
+
+export const SHRINK_FRAGMENT_SHADER = shrinkShader(`uniform sampler2D u_scene;
+`, '  return texture(u_scene, uv).rgb;');
+
+/** Bright-pass over the lit scene, feeding the bloom blur. The threshold is applied to whole pixels, before the mean. */
+export const BRIGHT_FRAGMENT_SHADER = shrinkShader(`uniform sampler2D u_scene;
+uniform sampler2D u_light;
+uniform float u_threshold;
+`, `  vec3 lit = texture(u_scene, uv).rgb * texture(u_light, uv).rgb;
   float luma = max(max(lit.r, lit.g), lit.b);
   // Keep the colour, scale by how far past the threshold it is, so a bright
   // amber lamp blooms amber rather than white.
   float keep = max(0.0, luma - u_threshold) / max(luma, 0.0001);
-  fragColor = vec4(lit * keep, 1.0);
-}
-`;
+  return lit * keep;`);
 
 /** Final composite: scene x light, plus bloom, then vignette. */
 /**

@@ -11,6 +11,8 @@ export interface Label {
   height: number;
   anchorX: number;
   anchorY: number;
+  /** Its blurred silhouette in white, `margin` larger on every side. */
+  shadow: { texture: WebGLTexture; margin: number } | null;
   lastUsed: number;
 }
 
@@ -48,8 +50,13 @@ export class TextLabels {
   }
 
   destroy(): void {
-    for (const entry of this.cache.values()) this.gl.deleteTexture(entry.texture);
+    for (const entry of this.cache.values()) this.#delete(entry);
     this.cache.clear();
+  }
+
+  #delete({ texture, shadow }: Label): void {
+    this.gl.deleteTexture(texture);
+    if (shadow) this.gl.deleteTexture(shadow.texture);
   }
 
   /** The one font string, so measuring and rasterizing agree. */
@@ -78,15 +85,16 @@ export class TextLabels {
    * @param frame - Current frame index, for eviction.
    * @param scale - Texels per coordinate unit, so text stays sharp at high
    *   resolutions.
+   * @param shadowBlur - Make its shadow too, this blurred, in coordinate units.
    */
-  get(options: TextOptions, frame: number, scale = 1): Label | null {
+  get(options: TextOptions, frame: number, scale = 1, shadowBlur: number | null = null): Label | null {
     // Round so a continuously changing scale cannot thrash the cache.
     const quantized = Math.max(0.25, Math.min(4, Math.round(scale * 4) / 4));
-    const key = `${labelKey(options)}\u0001${quantized}`;
+    const key = `${labelKey(options)}\u0001${quantized}\u0001${shadowBlur}`;
     let entry: Label | null | undefined = this.cache.get(key);
     if (!entry) {
       const { profiler, rasterizeText, labels } = this.sources;
-      entry = profiler.measure(rasterizeText, () => this.#rasterize(options, quantized));
+      entry = profiler.measure(rasterizeText, () => this.#rasterize(options, quantized, shadowBlur));
       if (!entry) return null;
       profiler.count(labels);
       this.cache.set(key, entry);
@@ -99,13 +107,13 @@ export class TextLabels {
     if (this.cache.size < 32) return;
     for (const [key, entry] of this.cache) {
       if (frame - entry.lastUsed > maxAge) {
-        this.gl.deleteTexture(entry.texture);
+        this.#delete(entry);
         this.cache.delete(key);
       }
     }
   }
 
-  #rasterize(options: TextOptions, scale = 1): Label | null {
+  #rasterize(options: TextOptions, scale: number, shadowBlur: number | null): Label | null {
     const text = String(options.text ?? '');
     const font = TextLabels.font(options);
     const size = TextLabels.fontSizePx(options);
@@ -160,7 +168,24 @@ export class TextLabels {
 
     const texture = createTexture(this.gl, { source: canvas, smooth: true });
     this.sources.uploaded(canvas.width * canvas.height * 4);
-    return { texture, width, height, anchorX, anchorY, lastUsed: 0 };
+    const shadow = shadowBlur === null ? null : this.#shadowOf(canvas, shadowBlur, scale);
+    return { texture, width, height, anchorX, anchorY, shadow, lastUsed: 0 };
+  }
+
+  #shadowOf(label: HTMLCanvasElement, blur: number, scale: number): NonNullable<Label['shadow']> {
+    const margin = Math.ceil(blur * 1.5) + 1;
+    const canvas = document.createElement('canvas');
+    canvas.width = label.width + Math.ceil(2 * margin * scale);
+    canvas.height = label.height + Math.ceil(2 * margin * scale);
+    const c = canvas.getContext('2d');
+    if (!c) throw new Error('WebGLRenderer: no 2D context for a text shadow');
+    // The label is drawn outside the canvas, so only its shadow lands inside.
+    c.shadowColor = '#fff';
+    c.shadowBlur = blur * scale;
+    c.shadowOffsetX = canvas.width;
+    c.drawImage(label, margin * scale - canvas.width, margin * scale);
+    this.sources.uploaded(canvas.width * canvas.height * 4);
+    return { texture: createTexture(this.gl, { source: canvas, smooth: true }), margin };
   }
 }
 
