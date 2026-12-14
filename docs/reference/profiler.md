@@ -135,6 +135,8 @@ At level 2 the engine times every entity's turn and fills these tables, in milli
 
 Time spent in a constraint or an animation is not its actor's, so the rows of one phase add up. `count` is the number of turns. An actor outside the view still has a draw turn, and a suspended constraint has none.
 
+A browser's clock moves in steps of up to 0.1 ms and most turns are shorter. Add the rows up over many frames before you compare them: one frame shows mostly zeros.
+
 Timing each call costs time itself, so compare the rows with each other and take the length of a frame from level 1. Changing between levels 1 and 2 keeps what is recorded.
 
 ## GPU times

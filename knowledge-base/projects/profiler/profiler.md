@@ -338,4 +338,14 @@ Counters in `webgl/sources.ts`, `webgpu/sources.ts` and `engineSources.ts`, test
 - **Rows carry the registered name**, because a minified build renames classes.
 - **An entity without art draws no constraints in 2D** unless it is a tool. That is how the engine already was, and it surprised the test.
 
+### Milestone 2 in a real browser (14 Dec 2026)
+
+Checked in the app's built-in browser on the owner's Mac, on the scroller's lane and the yard's lot: no frame truncated, under 0.1 ms of CPU time in no zone, and every settled frame answered on each clock. Findings for milestone 3:
+
+- **`performance.now` steps 0.1 ms on our pages**, so one frame's class rows are mostly zeros. A reader (the overlay, the MCP tool) averages rows over many frames. Pages served cross-origin isolated get a finer clock, which the benchmark should use.
+- **A throttled page still reports GPU times, but slower ones**, perhaps because the GPU clocks down. A hidden browser pane draws about 3 frames a second. A benchmark checks its frame rate before it trusts a number.
+- **On Apple's GPU the passes overlap**, so the 3D spans add up to far more than the total. The total is the number to compare.
+- **Leads, from single short recordings and not yet conclusions:** the lane spent about 16 ms of GPU time a frame, most of it in `world`, in about 190 batches, over half of them ended by a texture change. The lot spent 9 ms on the world and 7 ms on the HUD, 5 of them in `overlays`. Its largest CPU cost was physics, at 2.8 of 4.7 ms.
+- **Chrome's software GPU needs a third of a second for its first 2D frame**, so a GPU timing test paces its frames and waits by time, never by a number of frames.
+
 Related: [[3d]], [[upscaling]], [[working-style]], [[code-style]]
