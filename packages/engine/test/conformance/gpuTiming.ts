@@ -11,8 +11,9 @@ export interface GpuTimingHarness<Renderer extends BaseRenderer> {
   clocks: readonly string[];
 }
 
-/** Frames drawn while waiting for an answer before calling it missing. */
-const PATIENCE = 120;
+/** In milliseconds: a software GPU compiles for seconds before its first answer. */
+const PATIENCE = 20_000;
+const FRAME_INTERVAL = 16;
 
 function asker(wantsGpuTimes = true) {
   const answers: GpuFrame[] = [];
@@ -47,8 +48,9 @@ export function describeGpuTimingConformance<Renderer extends BaseRenderer>(name
     /** Draw on until every clock has answered for `number`. */
     async function answersFor(number: number, { answers }: { answers: GpuFrame[] }): Promise<GpuFrame[]> {
       const found = () => answers.filter((answer) => answer.frame === number);
-      for (let i = 0; i < PATIENCE && found().length < harness.clocks.length; i++) {
-        await new Promise((resolve) => setTimeout(resolve, 0));
+      const deadline = performance.now() + PATIENCE;
+      while (performance.now() < deadline && found().length < harness.clocks.length) {
+        await new Promise((resolve) => setTimeout(resolve, FRAME_INTERVAL));
         frame();
       }
       return found();

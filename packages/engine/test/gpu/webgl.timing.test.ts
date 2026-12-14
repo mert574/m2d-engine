@@ -6,6 +6,8 @@ import type { GpuFrame, GpuTimes } from '../../src/core/profiler/profiler.ts';
 /** The WebGL2 renderer's segments. What every backend answers is in the conformance suite. */
 
 const GPU_DISJOINT = 0x8fbb;
+/** In milliseconds. The timer gives up after some frames, and a software GPU needs a third of a second for its first. */
+const FRAME_INTERVAL = 50;
 
 describe('the 2D renderer\'s GPU segments', () => {
   let renderer: WebGLRenderer;
@@ -53,7 +55,7 @@ describe('the 2D renderer\'s GPU segments', () => {
       const answer = answers.find((each) => each.frame === number);
       if (!answer) throw new Error(`no answer for frame ${number}`);
       return answer.times;
-    }, { interval: 1 });
+    }, { interval: FRAME_INTERVAL, timeout: 10_000 });
   }
 
   const names = (times: GpuTimes | 'unavailable') => times === 'unavailable' ? times : times.spans.map(({ name }) => name);

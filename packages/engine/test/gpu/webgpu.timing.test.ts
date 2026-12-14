@@ -10,6 +10,7 @@ import type { GpuFrame, GpuTimes } from '../../src/core/profiler/profiler.ts';
 /** The WebGPU renderer's spans. What every backend answers is in the conformance suite. */
 
 const W = 96, H = 72;
+const SOFTWARE_GPU_COMPILES = 20_000;
 
 describe('the 3D renderer\'s GPU spans', () => {
   let renderer: WebGPURenderer;
@@ -60,7 +61,7 @@ describe('the 3D renderer\'s GPU spans', () => {
       const found = answers.find((each) => each.frame === frame && each.clock === 'webgpu');
       if (!found) throw new Error(`no answer for frame ${frame}`);
       return found;
-    });
+    }, { timeout: SOFTWARE_GPU_COMPILES });
     return answer.times;
   }
 
