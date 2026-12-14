@@ -184,6 +184,9 @@ export interface AnimationOptions {
   transform?: Partial<SpriteOptions>;
 }
 
+/** The scene's UI, or what is drawn above it: annotations, screens and the cursor. */
+export type ScreenPart = 'UI' | 'overlays';
+
 export interface LightOptions {
   x: number;
   y: number;
@@ -672,8 +675,9 @@ export class BaseRenderer {
   /**
    * Begin a screen-space (UI) pass. Draw calls made through a UIRenderer
    * happen between beginScreenFrame() and endScreenFrame().
+   * @param part - What GPU times call it. A frame can have several passes of one part.
    */
-  beginScreenFrame(): void { throw new Error('Method not implemented'); }
+  beginScreenFrame(part: ScreenPart = 'UI'): void { throw new Error('Method not implemented'); }
 
   /**
    * End the current screen-space (UI) pass.

@@ -1,7 +1,7 @@
 import { BaseRenderer, PARTICLE_STRIDE } from './baseRenderer.ts';
 import type {
   ArcOptions, CameraView, ClipRect, ImageOptions, LineOptions, LightOptions, ParticlesOptions,
-  PathOptions, PostEffects, RectOptions, RendererInitOptions, ShadowCasterOptions, ShadowStyle,
+  PathOptions, PostEffects, RectOptions, RendererInitOptions, ScreenPart, ShadowCasterOptions, ShadowStyle,
   SpriteOptions, Style, TextOptions, TextStyle, Filter, TransformOptions
 } from './baseRenderer.ts';
 import type { Mat2D } from './geometry/matrix.ts';
@@ -20,6 +20,7 @@ import { TextureCache } from './webgl/textureCache.ts';
 import { TextLabels } from './webgl/textLabels.ts';
 import { ShadowPass, expand } from './webgl/shadowPass.ts';
 import { EffectsPass } from './webgl/effectsPass.ts';
+import { SegmentTimer } from './webgl/segmentTimer.ts';
 import { WebGLSources } from './webgl/sources.ts';
 import type { Profiler } from '../profiler/profiler.ts';
 import { identityViewport } from '../viewport.ts';
@@ -100,6 +101,7 @@ export class WebGLRenderer extends BaseRenderer {
   /** True between beginScreenFrame and endScreenFrame. */
   inScreenPass: boolean;
   #sources = new WebGLSources(this.profiler);
+  #gpuTimer: SegmentTimer | null = null;
   canvas: HTMLCanvasElement | null;
   gl: WebGL2RenderingContext | null;
   imageSmoothing: boolean;
@@ -192,6 +194,7 @@ export class WebGLRenderer extends BaseRenderer {
     this.onContextLost = (event: Event) => {
       event.preventDefault();
       this.contextLost = true;
+      this.#gpuTimer?.abandon();
     };
     this.onContextRestored = () => {
       this.contextLost = false;
@@ -217,6 +220,7 @@ export class WebGLRenderer extends BaseRenderer {
     this.effectsPass = new EffectsPass(gl, this.#sources, viewWidth, viewHeight, worldWidth, worldHeight, {
       smooth: this.worldFilter !== 'nearest'
     });
+    this.#gpuTimer = new SegmentTimer(gl, (frame, times) => this.reportGpuTimes(frame, times));
     this.gradientCache.clear();
 
     gl.disable(gl.DEPTH_TEST);
@@ -234,6 +238,7 @@ export class WebGLRenderer extends BaseRenderer {
     this.labels?.destroy();
     this.shadowPass?.destroy();
     this.effectsPass?.destroy();
+    this.#gpuTimer?.release();
     for (const entry of this.gradientCache.values()) gl.deleteTexture(entry.texture);
     this.gradientCache.clear();
     this.batch = null;
@@ -241,6 +246,7 @@ export class WebGLRenderer extends BaseRenderer {
     this.labels = null;
     this.shadowPass = null;
     this.effectsPass = null;
+    this.#gpuTimer = null;
   }
 
   override destroy(): void {
@@ -266,8 +272,17 @@ export class WebGLRenderer extends BaseRenderer {
 
   override get gpuClock(): string { return 'webgl2'; }
 
+  override beginGpuFrame(frame: number): void {
+    super.beginGpuFrame(frame);
+    if (!this.#ready) return;
+    if (this.gpuTiming) this.#gpuTimer!.begin(frame);
+    else this.#gpuTimer!.release();
+  }
+
   override endGpuFrame(): void {
-    if (this.gpuTiming) this.reportGpuTimes(this.gpuFrame, 'unavailable');
+    if (!this.gpuTiming) return;
+    if (this.#ready) this.#gpuTimer!.end(this.gpuFrame);
+    else this.reportGpuTimes(this.gpuFrame, 'unavailable');
   }
 
   /** True while drawing is possible (initialized and context not lost). */
@@ -349,6 +364,7 @@ export class WebGLRenderer extends BaseRenderer {
   override beginFrame(): void {
     if (!this.#ready) return;
     this.frameIndex++;
+    this.#gpuTimer!.segment('world');
     this.clear('#000');
     this.cameraMatrix = mat.identity();
     this.worldMatrix = mat.identity();
@@ -389,17 +405,21 @@ export class WebGLRenderer extends BaseRenderer {
     const content = this.#contentRect();
     if (this.#effectsActive) {
       const ambient = this.ambientLight ? parseColor(this.ambientLight) : [1, 1, 1, 1];
+      this.#gpuTimer!.segment('lights');
       this.stats.drawCalls += effects.drawLights(this.lights, ambient, this.shadowCasters);
+      this.#gpuTimer!.segment('post');
       this.stats.drawCalls += effects.composite(this.postEffects, content);
     } else {
+      this.#gpuTimer!.segment('post');
       this.stats.drawCalls += effects.present(content);
     }
     this.targetIsScene = false;
     this.#bindDefaultTarget();
   }
 
-  override beginScreenFrame(): void {
+  override beginScreenFrame(part: ScreenPart = 'UI'): void {
     if (!this.#ready) return;
+    this.#gpuTimer!.segment(part);
     // The screen pass always goes straight to the default framebuffer, after
     // the composite, so UI is never dimmed by ambient or smeared by bloom.
     // It also covers the whole backing store at display resolution, which is

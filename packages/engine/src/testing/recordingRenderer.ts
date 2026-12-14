@@ -1,7 +1,7 @@
 import { BaseRenderer } from '../core/renderers/baseRenderer.ts';
 import type {
   ArcOptions, CameraView, ClipRect, ImageOptions, LightOptions, LineOptions, ParticlesOptions, PathOptions, PostEffects, RectOptions,
-  RendererInitOptions, ShadowCasterOptions, SpriteOptions, TextOptions, TextStyle, TransformOptions
+  RendererInitOptions, ScreenPart, ShadowCasterOptions, SpriteOptions, TextOptions, TextStyle, TransformOptions
 } from '../core/renderers/baseRenderer.ts';
 import { identityViewport, type Viewport } from '../core/viewport.ts';
 import type { GpuTimes } from '../core/profiler/profiler.ts';
@@ -114,7 +114,7 @@ export class RecordingRenderer extends BaseRenderer {
     this.#record('beginFrame');
   }
   override endFrame(): void { this.#record('endFrame'); }
-  override beginScreenFrame(): void { this.#record('beginScreenFrame'); }
+  override beginScreenFrame(_part?: ScreenPart): void { this.#record('beginScreenFrame'); }
   override endScreenFrame(): void { this.#record('endScreenFrame'); }
   override applyCamera(camera: CameraView): void { this.#record('applyCamera', camera); }
 

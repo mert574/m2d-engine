@@ -1,6 +1,6 @@
 import type {
   ArcOptions, BaseRenderer, ClipRect, HitShape, ImageOptions, LineOptions, ParticlesOptions,
-  PathOptions, RectOptions, SpriteOptions, TextOptions, TextStyle, TransformOptions
+  PathOptions, RectOptions, ScreenPart, SpriteOptions, TextOptions, TextStyle, TransformOptions
 } from './baseRenderer.ts';
 
 /**
@@ -48,8 +48,8 @@ export class UIRenderer {
     this.renderer.clear(color);
   }
 
-  beginFrame(): void {
-    this.renderer.beginScreenFrame();
+  beginFrame(part?: ScreenPart): void {
+    this.renderer.beginScreenFrame(part);
   }
 
   endFrame(): void {

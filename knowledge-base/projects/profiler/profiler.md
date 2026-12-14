@@ -319,4 +319,14 @@ Counters in `webgl/sources.ts`, `webgpu/sources.ts` and `engineSources.ts`, test
 - **`gpuMs` is gone from the statistics.** The readout is an asker and shows the answer.
 - A pass the GPU left unstamped makes the frame "unavailable".
 
+### Phase 6, 2D GPU spans and the HUD (14 Dec 2026)
+
+`webgl/segmentTimer.ts`, tested in `test/gpu/webgl.timing.test.ts`. Node's ANGLE offers the timer extension, so the tests read real times. Decisions a later phase meets:
+
+- **Segments are contiguous**, so they add up to the total. What is drawn before the first name, the clear, belongs to the first segment.
+- **The engine names its screen passes**: `beginScreenFrame(part)` is `'UI'` or `'overlays'`, because a backend cannot tell them apart.
+- **A disjoint period spoils every frame still on its way**, since reading the flag clears it. Those frames answer "unavailable".
+- **A frame whose segments are all 0 is "unavailable"**: a timer without counter bits answers 0 for everything.
+- **Extra 2D views are not timed.** Each is a renderer of its own with a context of its own.
+
 Related: [[3d]], [[upscaling]], [[working-style]], [[code-style]]

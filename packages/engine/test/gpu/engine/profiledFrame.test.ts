@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { M2D } from '../../../src/core/m2d.ts';
 import { Entity } from '../../../src/core/entity.ts';
 import { initPhysics } from '../../../src/core/physics/index.ts';
@@ -8,7 +8,7 @@ import { displayCanvas, installWindowStub, stubDocumentListeners } from '../../.
 import { makeTileSheet } from '../../helpers/fixtures.ts';
 import { SpriteSheet } from '../../../src/core/spriteSheet.ts';
 import type { M2DOptions } from '../../../src/core/m2d.ts';
-import type { ProfiledFrame } from '../../../src/core/profiler/profiler.ts';
+import type { GpuTimes, ProfiledFrame } from '../../../src/core/profiler/profiler.ts';
 import type { SceneHooks } from '../../../src/core/scene.ts';
 import type { Frame3D } from '../../../src/core/renderers/frame3d.ts';
 import type { WebGLRenderer } from '../../../src/core/renderers/webglRenderer.ts';
@@ -260,6 +260,23 @@ describe('a 3D frame', () => {
     const { zones } = drawFrame(game);
     const count = (name: string) => zones.filter((zone) => zone.name === name).length;
     expect([count('encode'), count('submit')]).toEqual([2, 2]);
+  });
+
+  it('has the GPU times of the world and of its HUD, on two clocks', async () => {
+    const { game, scene } = await play3D();
+    scene.drawUI = () => game.uiRenderer.drawRect({ x: 0, y: 0, width: 9, height: 9, fillStyle: '#fff' });
+    game.worldOverlay.draw = () => game.uiRenderer.drawRect({ x: 20, y: 0, width: 9, height: 9, fillStyle: '#fff' });
+    game.ui.draw = () => {};
+    Object.defineProperty(game.ui, 'isEmpty', { value: false });
+    const { frame } = drawFrame(game);
+    const gpu = await vi.waitFor(() => {
+      drawFrame(game);
+      const times = game.profiler.snapshot().frames.find((each) => each.frame === frame)!.gpu;
+      expect(Object.keys(times).sort()).toEqual(['webgl2', 'webgpu']);
+      return times as Record<string, GpuTimes>;
+    });
+    expect(gpu.webgl2!.spans.map(({ name }) => name)).toEqual(['UI', 'overlays']);
+    expect(gpu.webgpu!.spans.map(({ name }) => name)).toContain('main');
   });
 
   it('puts the batches of its HUD under the zone that drew them', async () => {

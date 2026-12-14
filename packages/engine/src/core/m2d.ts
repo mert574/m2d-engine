@@ -2010,7 +2010,7 @@ export class M2D {
   drawOverlays(deltaTime = 0): void {
     const hasOverlay = this.worldOverlay.hasSubmissions;
     if (this.ui.isEmpty && !hasOverlay && !this.input.cursor.locked) return;
-    this.uiRenderer.beginFrame();
+    this.uiRenderer.beginFrame('overlays');
     // World annotations first: they belong to the game, so a menu pushed
     // over it covers them rather than the other way round.
     this.worldOverlay.draw();

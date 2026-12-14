@@ -53,7 +53,7 @@ Each frame the engine calls, in order: `clear(color)`, `beginFrame()`, `applyCam
 | `beginFrame()` | Start the world pass. Clear the world surface to opaque black. Call `super.beginFrame()` so frame rate and statistics update |
 | `applyCamera(camera)` | Translate world drawing by `camera.width / 2 - camera.x` and `camera.height / 2 - camera.y` |
 | `endFrame()` | Present the world surface into the content rectangle `contentX`, `contentY`, `contentWidth`, `contentHeight`, scaled with `worldFilter`. At native resolution the surface and the content rectangle match |
-| `beginScreenFrame()` | Start drawing in UI units onto the backing store at full resolution. One UI unit is `uiScale` backing pixels |
+| `beginScreenFrame(part = 'UI')` | Start drawing in UI units onto the backing store at full resolution. One UI unit is `uiScale` backing pixels. `part` is `'UI'` or `'overlays'`, the name of the pass's GPU span |
 | `endScreenFrame()` | Restore whatever `beginScreenFrame` set |
 
 The world is rasterized at the world surface size and scaled up on presentation. The conformance suite checks that a lower render resolution produces a coarser world. A backend that draws the world at display resolution and only reports the lower size fails it.
