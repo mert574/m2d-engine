@@ -20,25 +20,14 @@ export interface CallTo<M extends RecordedMethod> { method: M; args: Parameters<
 /** One recorded call: `method` says which, and narrows `args`. */
 export type RecordedCall = { [M in RecordedMethod]: CallTo<M> }[RecordedMethod];
 
-/**
- * A renderer backend that records calls instead of rasterizing.
- *
- * Two uses:
- * 1. Verifying that engine/game code emits the correct abstract draw calls
- *    (entity placeholders, health bars, debug overlays, UI widgets).
- * 2. Verifying that UIRenderer forwards to the backend correctly.
- *
- * It deliberately inherits BaseRenderer's real shared logic (hitTest, debug
- * flags, stats, drawAnimation), so those behaviors are exercised for real.
- */
+/** A backend that records calls instead of rasterizing. The shared logic it inherits from `BaseRenderer` runs for real. */
 export class RecordingRenderer extends BaseRenderer {
   calls: RecordedCall[];
   cursor: string;
   destroyed: boolean;
-  /** What to answer for a frame's GPU times. Null answers as a backend that cannot measure. */
+  /** Null answers as a backend that cannot measure. */
   gpuScript: ((frame: number) => GpuTimes) | null = null;
-  /** How many frames late an answer arrives. */
-  gpuDelay = 0;
+  gpuDelayFrames = 0;
   #gpuUnanswered: number[] = [];
   declare element?: HTMLCanvasElement;
   declare ambientLight?: string | null;
@@ -113,7 +102,7 @@ export class RecordingRenderer extends BaseRenderer {
   override endGpuFrame(): void {
     this.#record('endGpuFrame');
     if (this.gpuTiming) this.#gpuUnanswered.push(this.gpuFrame);
-    while (this.#gpuUnanswered.length && this.#gpuUnanswered[0]! <= this.gpuFrame - this.gpuDelay) {
+    while (this.#gpuUnanswered.length && this.#gpuUnanswered[0]! <= this.gpuFrame - this.gpuDelayFrames) {
       const frame = this.#gpuUnanswered.shift()!;
       this.reportGpuTimes(frame, this.gpuScript?.(frame) ?? 'unavailable');
     }

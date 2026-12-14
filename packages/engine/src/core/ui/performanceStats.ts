@@ -6,30 +6,6 @@ import type { NetClient } from '../../net/client.ts';
 import type { GpuAsker } from '../profiler/profiler.ts';
 
 /**
- * The frame-rate and draw-call readout.
- *
- * ## Why it looks like the rest of the UI now
- *
- * This used to be one line of `#00ff00` monospace with `·` separators,
- * pasted across the bottom of the screen. It was the only piece of engine
- * UI that did not sit on a surface, did not use the theme's type, and did
- * not agree with the settings menu about what a panel looks like — which is
- * exactly what "the debug line does not follow the UI standard" meant. It
- * now reads from the same tokens as everything else, so restyling the game
- * restyles the readout.
- *
- * ## Two sizes
- *
- * Collapsed, it is a pill with the only two numbers that matter while you
- * are playing: frame rate and frame time. Expanded, it adds the counters the
- * renderer tracks and a frame-time trace, which is what you want while you
- * are optimizing and emphatically not what you want behind a boss fight.
- *
- * A hotkey to toggle between them, and a home outside the scene's own UI
- * container, arrive with the debug layer.
- */
-
-/**
  * A world position as the readout shows it and `teleport` takes it back:
  * whole pixels in 2D, metres to a tenth in 3D, separated by spaces.
  */
@@ -43,12 +19,7 @@ export function positionText(position: { x: number; y: number; z?: number }) {
 const FPS_GOOD = 55;
 const FPS_FAIR = 30;
 
-/**
- * Rows added when the game is a client, below the renderer's. The
- * connection's health is the other half of "why does this not feel right",
- * and reading it off the console while playing is not the same as seeing it
- * move. Each reads from `game.net`.
- */
+/** Shown below the renderer's rows while the game is a client. */
 const NET_ROWS: Array<[label: string, read: (net: NetClient) => string]> = [
   ['ping', (net) => `${Math.round(net.rtt)} ms`],
   ['lead', (net) => `${net.lead}`],
@@ -101,6 +72,7 @@ export interface PerformanceStatsOptions extends UIElementOptions {
   showPosition?: boolean;
 }
 
+/** The frame-rate readout: a pill while playing, the full counters and a trace when expanded. */
 export class PerformanceStats extends UIElement implements GpuAsker {
   expanded: boolean;
   graph: boolean;
@@ -124,18 +96,15 @@ export class PerformanceStats extends UIElement implements GpuAsker {
     this.graphHeight = 28;
   }
 
-  /** The full list has a GPU row; the pill has none. */
   get wantsGpuTimes(): boolean {
     return this.visible && this.expanded;
   }
 
-  /** Toggle between the pill and the full list. */
   toggle(): boolean {
     this.expanded = !this.expanded;
     return this.expanded;
   }
 
-  /** Whether there is a connection to report on. */
   get #net(): NetClient | null {
     return this.game?.net ?? null;
   }
@@ -160,8 +129,6 @@ export class PerformanceStats extends UIElement implements GpuAsker {
   }
 
   override update(): void {
-    // Keep the box current so the element can be anchored, nested and — once
-    // layout lands — measured like anything else.
     this.width = this.panelWidth;
     this.height = this.panelHeight;
   }

@@ -411,13 +411,13 @@ describe('the arithmetic', () => {
   });
 });
 
-for (const gpuDelay of [0, 3]) {
-  describeGpuTimingConformance(`RecordingRenderer, ${gpuDelay} frames late,`, {
+for (const gpuDelayFrames of [0, 3]) {
+  describeGpuTimingConformance(`RecordingRenderer, ${gpuDelayFrames} frames late,`, {
     clocks: ['recording'],
     make() {
       const renderer = new RecordingRenderer();
       renderer.gpuScript = (frame) => ({ totalMs: frame, spans: [{ name: 'world', start: 0, ms: frame }] });
-      renderer.gpuDelay = gpuDelay;
+      renderer.gpuDelayFrames = gpuDelayFrames;
       return renderer;
     },
     draw(renderer) {
@@ -527,7 +527,7 @@ describe('in a game', () => {
     const game = makeGame();
     const renderer = game.renderer as unknown as RecordingRenderer;
     renderer.gpuScript = (frame) => ({ totalMs: frame, spans: [{ name: 'world', start: 0, ms: frame }] });
-    renderer.gpuDelay = 2;
+    renderer.gpuDelayFrames = 2;
     game.profiler.level = 1;
     for (let i = 0; i < 6; i++) update(game);
 

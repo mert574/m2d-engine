@@ -466,11 +466,9 @@ export class BaseRenderer {
   fpsSum: number;
   fpsCount: number;
   stats: RendererStats;
-  /** Who reads GPU times. See `beginGpuFrame`. */
   gpuAskers: Set<GpuAsker> = new Set();
-  /** Whether this frame's GPU work is measured: decided as the frame begins, and the same until it ends. */
+  /** Whether this frame's GPU work is measured. Never changes inside a frame. */
   gpuTiming = false;
-  /** The number this frame's GPU times are reported under. */
   gpuFrame = -1;
 
   constructor() {
@@ -602,15 +600,13 @@ export class BaseRenderer {
 
   // === Frame control ===
 
-  /** Names the clock GPU times are measured on, such as `'webgl2'`. Times on two clocks do not compare. */
+  /** Which clock measures GPU time. Times on two clocks do not compare. */
   get gpuClock(): string { throw new Error('Method not implemented'); }
 
   /**
-   * Everything the backend draws from here to `endGpuFrame` is frame
-   * `frame`: the world pass and every screen pass. While `gpuTiming` is
-   * true the backend measures it, and answers once through
-   * `reportGpuTimes`, in this frame or a later one. While it is false the
-   * backend makes no query and reads nothing back.
+   * Opens the frame around its world pass and every screen pass. While
+   * `gpuTiming` is true the backend owes one `reportGpuTimes` for it, now
+   * or later; while false it makes no query and reads nothing back.
    */
   beginGpuFrame(frame: number): void {
     this.gpuFrame = frame;
@@ -620,10 +616,10 @@ export class BaseRenderer {
     }
   }
 
-  /** The frame's last draw call has been made. Also called on a renderer destroyed during the frame. */
+  /** May be called after `destroy`, when the game ended inside the frame. */
   endGpuFrame(): void { throw new Error('Method not implemented'); }
 
-  /** A backend's answer for a frame, to everyone who still wants it: `'unavailable'` when it cannot measure, never 0. */
+  /** A backend that cannot measure reports `'unavailable'`, never 0. */
   reportGpuTimes(frame: number, times: GpuTimes | 'unavailable'): void {
     for (const asker of this.gpuAskers) {
       if (asker.wantsGpuTimes) asker.addGpuFrame?.({ frame, clock: this.gpuClock, times });

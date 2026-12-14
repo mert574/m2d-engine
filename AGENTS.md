@@ -219,7 +219,12 @@ npx playwright install chromium   # once, for test:browser
   `THIRD_PARTY_NOTICES.md` with pack, author, license and source URL only —
   no per-file checksums, and no counts of assets or demos anywhere, since
   numbers go stale. See `docs/contributing/adding-a-demo.md`.
-- Write readable, modular code with few comments: when code needs a comment
-  to be understood, refactor it first (`knowledge-base/notes/code-style.md`).
+- Make the code readable instead of commenting it. When code seems to need a
+  comment, refactor first: rename, extract, split. A comment is the last
+  resort, for what code can't say, and it is short. This holds for new and
+  existing code. The codebase is over-commented, and reducing that is a
+  standing side goal: wherever you make a change, delete the redundant
+  comments around it and shorten the verbose ones
+  (`knowledge-base/notes/code-style.md`).
 - Games, examples and docs demos are idiomatic m2d
   (`knowledge-base/notes/idiomatic-m2d.md`).

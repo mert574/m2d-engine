@@ -1,5 +1,3 @@
-/** The arithmetic over measurements, shared by everything that reports them. */
-
 export interface Summary {
   count: number;
   median: number;
@@ -15,14 +13,11 @@ export interface Comparison {
   difference: number;
   /** The larger spread of the two. A difference within it is noise. */
   noise: number;
-  /** Whether the difference stands clear of the noise. */
   real: boolean;
 }
 
-/** With fewer samples than this a spread says nothing. */
-const FEWEST_COMPARED = 3;
+const FEWEST_SAMPLES_WITH_A_SPREAD = 3;
 
-/** What a set of samples looks like, or null when there are none. */
 export function summarize(samples: readonly number[]): Summary | null {
   if (!samples.length) return null;
   const sorted = [...samples].sort((a, b) => a - b);
@@ -41,7 +36,7 @@ export function summarize(samples: readonly number[]): Summary | null {
  * Null when either has too few to tell.
  */
 export function compareSamples(before: readonly number[], after: readonly number[]): Comparison | null {
-  if (Math.min(before.length, after.length) < FEWEST_COMPARED) return null;
+  if (Math.min(before.length, after.length) < FEWEST_SAMPLES_WITH_A_SPREAD) return null;
   const a = summarize(before)!;
   const b = summarize(after)!;
   const difference = b.median - a.median;
@@ -49,7 +44,6 @@ export function compareSamples(before: readonly number[], after: readonly number
   return { difference, noise, real: Math.abs(difference) > noise };
 }
 
-/** The value `fraction` of the way through sorted samples, between two of them when it falls there. */
 function quantile(sorted: readonly number[], fraction: number): number {
   const at = (sorted.length - 1) * fraction;
   const below = Math.floor(at);

@@ -47,7 +47,7 @@ Engine-level suites: `viewport.test.ts` for sizing math and projection, `gpu/eng
 
 ### Recording renderer
 
-`RecordingRenderer` (`src/testing/recordingRenderer.ts`) is a `BaseRenderer` that records calls instead of drawing. It catches wrong option names, unbalanced push and pop pairs and debug drawing that ignores the flag. It inherits the shared logic in `BaseRenderer` so that code is exercised too. `callsTo` and `optionsFor` are typed by the method they are asked for. `gpuScript` and `gpuDelay` make it answer with GPU times of the test's choosing, a number of frames late.
+`RecordingRenderer` (`src/testing/recordingRenderer.ts`) is a `BaseRenderer` that records calls instead of drawing. It catches wrong option names, unbalanced push and pop pairs and debug drawing that ignores the flag. It inherits the shared logic in `BaseRenderer` so that code is exercised too. `callsTo` and `optionsFor` are typed by the method they are asked for. `gpuScript` and `gpuDelayFrames` make it answer with GPU times of the test's choosing, a number of frames late.
 
 ### Helpers
 

@@ -596,7 +596,6 @@ export class WebGPURenderer extends BaseRenderer {
     this.#placeOverlay();
 
     this.uiBackend = new WebGLRenderer();
-    // The HUD is part of the frame, on a clock of its own.
     this.uiBackend.gpuAskers = this.gpuAskers;
     this.uiBackend.init(overlay, { ...options, viewport });
   }

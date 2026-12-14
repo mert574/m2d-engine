@@ -502,23 +502,11 @@ export class M2D {
   statsHotkey?: () => void;
   layers!: LayerManager;
   fonts?: UIFontsResult;
-  /**
-   * The clocks and the scheduler: game time (pauses, scales) and wall
-   * time (does neither), plus `after` / `every` timers measured against
-   * them. Ticked once per frame at the top of `update`. See core/time.ts.
-   */
+  /** Game time (pauses, scales), wall time (does neither) and the timers on both. */
   time!: Time;
-  /**
-   * The frame recorder: where zones, counters and GPU times go, and what
-   * every profiling tool reads. Off (level 0) until something sets its
-   * level, as the `prof` cvar does. Simulation code never reads it. See
-   * core/profiler/profiler.ts.
-   */
+  /** Records what each frame spent its time on. Simulation code may write to it and never reads it. */
   profiler!: Profiler;
-  /**
-   * Seeded random numbers for simulation code. Reseeded on every scene
-   * load and `reset()`. See core/rng.ts.
-   */
+  /** Random numbers for simulation code, reseeded on every scene load and `reset()`. */
   rng!: Rng;
   /**
    * The game's own UI widgets, by name: what a level's `hud` or a UI
@@ -1114,37 +1102,7 @@ export class M2D {
       }
     });
 
-    // Never saved: a game always starts with the recorder off.
-    cvars.register('prof', {
-      type: 'number',
-      min: 0,
-      max: PROFILER_LEVELS.at(-1),
-      default: 0,
-      description: 'Frame profiler: 0 off (frame times only), 1 records CPU zones, counters and GPU times',
-      get: () => this.profiler.level,
-      set: (value) => { this.profiler.level = Math.round(value) as ProfilerLevel; }
-    });
-
-    cvars.register('prof_freeze', {
-      type: 'boolean',
-      default: false,
-      description: 'Keep the recorded frames and stop recording; off records again from empty',
-      get: () => this.profiler.frozen !== null,
-      set: (value) => {
-        if (!value) return this.profiler.unfreeze();
-        if (this.profiler.level === 0) throw new Error('prof_freeze: nothing is recorded; set prof 1 first');
-        this.profiler.freeze();
-      }
-    });
-
-    cvars.register('prof_budget', {
-      type: 'number',
-      min: 0,
-      default: 0,
-      description: 'Freeze the recording when a frame takes longer than this many milliseconds; 0 is no budget',
-      get: () => this.profiler.budgetMs,
-      set: (value) => { this.profiler.budgetMs = value; }
-    });
+    this.#registerProfilerCvars();
 
     const stats = this.stats;
     if (stats) {
@@ -1177,9 +1135,45 @@ export class M2D {
     }
   }
 
+  /** None persists: a game always starts unprofiled. */
+  #registerProfilerCvars(): void {
+    const { cvars } = this;
+
+    cvars.register('prof', {
+      type: 'number',
+      min: 0,
+      max: PROFILER_LEVELS.at(-1),
+      default: 0,
+      description: 'Frame profiler: 0 off (frame times only), 1 records CPU zones, counters and GPU times',
+      get: () => this.profiler.level,
+      set: (value) => { this.profiler.level = Math.round(value) as ProfilerLevel; }
+    });
+
+    cvars.register('prof_freeze', {
+      type: 'boolean',
+      default: false,
+      description: 'Keep the recorded frames and stop recording; off records again from empty',
+      get: () => this.profiler.frozen !== null,
+      set: (value) => {
+        if (!value) return this.profiler.unfreeze();
+        if (this.profiler.level === 0) throw new Error('prof_freeze: nothing is recorded; set prof 1 first');
+        this.profiler.freeze();
+      }
+    });
+
+    cvars.register('prof_budget', {
+      type: 'number',
+      min: 0,
+      default: 0,
+      description: 'Freeze the recording when a frame takes longer than this many milliseconds; 0 is no budget',
+      get: () => this.profiler.budgetMs,
+      set: (value) => { this.profiler.budgetMs = value; }
+    });
+  }
+
   // === Display lifecycle ===
 
-  /** A hidden page gets no frames, and the wait until it shows again is not a slow one. */
+  /** Keeps the wait behind a hidden page from being recorded as a slow frame. */
   #watchPageVisibility(): void {
     if (typeof document === 'undefined') return;
     const interrupt = () => this.profiler.interrupt();
@@ -2016,7 +2010,7 @@ export class M2D {
     this.invalidated = true;
   }
 
-  /** One frame. `start` draws the first, whose time is not known and which only starts the clock. */
+  /** One frame. The first only starts the clock. */
   update(currentTime = 0): void {
     if (this.headless) throw new Error('M2D headless: there is no frame loop; drive the simulation with game.step()');
     this.profiler.beginFrame();
@@ -2029,43 +2023,21 @@ export class M2D {
     this.frameHandle = requestAnimationFrame(this.update);
   }
 
-  /** The frame itself. False when there was nothing to draw yet. */
+  /** False when the frame drew nothing. */
   #runFrame(currentTime: number): boolean {
-    // Display events are coalesced and applied here, between frames, so a
-    // resize can never land in the middle of a draw.
     if (this.pendingResize) this.resize();
-
-    // Deliver pointer movement buffered since the last frame, coalesced into
-    // one update per pointer, and let time-based gestures fire. Presses and
-    // key events were already delivered inside their own DOM handler — they
-    // have to be, or the browser refuses the fullscreen and pointer-lock
-    // requests they trigger. See core/input/inputManager.ts.
     this.input.beginFrame(currentTime);
+    const drawn = this.#advanceAndDraw(currentTime);
+    this.input.endFrame();
+    return drawn;
+  }
 
+  #advanceAndDraw(currentTime: number): boolean {
     if (!this.lastTime) {
       this.lastTime = currentTime;
-      this.input.endFrame();
       return false;
     }
-
-    // Edit mode is a still picture until something changes it: the
-    // document never moves, so a frame is drawn when `invalidate` asked for
-    // one (an edit, a camera gesture, a resize) and otherwise only at
-    // EDIT_IDLE_FPS. The idle rate is what lets anything the editor does
-    // not hear about — a texture or a model landing, a streamed batch, the
-    // 3D renderer's temporal history settling — still reach the screen
-    // without the editor knowing when it happens. Input is still delivered
-    // every frame; only the draw waits. `lastTime` is left alone on a
-    // skipped frame, so the next drawn one sees the real time that passed.
-    if (this.editMode && this.drawOnDemand) {
-      const due = this.invalidated || currentTime - this.lastEditDraw >= 1000 / M2D.EDIT_IDLE_FPS;
-      if (!due) {
-        this.input.endFrame();
-        return false;
-      }
-      this.invalidated = false;
-      this.lastEditDraw = currentTime;
-    }
+    if (this.editMode && this.drawOnDemand && !this.#editDrawDue(currentTime)) return false;
 
     const rawDelta = (currentTime - this.lastTime) / 1000;
     this.lastTime = currentTime;
@@ -2073,89 +2045,80 @@ export class M2D {
     this.renderer.beginGpuFrame(this.profiler.frame);
     this.renderer.clear(this.clearColor);
 
+    // Before the clocks: a timer armed by the last scene's teardown has no world to fire into yet.
     if (this.sceneManager.loading) {
-      // The clocks do not tick while a scene loads: a timer armed by the
-      // previous scene's teardown has no world to fire into yet.
       this.drawLoading();
-      this.input.endFrame();
       return true;
     }
-
-    // The simulation. `time.tick` advances the clocks, then runs as many
-    // fixed ticks as this frame's game time paid for, calling `fixedUpdate`
-    // for each: input sample, entity fixedUpdate, physics step. Paused, it
-    // runs none and the frame is presentation only, so the game stays
-    // visible (and crisp at the current settings) behind overlays.
-    //
-    // From here on, `deltaTime` is wall time for presentation (UI, motion,
-    // camera, draw passes) and `time.delta` is this frame's game time for
-    // per-frame animation: zero while paused and stretched by the time
-    // scale, so an animation cycle slows down with the body it belongs to.
-    // Edit mode is a standing pause: game time does not advance, so no
-    // tick runs and no game-time timer can fire into the edited world.
     this.time.tick(rawDelta, { paused: this.paused || this.editMode, step: this.fixedUpdate });
-    if (this.sceneManager.loading) {
-      // A tick asked for a scene switch. The scene it leaves is not updated
-      // or drawn again.
+    const tickSwitchedScene = this.sceneManager.loading;
+    if (tickSwitchedScene) {
       this.drawLoading();
-      this.input.endFrame();
       return true;
     }
+
+    this.#deliverTickResults();
     const deltaTime = this.time.unscaledDelta;
-    // What the frame's ticks told the player at the keyboard. A client's
-    // arrive from the server instead; see NetClient.
-    if (!this.replica) {
-      this.players.local.dispatch(this.players.local.drainEvents());
-      // What this frame's ticks said happened. A client's arrive from the
-      // server instead, in applyState.
-      this.events.dispatch(this.events.take());
-    }
-    // A replica draws the server's states, interpolated: the clock that
-    // decides which moment of them is drawn moves here, once per frame,
-    // before the camera follows anything or anything is drawn.
-    else this.net?.beforeDraw(this.time.unscaledDelta);
-    const currentScene = this.sceneManager.getCurrentScene();
+    if (this.isGameOver) this.#gameOverFrame(deltaTime);
+    else this.#sceneFrame(deltaTime);
 
-    if (!this.isGameOver) {
-      if (currentScene) {
-        if (!this.paused && !this.editMode) {
-          this.camera.update(deltaTime);
-          currentScene.update(this.time.delta);
-        }
-        // UI ticks even while paused. A pause menu that froze along with the
-        // game could not animate itself in, and the thing the player is
-        // looking at would be the one thing not responding.
-        currentScene.updateUI(deltaTime);
-        this.drawWorld(currentScene, deltaTime);
-        this.drawUI(currentScene, deltaTime);
-      }
-    } else {
-      if (currentScene) {
-        this.drawWorld(currentScene, deltaTime);
-      }
-      this.drawGameOver();
-
-      if (this.input.isDown(KEY_RESTART)) {
-        this.isGameOver = false;
-        this.reset();
-        this.sceneManager.reload();
-      } else if (this.input.isDown(KEY_MENU)) {
-        this.isGameOver = false;
-        this.reset();
-        this.sceneManager.switchTo('mainMenu');
-      }
-    }
-
-    // Engine UI ticks every frame, paused or not, and after the scene so a
-    // screen pushed this frame is laid out before it is drawn. Motion runs
-    // first: a tween writes the values this frame's layout reads.
+    // Motion first: a tween writes the values the layout reads.
     this.motion.update(deltaTime);
     this.ui.update(deltaTime);
     this.drawOverlays(deltaTime);
-
-    // Retire this frame's input edges (justPressed / justReleased).
-    this.input.endFrame();
     return true;
+  }
+
+  /**
+   * An edited world is a still picture. It is drawn when something called
+   * `invalidate`, and otherwise at `EDIT_IDLE_FPS`, which shows what nobody
+   * announces: a texture landing, the 3D renderer's history settling.
+   */
+  #editDrawDue(currentTime: number): boolean {
+    const idleDrawDue = currentTime - this.lastEditDraw >= 1000 / M2D.EDIT_IDLE_FPS;
+    if (!this.invalidated && !idleDrawDue) return false;
+    this.invalidated = false;
+    this.lastEditDraw = currentTime;
+    return true;
+  }
+
+  /** Show the player what the ticks did. A replica's results come from the server, interpolated. */
+  #deliverTickResults(): void {
+    if (this.replica) {
+      this.net?.beforeDraw(this.time.unscaledDelta);
+      return;
+    }
+    this.players.local.dispatch(this.players.local.drainEvents());
+    this.events.dispatch(this.events.take());
+  }
+
+  #sceneFrame(deltaTime: number): void {
+    const scene = this.sceneManager.getCurrentScene();
+    if (!scene) return;
+    if (!this.paused && !this.editMode) {
+      this.camera.update(deltaTime);
+      scene.update(this.time.delta);
+    }
+    // Paused too, so a pause menu can animate.
+    scene.updateUI(deltaTime);
+    this.drawWorld(scene, deltaTime);
+    this.drawUI(scene, deltaTime);
+  }
+
+  #gameOverFrame(deltaTime: number): void {
+    const scene = this.sceneManager.getCurrentScene();
+    if (scene) this.drawWorld(scene, deltaTime);
+    this.drawGameOver();
+
+    if (this.input.isDown(KEY_RESTART)) {
+      this.isGameOver = false;
+      this.reset();
+      this.sceneManager.reload();
+    } else if (this.input.isDown(KEY_MENU)) {
+      this.isGameOver = false;
+      this.reset();
+      this.sceneManager.switchTo('mainMenu');
+    }
   }
 
   /** What the view is cleared to: the scene's `world.clearColor`, else the `clearColor` option. */

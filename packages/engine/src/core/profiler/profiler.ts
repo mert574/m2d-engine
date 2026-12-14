@@ -1,23 +1,8 @@
-/**
- * The frame recorder: where every measurement of a frame goes, and the only
- * place a tool reads one from.
- *
- * Engine code and renderers are sources. A source registers a zone, a
- * counter, a gauge or a table by name and writes to it. Readers take a
- * `snapshot()`, which holds whatever was registered, so neither side knows
- * the other.
- *
- * At level 0 nothing exists but the last frame times, and a write returns
- * on its first line. The simulation writes here and never reads, so a
- * recorded run and an unrecorded one end in the same state.
- */
-
 /** 0 keeps frame times only; 1 records zones, counters, gauges, tables and GPU spans. */
 export type ProfilerLevel = 0 | 1;
 
 export const PROFILER_LEVELS: readonly ProfilerLevel[] = [0, 1];
 
-/** What a registered number measures, for whoever prints it. */
 export type ProfilerUnit = 'count' | 'ms' | 'bytes';
 
 declare const kind: unique symbol;
@@ -26,7 +11,6 @@ export type ZoneId = Id<'zone'>;
 export type CounterId = Id<'counter'>;
 export type TableId = Id<'table'>;
 
-/** One stretch of GPU work. */
 export interface GpuSpan {
   name: string;
   /** Milliseconds from the start of the frame's GPU work, or null where the backend measures lengths only. */
@@ -34,21 +18,19 @@ export interface GpuSpan {
   ms: number;
 }
 
-/** A frame's GPU time. Passes can overlap, so `totalMs` is measured and is not the sum of the spans. */
+/** Passes can overlap, so `totalMs` is not the sum of the spans. */
 export interface GpuTimes {
   totalMs: number;
   spans: GpuSpan[];
 }
 
-/** One clock's answer for one frame. It may arrive several frames later. */
 export interface GpuFrame {
   frame: number;
-  /** Which clock measured it: two renderers can draw one frame, on clocks that do not compare. */
   clock: string;
   times: GpuTimes | 'unavailable';
 }
 
-/** Someone who reads GPU times. A renderer measures only while one of its askers wants them. */
+/** A renderer measures only while one of its askers wants GPU times. */
 export interface GpuAsker {
   readonly wantsGpuTimes: boolean;
   addGpuFrame?(answer: GpuFrame): void;
@@ -61,7 +43,7 @@ export interface ProfiledZone {
   /** Milliseconds from the start of the frame. */
   start: number;
   ms: number;
-  /** 0 for a zone directly in the frame. Zones are in the order they began, so a parent precedes its children. */
+  /** 0 at the top. Zones are in the order they began, so a parent precedes its children. */
   depth: number;
 }
 
@@ -77,7 +59,7 @@ export interface ProfiledFrame {
   start: number;
   /** From this frame's start to the next one's. Null when nothing followed it. */
   frameMs: number | null;
-  /** From this frame's start to its end: what the main thread spent on it. */
+  /** What the main thread spent on it. */
   cpuMs: number;
   /** A buffer was full or the frame never ended, so something is missing. */
   truncated: boolean;
@@ -89,14 +71,13 @@ export interface ProfiledFrame {
   gpu: Record<string, GpuTimes | 'unavailable'>;
 }
 
-/** What a counter, gauge or table is, for whoever prints it. */
 export interface ProfiledSource {
   unit: ProfilerUnit;
   /** What a reader should say beside the numbers. */
   note?: string;
 }
 
-/** Everything recorded, as plain data that survives JSON. */
+/** Plain data that survives JSON. */
 export interface ProfileSnapshot {
   version: 1;
   level: ProfilerLevel;
@@ -158,14 +139,16 @@ interface Ring {
   zoneMs: Float32Array;
 }
 
-/** Deepest nesting a zone's depth can hold. */
-const MAX_DEPTH = 255;
+const MAX_DEPTH = 255; // a Uint8Array holds it
 
-/** An open zone that had no room in the buffer: it still has to be closed. */
+/** The place of an open zone that did not fit: it still has to be closed. */
 const NO_ROOM = -1;
 
+/**
+ * Every measurement of a frame goes in here, and every tool reads it from
+ * `snapshot()`. Sources and readers know the recorder and not each other.
+ */
 export class Profiler implements GpuAsker {
-  /** Milliseconds from any fixed point. */
   clock: () => number;
   /** A frame longer than this many milliseconds freezes the recording. 0 is no budget. */
   budgetMs = 0;
@@ -184,12 +167,11 @@ export class Profiler implements GpuAsker {
   #recentCount = 0;
 
   #ring: Ring | null = null;
-  /** The slot being written, or -1. Every write checks this and nothing else. */
+  /** The slot being written, or -1 while nothing is recorded. */
   #slot = -1;
   /** The slot still waiting to learn how long its frame was, or -1. */
   #unsettled = -1;
 
-  /** The open zones: each one's id, and its place in the zone arrays or `NO_ROOM`. */
   #openIds = new Uint16Array(MAX_DEPTH + 1);
   #openPlaces = new Int32Array(MAX_DEPTH + 1);
   #depth = 0;
@@ -260,7 +242,7 @@ export class Profiler implements GpuAsker {
     const now = this.clock();
     const abandoned = this.#frameOpen;
     if (abandoned) this.#closeFrame(now, true);
-    this.#settle(now);
+    this.#setLastFrameLength(now);
     this.#frame++;
     this.#frameStart = now;
     this.#frameOpen = true;
@@ -292,27 +274,26 @@ export class Profiler implements GpuAsker {
 
   // === Sources ===
 
-  /** The zone of this name, for `begin` and `end`. */
   zone(name: string): ZoneId {
     const known = this.#zones.indexOf(name);
     return (known >= 0 ? known : this.#zones.push(name) - 1) as ZoneId;
   }
 
-  /** The counter of this name, for `count`. It starts every frame at 0. */
+  /** Starts every frame at 0. */
   counter(name: string, source: Partial<ProfiledSource> = {}): CounterId {
     const known = this.#counters.findIndex((counter) => counter.name === name);
     if (known >= 0) return known as CounterId;
     return this.#counters.push({ name, ...described(source), values: this.#column() }) - 1 as CounterId;
   }
 
-  /** A value that stands between frames, such as memory in use. `read` is called once per recorded frame. */
+  /** A value that stands between frames. `read` is called once per recorded frame. */
   gauge(name: string, read: () => number, source: Partial<ProfiledSource> = {}): void {
     const known = this.#gauges.find((gauge) => gauge.name === name);
     if (known) known.read = read;
     else this.#gauges.push({ name, read, ...described(source), values: this.#column() });
   }
 
-  /** The table of this name, for `addRow`. It starts every frame empty. */
+  /** Starts every frame empty. */
   table(name: string, source: Partial<ProfiledSource> = {}): TableId {
     const known = this.#tables.findIndex((table) => table.name === name);
     if (known >= 0) return known as TableId;
@@ -358,7 +339,6 @@ export class Profiler implements GpuAsker {
     this.#counters[counter]!.values![this.#slot]! += amount;
   }
 
-  /** Add to a table's row, making the row when the name is new. */
   addRow(table: TableId, name: string, value: number, count = 1): void {
     if (this.#slot < 0) return;
     const { rows } = this.#tables[table]!;
@@ -395,7 +375,7 @@ export class Profiler implements GpuAsker {
     return Array.from({ length: kept }, (_, i) => this.#recentMs[(first + i) % this.capacity]!);
   }
 
-  /** A copy of everything recorded, without the frame still open. */
+  /** A copy, without the frame still open. */
   snapshot(): ProfileSnapshot {
     return {
       version: 1,
@@ -437,7 +417,7 @@ export class Profiler implements GpuAsker {
       }),
       counters: Object.fromEntries(this.#counters.map(({ name, values }) => [name, values![slot]!])),
       gauges: Object.fromEntries(this.#gauges.map(({ name, values }) => [name, values![slot]!])),
-      tables: Object.fromEntries(this.#tables.map(({ name, rows }) => [name, rowsAt(rows, slot)])),
+      tables: Object.fromEntries(this.#tables.map(({ name, rows }) => [name, usedRowsAt(rows, slot)])),
       gpu: structuredClone(Object.fromEntries(ring.gpu[slot]!))
     };
   }
@@ -473,7 +453,6 @@ export class Profiler implements GpuAsker {
     for (const table of this.#tables) table.rows.clear();
   }
 
-  /** One number per recorded frame, while recording. */
   #column(): Float64Array | null {
     return this.#ring ? new Float64Array(this.capacity) : null;
   }
@@ -520,8 +499,7 @@ export class Profiler implements GpuAsker {
     }
   }
 
-  /** The last frame lasted until `now`. */
-  #settle(now: number): void {
+  #setLastFrameLength(now: number): void {
     if (this.#frameStart === null) return;
     const ms = now - this.#frameStart;
     this.#recentMs[this.#recentCount++ % this.capacity] = ms;
@@ -545,7 +523,7 @@ function describeAll(sources: ReadonlyArray<ProfiledSource & { name: string }>):
   return Object.fromEntries(sources.map((source) => [source.name, described(source)]));
 }
 
-/** Make room by dropping a row no recorded frame has anything in. False when every row is in use. */
+/** False when every row is in use by some recorded frame. */
 function dropIdleRow(rows: Map<string, Row>): boolean {
   for (const row of rows.values()) {
     if (row.counts.every((count) => count === 0)) return rows.delete(row.name);
@@ -553,8 +531,7 @@ function dropIdleRow(rows: Map<string, Row>): boolean {
   return false;
 }
 
-/** The rows something was added to in this frame. */
-function rowsAt(rows: Map<string, Row>, slot: number): ProfiledRow[] {
+function usedRowsAt(rows: Map<string, Row>, slot: number): ProfiledRow[] {
   return [...rows.values()]
     .filter((row) => row.counts[slot]! > 0)
     .map((row) => ({ name: row.name, count: row.counts[slot]!, value: row.values[slot]! }));
