@@ -116,7 +116,6 @@ export class Batch {
 
     gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, this.vertexData.byteLength, gl.DYNAMIC_DRAW);
     const stride = VERTEX_FLOATS * 4;
     gl.enableVertexAttribArray(ATTRIBUTES.a_position);
     gl.vertexAttribPointer(ATTRIBUTES.a_position, 2, gl.FLOAT, false, stride, 0);
@@ -127,7 +126,6 @@ export class Batch {
     gl.enableVertexAttribArray(ATTRIBUTES.a_uvBounds);
     gl.vertexAttribPointer(ATTRIBUTES.a_uvBounds, 4, gl.FLOAT, false, stride, 32);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indexBuffer);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, this.indexData.byteLength, gl.DYNAMIC_DRAW);
     gl.bindVertexArray(null);
 
     this.key = null;
@@ -225,14 +223,9 @@ export class Batch {
     const maxVertices = this.vertexData.length / VERTEX_FLOATS;
     if (vertexCount > maxVertices || indexCount > this.indexData.length) {
       this.flush('buffer full');
-      const gl = this.gl;
       const newMax = Math.max(vertexCount, maxVertices * 2);
       this.vertexData = new Float32Array(newMax * VERTEX_FLOATS);
       this.indexData = new Uint32Array(Math.max(indexCount, newMax * 3));
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
-      gl.bufferData(gl.ARRAY_BUFFER, this.vertexData.byteLength, gl.DYNAMIC_DRAW);
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indexBuffer);
-      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, this.indexData.byteLength, gl.DYNAMIC_DRAW);
       return;
     }
     if (this.vertexCount + vertexCount > maxVertices || this.indexCount + indexCount > this.indexData.length) {
@@ -259,10 +252,11 @@ export class Batch {
     // Vertices are only ever accumulated through `begin`, which sets the key.
     this.#applyState(key!);
 
+    // New storage for each batch: writing into a buffer the GPU still reads makes Metal copy all of it.
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.vertexData, 0, this.vertexCount * VERTEX_FLOATS);
+    gl.bufferData(gl.ARRAY_BUFFER, this.vertexData, gl.STREAM_DRAW, 0, this.vertexCount * VERTEX_FLOATS);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indexBuffer);
-    gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, this.indexData, 0, this.indexCount);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, this.indexData, gl.STREAM_DRAW, 0, this.indexCount);
     this.sources.uploaded(this.vertexCount * VERTEX_FLOATS * 4 + this.indexCount * 4);
     gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_INT, 0);
     gl.bindVertexArray(null);

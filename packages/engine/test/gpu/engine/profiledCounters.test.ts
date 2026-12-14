@@ -135,7 +135,8 @@ describe('a 2D frame counts', () => {
   it('every byte it uploads', () => {
     const { renderer, frame } = canvas2D();
     const gl = renderer.gl!;
-    const buffers = vi.spyOn(gl, 'bufferSubData');
+    const written = vi.spyOn(gl, 'bufferSubData');
+    const replaced = vi.spyOn(gl, 'bufferData');
     const images = vi.spyOn(gl, 'texImage2D');
     renderer.setAmbientLight('#222');
     const counters = frame(() => {
@@ -144,10 +145,11 @@ describe('a 2D frame counts', () => {
       renderer.drawLight({ x: 30, y: 20, radius: 20, color: '#fff', shadows: true });
       renderer.drawShadowCaster({ x: 25, y: 30, width: 5, height: 10 });
     });
-    const bufferBytes = (buffers.mock.calls as unknown[][]).map((call) => {
-      const data = call[2] as Float32Array;
-      return ((call[4] as number | undefined) ?? data.length) * data.BYTES_PER_ELEMENT;
-    });
+    const replacements = (replaced.mock.calls as unknown[][]).filter(([, data]) => ArrayBuffer.isView(data));
+    const bufferBytes = [
+      ...(written.mock.calls as unknown[][]).map(([, , data, , length]) => ({ data, length })),
+      ...replacements.map(([, data, , , length]) => ({ data, length }))
+    ].map(({ data, length }) => ((length as number | undefined) ?? (data as Float32Array).length) * (data as Float32Array).BYTES_PER_ELEMENT);
     const imageBytes = (images.mock.calls as unknown[][]).map((call) => {
       const source = call.at(-1) as HTMLCanvasElement | Uint8Array | null;
       if (!source) return 0;
@@ -157,6 +159,19 @@ describe('a 2D frame counts', () => {
     expect(total(bufferBytes)).toBeGreaterThan(0);
     expect(total(imageBytes)).toBeGreaterThan(0);
     expect(counters['bytes uploaded']).toBe(total(bufferBytes) + total(imageBytes));
+  });
+
+  it('a batch by what it holds, in storage no earlier draw is reading', () => {
+    const { renderer, frame } = canvas2D();
+    const gl = renderer.gl!;
+    const overwritten = vi.spyOn(gl, 'bufferSubData');
+    const counters = frame(() => {
+      renderer.drawRect(square);
+      renderer.drawImage(sprite(red));
+      renderer.drawRect(square);
+    });
+    expect(counters['bytes uploaded']).toBeGreaterThan(0);
+    expect(overwritten).not.toHaveBeenCalled();
   });
 });
 
