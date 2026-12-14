@@ -362,4 +362,13 @@ The owner could start a recording but not read it: `game` is no global, and each
 - **The WebGL2 timer reports a fraction of the frame on Apple's GPU**: 39 of 174 ms in the showcase, 17 of 82 ms in the facility. `frame` is the number for 2D.
 - **`GPU timers` is a zone.** It was the 6% of the yard's frame that no zone named.
 
+### Phase 9, comparing commits (14 Dec 2026)
+
+`packages/bench/src/compare.ts` and `checkout.ts`. Decisions a later phase meets:
+
+- **A real difference is larger than both spreads and has no repeat of one side among the other's.** The spread of a few repeats is small by luck now and then.
+- **Checked:** a commit against itself, four scenes, marked nothing. 0.3 ms planted in each tick of the yard was found as 0.29 ms, in the `simulation` zone.
+- **The recorder costs nothing measurable while off.** `cb931e9` (before phase 1) against `b72cb85`, CPU: yard 0.752 to 0.722 ms, facility 2.647 to 2.655 ms.
+- **A full run is slow, so it is for closing a milestone.** Work in between uses one or two scenes, `--repeats 3 --frames 30`.
+
 Related: [[3d]], [[upscaling]], [[working-style]], [[code-style]]

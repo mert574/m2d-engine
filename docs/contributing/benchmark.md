@@ -19,6 +19,10 @@ The scenes are listed in `packages/bench/src/scenes.ts`.
 
 | Option | Meaning |
 | --- | --- |
+| `--compare <commit>` | Measure this commit and the working folder in turn, and compare them |
+| `--to <commit>` | Compare with this commit instead of the working folder |
+| `--copy-assets` | Copy the built models and sprites into the commits' checkouts |
+| `--diff <before.json> <after.json>` | Compare two saved results, measuring nothing |
 | `--repeats <n>` | Visits to each scene, each in a fresh page. Default 5 |
 | `--frames <n>` | Frames measured in each visit, once with the recorder off and once with it on. Default 60 |
 | `--out <file>` | Where the result goes. Default `.bench/results/`, which git ignores |
@@ -28,6 +32,23 @@ The scenes are listed in `packages/bench/src/scenes.ts`.
 It measures the working folder as it is, changes included, built as the examples are published. It uses the models already built and stops with the names of any that are missing. `npm run build-assets` builds them.
 
 `M2D_CHROME` names another Chrome to use. Leave the machine alone while it runs.
+
+## Comparing commits
+
+```bash
+npm run bench -- facility --compare master --copy-assets    # master and the working folder
+npm run bench -- yard --compare 80c53df --to HEAD --repeats 3
+```
+
+Each commit is checked out under `.bench/checkouts/` with its own dependencies and kept for the next comparison. The two sides take turns, so a machine that warms up slows both.
+
+A difference is marked `*` when it is larger than the noise: larger than both spreads, with no repeat of one side among the other's. That takes at least three repeats. Results from another machine, browser or frame count are refused.
+
+A commit has no built models of its own. `--copy-assets` gives it the ones in the working folder that it lacks. They may not be the ones it was written for, which is yours to judge.
+
+A commit older than the profiler has only the two `recorder off` lines.
+
+Compare one or two scenes with `--repeats 3 --frames 30` while working. That takes a minute or two.
 
 ## What the numbers are
 

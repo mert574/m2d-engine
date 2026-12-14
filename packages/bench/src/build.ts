@@ -23,7 +23,7 @@ export async function buildExamples(checkout: string, examples: readonly string[
   const folder = resolve(checkout, 'examples');
   const configFile = ['vite.config.ts', 'vite.config.js'].map((name) => join(folder, name)).find((path) => existsSync(path));
   if (!configFile) throw new Error(`${checkout} has no examples/vite.config`);
-  const loaded = await loadConfigFromFile({ command: 'build', mode: 'production' }, configFile, folder, 'silent');
+  const loaded = await loadConfigFromFile({ command: 'build', mode: 'production' }, configFile, folder, 'silent', undefined, 'native');
   // Its own plugins build missing models and copy files for the site. A benchmark run does neither.
   const config = { ...loaded!.config, plugins: [exposeGame] };
   const rollupOptions = { input: Object.fromEntries(examples.map((name) => [name, resolve(folder, 'src', name, 'index.html')])) };
