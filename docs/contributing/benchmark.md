@@ -64,7 +64,7 @@ Each number is the median of the repeats. The number after `±` is how far the r
 
 `frame` is not the time between two frames on a screen. A game prepares the next frame while the GPU draws the last, and the benchmark does not: each frame starts when the one before it is finished. A page that outruns its GPU is blocked by the browser at random moments, and its CPU times then mean nothing.
 
-`frame` is the number to trust for GPU work in 2D. The WebGL2 timer can report much less time than the GPU takes.
+`frame` is the number to trust for GPU work in 2D. The WebGL2 timer can miss time the driver spends between draws, so a `frame` far above it is worth looking into.
 
 ## How a visit goes
 

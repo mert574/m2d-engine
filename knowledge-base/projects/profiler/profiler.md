@@ -266,7 +266,8 @@ Planned work that comes last because the rest is useful without it (owner, 14 De
 
 ## Backlog
 
-Nothing yet: everything put off in the first design is in milestone 6.
+- **Make the 3D environment re-bake cheaper.** It adds 7.1 ms to each frame in which the sun, sky or fog colour changes (phase 10). Candidates: spread a bake over several frames, or bake only once the change is large enough to see. Both change how a transition looks.
+- **`draw hooks` in the showcase (4.9 ms) and `sort entities` in the facility (0.37 ms)** are the largest CPU costs left in 2D.
 
 ## Record
 
@@ -359,7 +360,7 @@ The owner could start a recording but not read it: `game` is no global, and each
 - **A frame starts when the GPU has finished the one before.** Uncapped frames outran the GPU and Chrome blocked the page at random: the same frame took 0.4 to 7 ms of CPU, and no GPU timer answered. One at a time it takes 0.61 to 0.79 ms. `frame` is therefore the CPU and the GPU one after the other, not the frame rate a player gets.
 - **The bench builds a checkout itself, with today's Vite and that checkout's config**, and adds the line that hands over the game. The server falls back to the source folder for files a build does not copy.
 - **Each visit is measured with the recorder off first**, from outside, then with it on.
-- **The WebGL2 timer reports a fraction of the frame on Apple's GPU**: 39 of 174 ms in the showcase, 17 of 82 ms in the facility. `frame` is the number for 2D.
+- **The WebGL2 timer missed most of the frame while batches overwrote their buffer**: 39 of 174 ms in the showcase, 17 of 82 ms in the facility. Since phase 10 fixed that, the two agree in the facility (6.4 and 6.3 ms). A gap between them is itself a finding.
 - **`GPU timers` is a zone.** It was the 6% of the yard's frame that no zone named.
 
 ### Phase 9, comparing commits (14 Dec 2026)
@@ -370,5 +371,29 @@ The owner could start a recording but not read it: `game` is no global, and each
 - **Checked:** a commit against itself, four scenes, marked nothing. 0.3 ms planted in each tick of the yard was found as 0.29 ms, in the `simulation` zone.
 - **The recorder costs nothing measurable while off.** `cb931e9` (before phase 1) against `b72cb85`, CPU: yard 0.752 to 0.722 ms, facility 2.647 to 2.655 ms.
 - **A full run is slow, so it is for closing a milestone.** Work in between uses one or two scenes, `--repeats 3 --frames 30`.
+
+### Phase 10, the investigation (14 Dec 2026)
+
+**What was slow: every 2D batch overwrote the start of one 790 KB vertex buffer the GPU was still reading.** Giving each batch new storage (`f70f3e4`) fixed it. Frame in ms, M1 Max, 1280x720:
+
+| Scene | Before | After | Compared |
+| --- | --- | --- | --- |
+| showcase | 181.8 | 11.8 | `cb931e9` and the fix |
+| facility | 77.6 | 6.6 | `b72cb85` and the fix |
+| yard (its HUD is 2D) | 8.7 | 5.5 | `cb931e9` and the fix |
+| lot | 23.2 | 21.1, within the noise | `cb931e9` and the fix |
+
+- The likely mechanism is ANGLE on Metal copying the whole buffer for each write. It was inferred from the fix, not traced, and no other GPU was measured.
+- **It was not a regression of the recent work.** The write is in the WebGL2 renderer's first commit (`3a92803`, 23 Oct 2026). `84b945e` (before the Canvas removal and the TypeScript conversion) against `cb931e9` in the facility, yard and lot: no difference beyond the noise.
+
+| Suspect | Verdict |
+| --- | --- |
+| 3D environment re-bake | **Confirmed.** Forced on every frame in the yard: frame 5.3 to 12.4 ms, CPU +0.6 ms, GPU span 2.3 ms. Measured as that worst case, not in a played transition. In the backlog |
+| 3D statistics readback | Cleared. Yard before phase 1 and after phase 5: 8.15 and 8.13 ms |
+| 3D frame object and lists | Cleared. All of `fill frame` is 0.13 ms in the yard, 0.35 ms in the lot |
+| 2D entity list sorted every frame | Small. 0.37 ms in the facility |
+| Labels that change every frame | Cleared. 0.17 ms in the showcase, 0.6 labels a frame |
+
+Baseline at `f70f3e4`, 3 repeats, frame and CPU in ms: showcase 11.56 and 4.94, facility 6.29 and 2.65, yard 5.38 and 0.80, lot 20.95 and 3.69.
 
 Related: [[3d]], [[upscaling]], [[working-style]], [[code-style]]
