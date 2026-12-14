@@ -291,6 +291,24 @@ describe('a 3D frame counts', () => {
     expect(draw()['environment bakes']).toBe(0);
     expect(draw((frame) => { frame.sun.intensity = 9; })['environment bakes']).toBe(1);
   });
+
+  it('no environment bake when the sun moves under a panorama, which is the whole sky', () => {
+    const { draw } = yard();
+    const image = { width: 2, height: 1, data: new Uint16Array(8) };
+    const under = (sun: number, intensity = 1) => draw((frame) => {
+      frame.sun.intensity = sun;
+      frame.environment = { image, intensity };
+    })['environment bakes'];
+    expect([under(1), under(9), under(9, 2)]).toEqual([1, 0, 1]);
+  });
+
+  it('a whole environment bake as one pass', () => {
+    const { renderer, draw } = yard();
+    draw();
+    const passes = vi.spyOn(renderer.environment!.sources.gpu, 'pass');
+    draw((frame) => { frame.sun.intensity = 9; });
+    expect(passes.mock.calls.filter(([name]) => name === 'environment bake')).toHaveLength(1);
+  });
 });
 
 describe('a 3D game counts', () => {

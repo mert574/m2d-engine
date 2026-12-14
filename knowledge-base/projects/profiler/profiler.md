@@ -266,8 +266,12 @@ Planned work that comes last because the rest is useful without it (owner, 14 De
 
 ## Backlog
 
-- **Make the 3D environment re-bake cheaper.** It adds 7.1 ms to each frame in which the sun, sky or fog colour changes (phase 10). Candidates: spread a bake over several frames, or bake only once the change is large enough to see. Both change how a transition looks.
-- **`draw hooks` in the showcase (4.9 ms) and `sort entities` in the facility (0.37 ms)** are the largest CPU costs left in 2D.
+What is left to gain, largest first where there is a number (owner, 14 Dec 2026: "note this down"):
+
+- **The showcase's `draw hooks`: 4.9 ms of CPU a frame**, mostly its own drawing code submitting every primitive.
+- **Drop shadows of shapes and sprites, and of labels whose transform scales them,** still clear and blur targets the size of the screen. Targets the size of the shape would do. Thirteen label shadows cost circuit 5 ms before labels kept their own.
+- **`sort entities` in the facility: 0.37 ms of CPU**, the 2D list copied and sorted every frame.
+- Milestone 4's switches price every other feature, which says what is next.
 
 ## Record
 
@@ -388,7 +392,7 @@ The owner could start a recording but not read it: `game` is no global, and each
 
 | Suspect | Verdict |
 | --- | --- |
-| 3D environment re-bake | **Confirmed.** Forced on every frame in the yard: frame 5.3 to 12.4 ms, CPU +0.6 ms, GPU span 2.3 ms. Measured as that worst case, not in a played transition. In the backlog |
+| 3D environment re-bake | **Confirmed.** Forced on every frame in the yard: frame 5.3 to 12.4 ms, CPU +0.6 ms, GPU span 2.3 ms. Measured as that worst case, not in a played transition. Fixed, below |
 | 3D statistics readback | Cleared. Yard before phase 1 and after phase 5: 8.15 and 8.13 ms |
 | 3D frame object and lists | Cleared. All of `fill frame` is 0.13 ms in the yard, 0.35 ms in the lot |
 | 2D entity list sorted every frame | Small. 0.37 ms in the facility |
@@ -410,5 +414,14 @@ The owner asked why an M1 Max plays `circuit` at only 60 to 70 fps. Its frame wa
 - **The HUD's text shadows cost 5 ms.** Each of 13 a frame cleared and blurred targets the size of the screen. A label now keeps its blurred shadow beside its texture. A label whose transform scales it, and every other shape, still goes offscreen: a later saving is targets the size of the shape.
 - Multisampling costs nothing measurable here: off, 20.1 ms.
 - `test/gpu/webglBlur.test.ts` holds both to the exact result, within 4 and 12 of 255.
+
+### The 3D environment re-bake (14 Dec 2026)
+
+A bake was 90 render passes and 90 new buffers. It is now one compute pass of 15 dispatches, one for each mip with all six faces at once, over buffers made once (`webgpu/environment.ts`). Baked on every frame of the yard it added 7.1 ms before, and nothing beyond the noise now (GPU span 2.3 to 0.18 ms).
+
+- **The whole bake still lands on the frame that changed the sky.** Spreading it over frames would have made the light step and lag through a transition, and turned out not to be needed.
+- **The baked light is the same:** read back before and after, for the procedural sky and a panorama, every texel within 0.001.
+- **Under a panorama the sun and fog no longer cause a bake.** They change nothing in it.
+- Not measured in a played day/night transition. Each frame of one costs at most this bake.
 
 Related: [[3d]], [[upscaling]], [[working-style]], [[code-style]]
