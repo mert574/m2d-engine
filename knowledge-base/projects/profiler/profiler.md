@@ -329,4 +329,13 @@ Counters in `webgl/sources.ts`, `webgpu/sources.ts` and `engineSources.ts`, test
 - **A frame whose segments are all 0 is "unavailable"**: a timer without counter bits answers 0 for everything.
 - **Extra 2D views are not timed.** Each is a renderer of its own with a context of its own.
 
+### Phase 7, class costs (14 Dec 2026)
+
+`classCosts.ts` (`game.classCosts`), tested in `test/gpu/engine/classCosts.test.ts`. Decisions a later phase meets:
+
+- **A constraint is timed by replacing its hook for the length of its entity's turn**, then putting it back. `entity.ts` has no second version, and an actor that overrides `fixedUpdate` is timed like any other.
+- **Rows are exclusive.** A constraint's time is not its actor's, so a phase's rows add up.
+- **Rows carry the registered name**, because a minified build renames classes.
+- **An entity without art draws no constraints in 2D** unless it is a tool. That is how the engine already was, and it surprised the test.
+
 Related: [[3d]], [[upscaling]], [[working-style]], [[code-style]]

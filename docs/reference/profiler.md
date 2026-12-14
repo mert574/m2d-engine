@@ -16,6 +16,7 @@ console.log(JSON.stringify(game.profiler.snapshot()));
 | --- | --- |
 | `0` | The length of each frame. The default |
 | `1` | Zones, counters, gauges, tables and GPU times |
+| `2` | Also the time of each [actor and constraint class](#class-costs). This slows the frame |
 
 Recording starts with the next frame and its buffers exist only while it runs. Setting the level to `0` drops everything recorded. No profiler setting is saved, so every load starts at `0`.
 
@@ -120,6 +121,21 @@ A draw that changes several things is put down to the first that applies, in the
 | `point shadow passes` | Faces of point light shadow cubes redrawn. A lamp with nothing moving near it redraws none |
 | `environment bakes` | Times the sky's light was computed again |
 | `models streamed in`, `models streamed out` | Prop models that arrived and were let go as the camera moved |
+
+## Class costs
+
+At level 2 the engine times every entity's turn and fills these tables, in milliseconds. A row is a class, under the name scenes use for it.
+
+| Table | Rows |
+| --- | --- |
+| `tick: actors`, `tick: constraints` | `fixedUpdate` |
+| `update: actors`, `update: constraints` | `update` |
+| `draw: actors`, `draw: constraints` | `draw`. In 3D an actor's row is the work of adding it to the frame |
+| `draw: animated models` | Posing an animated 3D model, by its key in the scene's `assets.models` |
+
+Time spent in a constraint or an animation is not its actor's, so the rows of one phase add up. `count` is the number of turns. An actor outside the view still has a draw turn, and a suspended constraint has none.
+
+Timing each call costs time itself, so compare the rows with each other and take the length of a frame from level 1. Changing between levels 1 and 2 keeps what is recorded.
 
 ## GPU times
 

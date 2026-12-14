@@ -1650,8 +1650,10 @@ export class Scene {
   }
 
   #tickEntities(dt: number): void {
+    const { entities, profiler, classCosts } = this.game;
     // A tick spawns and removes entities, so it walks a copy.
-    for (const entity of [...this.game.entities]) entity.fixedUpdate(dt);
+    if (profiler.timesClasses) for (const entity of [...entities]) classCosts.time('tick', entity, () => entity.fixedUpdate(dt));
+    else for (const entity of [...entities]) entity.fixedUpdate(dt);
   }
 
   /**
@@ -1662,7 +1664,9 @@ export class Scene {
    */
   update(deltaTime: number): void {
     if (this.config.type === 'level') {
-      this.game.entities.forEach(entity => entity.update(deltaTime));
+      const { entities, profiler, classCosts } = this.game;
+      if (profiler.timesClasses) entities.forEach(entity => classCosts.time('update', entity, () => entity.update(deltaTime)));
+      else entities.forEach(entity => entity.update(deltaTime));
       this.#updateCycle(deltaTime);
       this.cameraControls?.update(this.game.time?.unscaledDelta ?? deltaTime);
       // A bound post field follows its value every frame; the look is
@@ -1711,13 +1715,19 @@ export class Scene {
    * entities that tie keep scene order, as they always did.
    */
   drawWorld(deltaTime: number): void {
-    const { profiler, zones, layers } = this.game;
+    const { profiler, zones, layers, classCosts } = this.game;
     const entities = profiler.measure(zones.sortEntities, () => this.#orderedEntities());
     let drawn = 0;
     const drawEntitiesUpTo = (end: number) => {
       if (end <= drawn) return;
       profiler.measure(zones.drawEntities, () => {
-        while (drawn < end) this.#drawEntity2D(entities[drawn++]!, deltaTime);
+        if (profiler.timesClasses) {
+          while (drawn < end) {
+            const entity = entities[drawn++]!;
+            classCosts.time('draw', entity, () => this.#drawEntity2D(entity, deltaTime));
+          }
+        }
+        else while (drawn < end) this.#drawEntity2D(entities[drawn++]!, deltaTime);
       });
     };
     let below = 0;
@@ -1795,46 +1805,8 @@ export class Scene {
         for (const batch of this.batches) frame.addBatch(batch);
         for (const light of this.propLights) frame.addLight(light);
       }
-      for (const entity of game.entities) {
-        if (entity.particles && !entity.dead && entity.visible) this.#addEntityParticles(entity.particles, entity);
-        // Constraints that can annotate a 3D view (a route, a click ring)
-        // say so with `static draws3D`; the 2D world pass calls every
-        // constraint's draw, but only through `entity.draw`, which a 3D
-        // frame never runs.
-        if (!entity.dead && entity.visible !== false) {
-          for (const constraint of entity.constraints.values()) {
-            if ((constraint.constructor as ConstraintClass).draws3D) constraint.draw(deltaTime);
-          }
-        }
-        const mesh = entity.mesh;
-        if (!mesh || mesh.visible === false || !entity.visible || entity.dead) continue;
-        const body = entity.body as RapierBody3D;
-        if (entity.light) frame.addLight(placeLight(entity.light as ConvertedLight, body.renderPosition));
-        if (mesh.model) {
-          this.#addModel(frame, mesh, body, deltaTime);
-          continue;
-        }
-        // An entity's own geometry (a strip built along a path) is in its
-        // body's frame at scale 1; anything else is its shape at its size.
-        const { geometry, scale } = entity.geometry ? { geometry: entity.geometry, scale: UNIT } : geometryFor(mesh.shape ?? body.shape, body.size);
-        // Last frame's matrix comes back as this frame's previous, for
-        // motion vectors; it lives on the entity because the frame does not.
-        entity.lastModel = frame.add(geometry, {
-          position: body.renderPosition,
-          rotation: body.renderRotation,
-          scale,
-          color: mesh.color,
-          metallic: mesh.metallic,
-          roughness: mesh.roughness,
-          emissive: instanceEmissive(mesh),
-          checker: mesh.checker,
-          castShadow: mesh.castShadow,
-          material: this.meshMaterial(mesh, { moving: body.bodyType !== 'static' }),
-          previousModel: entity.lastModel ?? undefined
-        });
-      }
-    }
-    if (this.config.type === 'level') {
+      if (game.profiler.timesClasses) for (const entity of game.entities) game.classCosts.time('draw', entity, () => this.#addEntity3D(frame, entity, deltaTime));
+      else for (const entity of game.entities) this.#addEntity3D(frame, entity, deltaTime);
       addToolVolumes3D(this, frame);
       addNavMesh3D(this, frame);
     }
@@ -1848,6 +1820,41 @@ export class Scene {
     return frame;
   }
 
+  #addEntity3D(frame: Frame3D, entity: Entity, deltaTime: number): void {
+    if (entity.particles && !entity.dead && entity.visible) this.#addEntityParticles(entity.particles, entity);
+    // A 3D frame never runs `entity.draw`, so it draws these constraints itself.
+    if (!entity.dead && entity.visible !== false) {
+      for (const constraint of entity.constraints.values()) {
+        if ((constraint.constructor as ConstraintClass).draws3D) constraint.draw(deltaTime);
+      }
+    }
+    const mesh = entity.mesh;
+    if (!mesh || mesh.visible === false || !entity.visible || entity.dead) return;
+    const body = entity.body as RapierBody3D;
+    if (entity.light) frame.addLight(placeLight(entity.light as ConvertedLight, body.renderPosition));
+    if (mesh.model) {
+      this.#addModel(frame, mesh, body, deltaTime);
+      return;
+    }
+    // An entity's own geometry (a strip built along a path) is in its
+    // body's frame at scale 1; anything else is its shape at its size.
+    const { geometry, scale } = entity.geometry ? { geometry: entity.geometry, scale: UNIT } : geometryFor(mesh.shape ?? body.shape, body.size);
+    // Last frame's matrix comes back as this frame's previous, for
+    // motion vectors; it lives on the entity because the frame does not.
+    entity.lastModel = frame.add(geometry, {
+      position: body.renderPosition,
+      rotation: body.renderRotation,
+      scale,
+      color: mesh.color,
+      metallic: mesh.metallic,
+      roughness: mesh.roughness,
+      emissive: instanceEmissive(mesh),
+      checker: mesh.checker,
+      castShadow: mesh.castShadow,
+      material: this.meshMaterial(mesh, { moving: body.bodyType !== 'static' }),
+      previousModel: entity.lastModel ?? undefined
+    });
+  }
 
   /** Entity-declared 3D particle fields gathered this frame; see #addEntityParticles. */
   #frameParticles: FrameParticles[] | null = null;

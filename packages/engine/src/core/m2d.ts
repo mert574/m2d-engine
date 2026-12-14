@@ -7,6 +7,7 @@ import { Nav } from './nav/nav.ts';
 import { Time } from './time.ts';
 import { Profiler, PROFILER_LEVELS } from './profiler/profiler.ts';
 import type { ProfilerLevel } from './profiler/profiler.ts';
+import { ClassCosts } from './profiler/classCosts.ts';
 import { engineCounters, engineZones } from './profiler/engineSources.ts';
 import type { EngineCounters, EngineZones } from './profiler/engineSources.ts';
 import { Rng } from './rng.ts';
@@ -510,6 +511,7 @@ export class M2D {
   profiler!: Profiler;
   zones!: EngineZones;
   profilerCounters!: EngineCounters;
+  classCosts!: ClassCosts;
   /** Random numbers for simulation code, reseeded on every scene load and `reset()`. */
   rng!: Rng;
   /**
@@ -769,6 +771,7 @@ export class M2D {
     this.profiler = new Profiler();
     this.zones = engineZones(this.profiler);
     this.profilerCounters = engineCounters(this.profiler);
+    this.classCosts = new ClassCosts(this);
 
     this.time = new Time({
       scale: this.constructorOptions.physicsTimeScale ?? this.options.timeScale,
@@ -1151,7 +1154,7 @@ export class M2D {
       min: 0,
       max: PROFILER_LEVELS.at(-1),
       default: 0,
-      description: 'Frame profiler: 0 off (frame times only), 1 records CPU zones, counters and GPU times',
+      description: 'Frame profiler: 0 off (frame times only), 1 records CPU zones, counters and GPU times, 2 also times each actor and constraint class and slows the frame',
       get: () => this.profiler.level,
       set: (value) => { this.profiler.level = Math.round(value) as ProfilerLevel; }
     });

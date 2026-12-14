@@ -1,7 +1,7 @@
-/** 0 keeps frame times only; 1 records zones, counters, gauges, tables and GPU spans. */
-export type ProfilerLevel = 0 | 1;
+/** 0 keeps frame times only, 1 records the frame, 2 also times each class, which slows it. */
+export type ProfilerLevel = 0 | 1 | 2;
 
-export const PROFILER_LEVELS: readonly ProfilerLevel[] = [0, 1];
+export const PROFILER_LEVELS: readonly ProfilerLevel[] = [0, 1, 2];
 
 export type ProfilerUnit = 'count' | 'ms' | 'bytes';
 
@@ -206,6 +206,11 @@ export class Profiler implements GpuAsker {
     this.#level = level;
     if (level === 0) this.#release();
     else if (!this.#ring) this.#allocate();
+  }
+
+  /** Whether the open frame is recorded at level 2. */
+  get timesClasses(): boolean {
+    return this.#level === 2 && this.#slot >= 0;
   }
 
   /** While frozen too: the last frames' times may still be on their way. */
