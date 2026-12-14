@@ -9,7 +9,7 @@ import { describeDifferences } from './compare.ts';
 import { describeResult } from './results.ts';
 import type { BenchResult } from './results.ts';
 import { runBench } from './run.ts';
-import type { Subject } from './run.ts';
+import type { Subject, View } from './run.ts';
 import { SCENES } from './scenes.ts';
 
 const USAGE = `npm run bench -- [scene ...] [options]
@@ -24,6 +24,7 @@ Scenes: ${Object.keys(SCENES).join(', ')}. All of them by default.
   --diff           compare two results that are already saved
   --repeats <n>    visits to each scene (5)
   --frames <n>     frames measured in each visit, twice: recorder off, then on (60)
+  --view <w>x<h>@<scale>  the page's size and device pixel ratio (1280x720@1)
   --out <file>     where the result goes (.bench/results/<time>-<commit>.json)
   --software       measure a GPU that draws on the CPU
   --delay <ms>     make every frame longer, to check that the benchmark notices`;
@@ -36,6 +37,7 @@ const { values, positionals } = parseArgs({
   options: {
     repeats: { type: 'string', default: '5' },
     frames: { type: 'string', default: '60' },
+    view: { type: 'string', default: '1280x720@1' },
     out: { type: 'string' },
     software: { type: 'boolean', default: false },
     delay: { type: 'string', default: '0' },
@@ -53,6 +55,12 @@ function atLeast(least: number, option: 'repeats' | 'frames' | 'delay'): number 
   const value = Number(values[option]);
   if (!(value >= least)) throw new Error(`--${option} must be a number of at least ${least}, got "${values[option]}"`);
   return value;
+}
+
+function viewOf(text: string): View {
+  const [, width, height, scale] = /^(\d+)x(\d+)(?:@([\d.]+))?$/.exec(text) ?? [];
+  if (!width || !height) throw new Error(`--view must look like 1512x850@2, got "${text}"`);
+  return { width: Number(width), height: Number(height), scale: Number(scale ?? 1) };
 }
 
 /** The commit of the folder's files, with `+` when some are changed. */
@@ -108,7 +116,7 @@ async function main(): Promise<void> {
   const unknown = scenes.filter((scene) => !SCENES[scene]);
   if (unknown.length) throw new Error(`no scene called ${unknown.join(', ')}.\n\n${USAGE}`);
   const options = {
-    scenes, repeats: atLeast(1, 'repeats'), frames: atLeast(1, 'frames'), delayMs: atLeast(0, 'delay'), allowSoftware: values.software, log: say
+    scenes, repeats: atLeast(1, 'repeats'), frames: atLeast(1, 'frames'), delayMs: atLeast(0, 'delay'), view: viewOf(values.view), allowSoftware: values.software, log: say
   };
   if (values.out && values.compare !== undefined) throw new Error('--out names one file, and a comparison makes two');
   const [first, second] = await runBench(await subjectsFor(scenes), options);

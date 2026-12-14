@@ -22,7 +22,7 @@ export interface BenchResult {
   commit: string;
   date: string;
   machine: Machine;
-  settings: { width: number; height: number; frames: number };
+  settings: { width: number; height: number; scale: number; frames: number };
   scenes: Record<string, Repeat[]>;
 }
 
@@ -58,7 +58,7 @@ const SMALLEST_SHOWN = 0.05;
 export function describeResult(result: BenchResult): string {
   const { machine, settings } = result;
   const lines = [
-    `${result.commit} on ${machine.cpu}, ${machine.webgpu} / ${machine.webgl}, ${machine.browser}, ${settings.width}x${settings.height}`,
+    `${result.commit} on ${machine.cpu}, ${machine.webgpu} / ${machine.webgl}, ${machine.browser}, ${settings.width}x${settings.height}@${settings.scale}`,
     'Milliseconds a frame: the median of the repeats, and how far they spread.'
   ];
   for (const [scene, repeats] of Object.entries(result.scenes)) {

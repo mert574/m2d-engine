@@ -37,7 +37,7 @@ describe('the metrics', () => {
 describe('a result', () => {
   it('reads as medians with their spread, and what no zone names', () => {
     const result: BenchResult = {
-      version: 1, commit: 'abc1234', date: '', settings: { width: 1280, height: 720, frames: 60 },
+      version: 1, commit: 'abc1234', date: '', settings: { width: 1280, height: 720, scale: 1, frames: 60 },
       machine: { webgl: 'GL', webgpu: 'GPU', platform: 'darwin', cpu: 'CPU', browser: 'Chrome' },
       scenes: { yard: [repeat(10), repeat(11), repeat(14)] }
     };

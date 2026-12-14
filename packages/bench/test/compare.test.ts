@@ -4,7 +4,7 @@ import type { BenchResult } from '../src/results.ts';
 
 function result(commit: string, frames: readonly number[], change: Partial<BenchResult> = {}): BenchResult {
   return {
-    version: 1, commit, date: '', settings: { width: 1280, height: 720, frames: 60 },
+    version: 1, commit, date: '', settings: { width: 1280, height: 720, scale: 1, frames: 60 },
     machine: { webgl: 'GL', webgpu: 'GPU', platform: 'darwin', cpu: 'CPU', browser: 'Chrome' },
     scenes: { yard: frames.map((frameMs) => ({ outside: { frameMs, cpuMs: 1 }, recorded: null })) },
     ...change

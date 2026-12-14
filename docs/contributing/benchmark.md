@@ -12,6 +12,7 @@ npm run bench -- facility --repeats 9
 | --- | --- |
 | `showcase` | The renderer showcase, the 2D stress test |
 | `facility` | The Facility's level: 2D with lights and post effects |
+| `circuit` | Night Circuit's first race: 2D with lights, bloom and a HUD of shadowed text |
 | `yard` | The yard: 3D with primitives and two models |
 | `lot` | The yard's lot: 3D with thousands of props |
 
@@ -26,6 +27,7 @@ The scenes are listed in `packages/bench/src/scenes.ts`.
 | `--repeats <n>` | Visits to each scene, each in a fresh page. Default 5 |
 | `--frames <n>` | Frames measured in each visit, once with the recorder off and once with it on. Default 60 |
 | `--out <file>` | Where the result goes. Default `.bench/results/`, which git ignores |
+| `--view <w>x<h>@<scale>` | The page's size and device pixel ratio. Default `1280x720@1`. A full window on a Retina MacBook is `1512x860@2` |
 | `--software` | Measure a GPU that draws on the CPU, which is refused otherwise |
 | `--delay <ms>` | Make every frame longer, to check that the benchmark notices |
 
@@ -65,6 +67,8 @@ Each number is the median of the repeats. The number after `±` is how far the r
 `frame` is not the time between two frames on a screen. A game prepares the next frame while the GPU draws the last, and the benchmark does not: each frame starts when the one before it is finished. A page that outruns its GPU is blocked by the browser at random moments, and its CPU times then mean nothing.
 
 `frame` is the number to trust for GPU work in 2D. The WebGL2 timer can miss time the driver spends between draws, so a `frame` far above it is worth looking into.
+
+The default view has a fifth of a Retina window's pixels. Use `--view` for anything the GPU does per pixel, such as post effects.
 
 ## How a visit goes
 

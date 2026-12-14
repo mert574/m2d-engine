@@ -8,7 +8,13 @@ import { SCENES } from './scenes.ts';
 import { serveSite } from './server.ts';
 import type { SiteServer } from './server.ts';
 
-const VIEW = { width: 1280, height: 720 };
+export interface View {
+  width: number;
+  height: number;
+  /** Device pixels to a CSS pixel. */
+  scale: number;
+}
+
 /** Frames played before measuring: rounds of this many, each followed by a wait for what they asked the server for. */
 const WARM_UP = { rounds: 4, frames: 30 };
 const STEP_TIMEOUT_MS = 180_000;
@@ -25,6 +31,7 @@ export interface RunOptions {
   scenes: readonly string[];
   repeats: number;
   frames: number;
+  view: View;
   allowSoftware?: boolean;
   /** See `slowEveryFrame`. */
   delayMs?: number;
@@ -36,7 +43,7 @@ export async function runBench(subjects: readonly Subject[], options: RunOptions
   const chrome = await launchGpuChrome({ args: UNCAPPED });
   const sites = await Promise.all(subjects.map(({ roots }) => serveSite(roots)));
   try {
-    const adapters = await withPage(chrome.browser, async (page) => {
+    const adapters = await withPage(chrome.browser, options.view, async (page) => {
       await page.goto(`${sites[0]!.url}/${SCENES[options.scenes[0]!]!.example}/`);
       return page.evaluate(graphicsAdapters);
     });
@@ -46,14 +53,14 @@ export async function runBench(subjects: readonly Subject[], options: RunOptions
     const results = subjects.map(({ commit }): BenchResult => ({
       version: 1, commit, date: new Date().toISOString(),
       machine: { ...adapters, platform: process.platform, cpu: cpus()[0]!.model, browser: `Chrome ${chrome.browser.version()}` },
-      settings: { ...VIEW, frames: options.frames },
+      settings: { ...options.view, frames: options.frames },
       scenes: Object.fromEntries(options.scenes.map((scene) => [scene, []]))
     }));
     for (let repeat = 0; repeat < options.repeats; repeat++) {
       for (const scene of options.scenes) {
         for (const i of inTurn(subjects.length, repeat)) {
           options.log?.(`${scene}, repeat ${repeat + 1} of ${options.repeats}${subjects.length > 1 ? `, ${subjects[i]!.commit}` : ''}`);
-          results[i]!.scenes[scene]!.push(await withPage(chrome.browser, (page) => visit(page, sites[i]!, scene, options)));
+          results[i]!.scenes[scene]!.push(await withPage(chrome.browser, options.view, (page) => visit(page, sites[i]!, scene, options)));
         }
       }
     }
@@ -69,8 +76,8 @@ function inTurn(count: number, repeat: number): number[] {
   return Array.from({ length: count }, (_, i) => (i + repeat) % count);
 }
 
-async function withPage<T>(browser: Browser, use: (page: Page) => Promise<T>): Promise<T> {
-  const context = await browser.newContext({ viewport: VIEW, deviceScaleFactor: 1 });
+async function withPage<T>(browser: Browser, { width, height, scale }: View, use: (page: Page) => Promise<T>): Promise<T> {
+  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale });
   try {
     return await use(await context.newPage());
   } finally {
