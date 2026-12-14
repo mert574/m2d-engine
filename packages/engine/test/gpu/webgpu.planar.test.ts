@@ -4,23 +4,19 @@ import { initWebGPU } from '../../src/core/renderers/webgpu/device.ts';
 import { Camera3D } from '../../src/core/camera3d.ts';
 import { box } from '../../src/core/renderers/geometry/primitives.ts';
 import { createCanvasElement } from '../../src/testing/environment.ts';
+import { makeRedBlueBitmap } from '../helpers/fixtures.ts';
 
-type Rgb = readonly [r: number, g: number, b: number];
-
-// A `mesh.texture` is mapped planar, one tile per `size` metres. On a
-// floor or a wall that is mapped from the world, so neighbouring pieces
-// tile as one surface. On a body that moves it must be mapped in the
-// body's own frame: mapped from the world, a pushed crate slid under a
-// texture that stood still, as if the crate were a hole cut onto a
-// backdrop (the lot's crates, once).
+// A floor or a wall is mapped from the world, so neighbouring pieces tile as
+// one surface. A body that moves is mapped in its own frame, or it would
+// slide under a texture that stands still.
 //
-// The box wears a tile that is red on its left half and blue on its
-// right, a metre wide. It is drawn twice, half a metre apart, with the
-// camera moved along with it, and the same point of its face is read.
+// The box wears a tile a metre wide, red on one half and blue on the other.
+// It is drawn twice, half a tile apart, with the camera moved along with it,
+// and the same point of its face is read.
 describe('planar texturing', () => {
   beforeAll(() => initWebGPU());
 
-  async function faceColour(planarFrame: 'own' | 'world', boxX: number) {
+  async function tileHalfSeen(planarFrame: 'own' | 'world', boxX: number) {
     const W = 96, H = 96;
     const canvas = createCanvasElement(W, H);
     canvas.style.width = `${W}px`; canvas.style.height = `${H}px`;
@@ -29,12 +25,8 @@ describe('planar texturing', () => {
     r.effects = { taa: false, ao: false, dof: false, motionBlur: false, autoExposure: false, bloom: false, film: false };
     r.init(canvas, { width: W, height: H });
 
-    const tile = new OffscreenCanvas(2, 1);
-    const paint = tile.getContext('2d')!;
-    paint.fillStyle = '#ff0000'; paint.fillRect(0, 0, 1, 1);
-    paint.fillStyle = '#0000ff'; paint.fillRect(1, 0, 1, 1);
     const material = {
-      name: 'tile', baseColor: [1, 1, 1, 1], baseColorTexture: await createImageBitmap(tile),
+      name: 'tile', baseColor: [1, 1, 1, 1], baseColorTexture: await makeRedBlueBitmap(),
       normalTexture: null, metallicRoughnessTexture: null, occlusionTexture: null,
       metallic: 0, roughness: 1, normalScale: 1, occlusionStrength: 1, emissive: [0, 0, 0],
       worldScale: 1, planarFrame
@@ -49,26 +41,27 @@ describe('planar texturing', () => {
     f.add(box(), { position: { x: boxX, y: 0.5, z: 0 }, scale: { x: 1, y: 1, z: 1 }, color: [1, 1, 1], material });
     r.render(f);
     const image = await r.readPixels();
-    // A quarter of the way across the face from its centre: the middle
-    // of one half of the tile in the box's own frame.
-    const p = camera.worldToScreen(boxX + 0.25, 0.5, 0.5);
+    const middleOfHalfATile = boxX + 0.25;
+    const p = camera.worldToScreen(middleOfHalfATile, 0.5, 0.5);
     const i = (Math.round(p.y) * image.width + Math.round(p.x)) * 4;
     r.destroy?.();
     canvas.remove();
-    return [...image.data.slice(i, i + 3)] as readonly number[] as Rgb;
+    return redOrBlue(image.data[i]!, image.data[i + 2]!);
   }
 
-  const redOverBlue = ([red, , blue]: Rgb) => red > blue;
+  function redOrBlue(red: number, blue: number) {
+    if (Math.abs(red - blue) < 40) return `neither (red ${red}, blue ${blue})`;
+    return red > blue ? 'red' : 'blue';
+  }
 
   it('rides with a body that moves', async () => {
-    const before = await faceColour('own', 0);
-    const after = await faceColour('own', 0.5);
-    expect(redOverBlue(before), `before ${before}`).toBe(redOverBlue(after));
+    const before = await tileHalfSeen('own', 0);
+    expect(before).toMatch(/^(red|blue)$/);
+    expect(await tileHalfSeen('own', 0.5)).toBe(before);
   });
 
   it('stands still on a surface mapped from the world', async () => {
-    const before = await faceColour('world', 0);
-    const after = await faceColour('world', 0.5);
-    expect(redOverBlue(before), `before ${before}, after ${after}`).not.toBe(redOverBlue(after));
+    const halves = [await tileHalfSeen('world', 0), await tileHalfSeen('world', 0.5)];
+    expect(halves.sort()).toEqual(['blue', 'red']);
   });
 });

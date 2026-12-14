@@ -9,6 +9,7 @@ import { StaticBatch } from '../../src/core/renderers/frame3d.ts';
 import { SCENE_VERSION } from '../../src/core/sceneLoader.ts';
 import { createCanvasElement } from '../../src/testing/environment.ts';
 import { describeGpuTimingConformance } from '../conformance/gpuTiming.ts';
+import { makeRedBlueBitmap } from '../helpers/fixtures.ts';
 import type { Animator3D } from '../../src/core/animator3d.ts';
 import type { PointerMove } from '../../src/constraints/pointerMove.ts';
 import type { Entity } from '../../src/core/entity.ts';
@@ -1091,14 +1092,8 @@ describe('a textured primitive', () => {
     cleanup.push(() => renderer.destroy());
     const camera = cameraAt(W, H, { x: 1, y: 6, z: 4 });
 
-    // A 2x1 texture, red then blue. With two world metres per tile the
-    // floor must be red where floor(x) is even and blue where it is odd,
-    // whatever the mesh's own uvs or its scale say.
-    const paint = new OffscreenCanvas(2, 1).getContext('2d')!;
-    paint.fillStyle = '#ff0000'; paint.fillRect(0, 0, 1, 1);
-    paint.fillStyle = '#0000ff'; paint.fillRect(1, 0, 1, 1);
-    const image = await createImageBitmap(paint.canvas);
-    const material = { name: 'tiles', baseColor: [1, 1, 1, 1], baseColorTexture: image, metallic: 1, roughness: 1, worldScale: 2 };
+    // Two metres per tile: red where floor(x) is even, blue where it is odd.
+    const material = { name: 'tiles', baseColor: [1, 1, 1, 1], baseColorTexture: await makeRedBlueBitmap(), metallic: 1, roughness: 1, worldScale: 2 };
 
     const frame = renderer.createFrame();
     frame.setCamera(camera);
@@ -1118,7 +1113,6 @@ describe('a textured primitive', () => {
     const odd = at(1.5, 0.5);
     expect(even[0], `red tile at x 0.5: ${even}`).toBeGreaterThan(even[2] + 40);
     expect(odd[2], `blue tile at x 1.5: ${odd}`).toBeGreaterThan(odd[0] + 40);
-    // One more period along, the pattern repeats.
     const again = at(2.5, 0.5);
     expect(again[0], `red again at x 2.5: ${again}`).toBeGreaterThan(again[2] + 40);
   });

@@ -40,6 +40,16 @@ globalThis.navigator ??= {} as Navigator;
 const dawnFlags = process.env.M2D_DAWN_ADAPTER ? [`adapter=${process.env.M2D_DAWN_ADAPTER}`] : [];
 Object.defineProperty(globalThis.navigator, 'gpu', { value: createDawn(dawnFlags), configurable: true });
 
+// Dawn's Node binding settles a map whose buffer was destroyed first through
+// the promise it returned, even when that has been collected, and crashes.
+const uncollectedMaps = new Set<Promise<undefined>>();
+const mapAsync = GPUBuffer.prototype.mapAsync;
+GPUBuffer.prototype.mapAsync = function (...args) {
+  const map = mapAsync.apply(this, args);
+  uncollectedMaps.add(map);
+  return map;
+};
+
 /** A `GPUCanvasContext` over a texture the canvas's size, remade when the size changes. */
 class GPUCanvasContext {
   #configuration: GPUCanvasConfiguration | null = null;

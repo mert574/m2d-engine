@@ -92,7 +92,7 @@ Nothing in the suite is gated: every primitive, tint, blending, batched particle
 
 ## The gpu project
 
-`helpers/gpuEnvironment.ts` is installed before any test module loads. It gives `document.createElement('canvas')` a canvas whose `'2d'` context is Skia (`@napi-rs/canvas`), whose `'webgl2'` context is ANGLE (`@onirenaud/node-webgl`) and whose `'webgpu'` context is Dawn (`webgpu`, Dawn's own Node binding). Around it, it stands in for what the renderers reach for: `createImageBitmap`, `ImageBitmap`, `ImageData`, `OffscreenCanvas`, `requestAnimationFrame`, a `fetch` that reads `file:` URLs, and the document tree as far as the 3D renderer's HUD overlay walks it. Dawn's Node binding has no canvas and no external images, so the environment supplies a `GPUCanvasContext` over a texture and a `copyExternalImageToTexture` that uploads the source's pixels. Nothing in the engine knows it is in Node.
+`helpers/gpuEnvironment.ts` is installed before any test module loads. It gives `document.createElement('canvas')` a canvas whose `'2d'` context is Skia (`@napi-rs/canvas`), whose `'webgl2'` context is ANGLE (`@onirenaud/node-webgl`) and whose `'webgpu'` context is Dawn (`webgpu`, Dawn's own Node binding). Around it, it stands in for what the renderers reach for: `createImageBitmap`, `ImageBitmap`, `ImageData`, `OffscreenCanvas`, `requestAnimationFrame`, a `fetch` that reads `file:` URLs, and the document tree as far as the 3D renderer's HUD overlay walks it. Dawn's Node binding has no canvas and no external images, so the environment supplies a `GPUCanvasContext` over a texture and a `copyExternalImageToTexture` that uploads the source's pixels. Nothing in the engine knows it is in Node. The environment also keeps the promise of every `mapAsync` alive: the binding crashes Node when a buffer is destroyed with a map pending and the promise has been collected.
 
 The GPU is the machine's own. Without one, Mesa's CPU drivers stand in: lavapipe for Dawn's Vulkan and llvmpipe for ANGLE's OpenGL. That is how CI runs it, with `mesa-vulkan-drivers`, `libgl1-mesa-dri` and `libegl1` installed. To run the suite on the CPU drivers on a machine that has a GPU:
 
@@ -121,6 +121,10 @@ M2D_BROWSER=/usr/bin/chromium npm run test:browser
 ```
 
 Headless Chromium has no GPU. `vitest.browser.config.ts` passes flags so WebGL2 uses the SwiftShader software rasterizer, and WebGPU runs on Dawn over SwiftShader's Vulkan. `browser/environment.smoke.test.ts` fails first with a clear message if WebGL2 is still unavailable, and `gpu/webgpu.smoke.test.ts` does the same for WebGPU. The Vulkan flags are load-bearing: with only the ANGLE flags, the WebGPU instance is torn down on first use. The config also launches Chromium without `DISPLAY`: SwiftShader's display connects to the X server named there even when headless, and a server that refuses it leaves the page with no WebGL2 at all. A 2D-canvas snapshot of a WebGPU canvas reads back empty under SwiftShader, so 3D tests read pixels through `renderer.readPixels()` in the same task as the draw.
+
+Under SwiftShader, WebGPU also gets an invalid texture from a drawn 2D canvas, or from a bitmap made of one with `createImageBitmap`'s default options. A test that paints its own texture passes `{ colorSpaceConversion: 'none', premultiplyAlpha: 'none' }`, as the engine's loaders do. `makeRedBlueBitmap` in `test/helpers/fixtures.ts` is one.
+
+The files run one at a time. Every page shares Chromium's one GPU process, so running them side by side takes as long and makes tests time out waiting for each other.
 
 On a machine with a GPU, real-GPU flags replace the SwiftShader ones and run the tier several times faster:
 

@@ -51,6 +51,21 @@ export function makeAsymmetricTile(): HTMLCanvasElement {
   return canvas;
 }
 
+/**
+ * Two pixels, red then blue, as a texture for the 3D renderer. Decoded with
+ * the options the engine's loaders use: with the defaults, Chromium on
+ * SwiftShader gives WebGPU an invalid texture for a bitmap of a drawn canvas.
+ */
+export function makeRedBlueBitmap(): Promise<ImageBitmap> {
+  const canvas = new OffscreenCanvas(2, 1);
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#ff0000';
+  ctx.fillRect(0, 0, 1, 1);
+  ctx.fillStyle = '#0000ff';
+  ctx.fillRect(1, 0, 1, 1);
+  return createImageBitmap(canvas, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+}
+
 /** A solid image of arbitrary size. */
 export function makeSolidImage(width: number, height: number, color: string): HTMLCanvasElement {
   const canvas = createCanvasElement(width, height);
