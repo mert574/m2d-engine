@@ -2,6 +2,15 @@
 
 Goal: say exactly what a slow frame spent its time on, in 2D and 3D, and use that to find why frame times have risen. Roadmap line: "Frame profiler".
 
+## Status
+
+As of 15 Dec 2026, on the branch `profiler`, not merged:
+
+- **Done:** milestones 1 to 3 (phases 1 to 10), and the fixes that came out of them: 2D batch storage, blur and label shadows, the 3D environment bake. The record has each one's numbers.
+- **Next in the plan:** phase 11, pass switches. Not started.
+- **Still open from the checkpoint after milestone 3:** which phase of milestone 6 comes first.
+- **To run when milestone 4 closes, or before a merge if that is sooner:** the full suite and the browser tier. The last fix, the environment bake (`919b903`), ran only the tests it touches, the typecheck and lint.
+
 ## Decisions
 
 Agreed with the owner, 14 Dec 2026:
@@ -45,14 +54,14 @@ Read on 14 Dec 2026; nothing here has been measured.
 
 Six milestones, each a layer on the ones before it (owner, 14 Dec 2026; the rule is in [[working-style]]). A phase uses only what earlier phases or the engine already have, and never reopens an earlier phase to finish it. **Uses** lists the earlier phases it stands on. One commit per phase, with its tests and its docs page. Sizes are relative: S, M, L.
 
-| Milestone | Phases | What exists afterwards |
-| --- | --- | --- |
-| **1. Foundation** | 1 Recorder; 2 Renderer contract | Somewhere to put every measurement, and the way renderers report theirs |
-| **2. Instrument the frame** | 3 CPU zones; 4 Counters; 5 3D GPU spans; 6 2D GPU spans and the HUD; 7 Class costs | Every measurement of a frame, CPU and GPU, 2D and 3D |
-| **3. Measure and investigate** | 8 Benchmark; 9 Comparing commits; 10 Investigation | Repeatable numbers, a baseline, and where the slowdown came from |
-| **4. Price each feature** | 11 Pass switches; 12 Automatic costs | What each rendering feature costs |
-| **5. Everyday tools** | 13 Overlay; 14 Export and the MCP tool | A tool anyone can open when a game feels slow |
-| **6. Full coverage** | 15 Shader switches; 16 Render target switches; 17 GPU memory; 18 The server; 19 The CI workflow, disabled | Everything can be switched off and measured, and CI is ready once it has a machine |
+| Milestone | Phases | What exists afterwards | Status |
+| --- | --- | --- | --- |
+| **1. Foundation** | 1 Recorder; 2 Renderer contract | Somewhere to put every measurement, and the way renderers report theirs | Done |
+| **2. Instrument the frame** | 3 CPU zones; 4 Counters; 5 3D GPU spans; 6 2D GPU spans and the HUD; 7 Class costs | Every measurement of a frame, CPU and GPU, 2D and 3D | Done |
+| **3. Measure and investigate** | 8 Benchmark; 9 Comparing commits; 10 Investigation | Repeatable numbers, a baseline, and where the slowdown came from | Done |
+| **4. Price each feature** | 11 Pass switches; 12 Automatic costs | What each rendering feature costs | Not started |
+| **5. Everyday tools** | 13 Overlay; 14 Export and the MCP tool | A tool anyone can open when a game feels slow | Not started |
+| **6. Full coverage** | 15 Shader switches; 16 Render target switches; 17 GPU memory; 18 The server; 19 The CI workflow, disabled | Everything can be switched off and measured, and CI is ready once it has a machine | Not started |
 
 **Checkpoint after milestone 3.** The investigation decides which fixes to make and which phase of milestone 6 comes first. It does not change the order of the layers.
 
@@ -258,10 +267,8 @@ Planned work that comes last because the rest is useful without it (owner, 14 De
 
 | Question | Settled in |
 | --- | --- |
-| Whether the Node GPU tests offer WebGL timer queries on every platform, or need a stand-in | Phase 6 |
-| How the benchmark serves a scene without the examples' dev server, whose start builds missing assets at every quality level | Phase 8 |
-| How it opens a level directly where a page starts on its menu, on old commits too | Phase 8 |
-| Which GPUs and browsers we treat as the reference, beyond the owner's machines | Phase 10 |
+| Whether the Node GPU tests offer WebGL timer queries on Windows and Linux too, as they do on macOS | The first run there |
+| Which GPUs and browsers we treat as the reference, beyond the owner's machines. Phase 10 measured only an M1 Max | The owner |
 | Which GPU runner CI uses, and when the workflow is enabled | The owner, after phase 19 |
 
 ## Backlog

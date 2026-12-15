@@ -20,6 +20,7 @@ The big picture, one line per item. Each large item's plan, backlog and record l
 | Networking: 3D online, then datagrams | `projects/networking` |
 | 3D places: terrain, decals, water, reflections, GPU particles, atmosphere | `projects/3d` |
 | An asset library of open materials and models | `projects/3d` |
+| Frame profiler: where a frame's time goes, in 2D and 3D. Recording and the benchmark are in; next, a switch per rendering feature to show its cost | `projects/profiler` |
 
 ## Next
 
@@ -31,7 +32,6 @@ Scoped 17 Nov 2026; each item's project under `knowledge-base/projects/` holds i
 | **NPC AI**: a behaviour constraint over `Chase`, `PathFollow` and `Attack` with patrol, alert, telegraph, attack and recover states, sight by a physics raycast against the project's layers, hearing by world events; Ash Row, Hollow Grove and Cinder Keep adopt it | Constraint; its state is plain fields, so snapshots and replication carry it | Pathfinding, so a hunt goes around a wall; the third axis on `Chase` and friends for 3D |
 | **Scripting**: attach a script as Unity and Godot do — double-click an object or an event in the editor and it writes the module, the class with `static params` and the empty handlers (`onTouch`, `onDeath`, `onInteract`), and wires it into the scene; hot reload in play. Plain JavaScript modules of the project, no sandbox: the server runs only the game's own code. Visual rules graph later | Editor tooling and the loader resolving scene-referenced scripts on the page, the editor and the server | Engine surface finished, so the API scripts call is stable |
 | **3D surfaces**: screen-space and planar reflections, water with buoyancy, drag and swimming volumes (simulation, headless), decals and simulated GPU particles, on the renderer's existing normal, depth and velocity targets and compute passes. Fluid simulation stays out | `projects/3d` is the home | Terrain first. Our own code throughout, porting permissive shaders (Bevy, AMD, MIT FFT oceans); GPU screenshot checks in the harness for each |
-| **Frame profiler**: where a frame's time goes, in 2D and 3D. CPU zones, counters and GPU time per pass behind one recorder that is off by default, a benchmark that compares commits, and a switch per rendering feature to show its cost | `projects/profiler` | None |
 | **Temporal upscaling**: render below the output size and upscale with the FSR 3 series, vendoring `@pmndrs/upscaler`'s WGSL passes (MIT) in place of the TAA stage. No frame generation: the browser gives no present-timing control | `projects/upscaling` | None |
 | **Asset caching**: every asset under a content-hashed URL from the manifest, and a service worker serving them cache-first from Cache Storage, pruned when a build stops naming them | `projects/asset-caching` | None |
 | **Asset import**: 3D models into glTF for the existing compiler (obj2gltf, assimp through WebAssembly, Blender when installed), and 2D art from Aseprite, PSD and packer JSON | `projects/asset-import` | Decide grid repacking or per-frame rectangles for sprite sheets |
