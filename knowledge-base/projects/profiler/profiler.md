@@ -8,8 +8,8 @@ As of 15 Dec 2026, on the branch `profiler`, not merged:
 
 - **Done:** milestones 1 to 3 (phases 1 to 10), and the fixes that came out of them: 2D batch storage, blur and label shadows, the 3D environment bake. The record has each one's numbers.
 - **Next in the plan:** phase 11, pass switches. Not started.
-- **Still open from the checkpoint after milestone 3:** which phase of milestone 6 comes first.
-- **To run when milestone 4 closes, or before a merge if that is sooner:** the full suite and the browser tier. The last fix, the environment bake (`919b903`), ran only the tests it touches, the typecheck and lint.
+- **Settled at the checkpoint after milestone 3** (owner, 15 Dec 2026): milestone 6 starts with phase 15, shader switches, since post effects were the largest costs found and only that phase prices the composite's effects. The branch merges when the project is done, fixes included; there is no rush.
+- **A second machine, 15 Dec 2026:** on Windows with an RTX 5080, `npm test` and the browser tier pass, and the benchmark has a baseline and phase 10's comparisons. The record has the numbers: the 2D fixes gain nothing there, and the 3D frame has time no timer names.
 
 ## Decisions
 
@@ -187,18 +187,18 @@ Sources only. Each phase is checked through the snapshot, so none waits for a re
 
 *Uses:* 2, and the counters and spans of 4 to 6 to prove the work is gone.
 
-*Done when:* a test per switch shows its passes or draws are gone and come back; with every switch at its default the frame is unchanged; and the renderer contract says a new feature ships with a switch.
+*Done when:* a test per switch shows its passes or draws are gone and come back; with every switch at its default the frame is unchanged; the renderer contract says a new feature ships with a switch; and the benchmark, recording off, finds no cost against the commit before the phase (phase 9's rule for hooks).
 
 **Phase 12. Automatic costs (M).** `prof_costs`, which the benchmark can also run in its page
 - Pauses the simulation, then alternates each listed switch off and on, waiting until it has taken effect and skipping the frames right after.
-- Compares CPU and GPU milliseconds, never FPS. Where the GPU cannot be timed, the game says so and the benchmark uses uncapped frame times.
-- Adds a run at a lower `r_resolution`, to show whether filling pixels is the limit.
+- Compares CPU and GPU milliseconds, never FPS. On the GPU it compares each clock's total: passes overlap on Apple's GPU, so spans do not add up to it. Where the GPU cannot be timed, the game says so and the benchmark uses its frame, which is CPU and GPU one after the other.
+- Adds a run at a lower `r_resolution`, to show whether filling pixels is the limit. In the benchmark, at a window's real size (`--view`): a fifth of a Retina window's pixels hid circuit's 19 ms of fill.
 - Prints a ranked table with the noise level, and says the rows do not add up to the frame.
 - Restores every setting, also after an error, and writes nothing to storage.
 
 *Uses:* 1, 5, 6, 8, 11.
 
-*Done when:* a pass made deliberately expensive ranks first, a feature the scene does not use reads as no cost, stored settings are identical before and after, and the record has the table for all four scenes. That includes drop shadows, the one suspect a zone cannot isolate.
+*Done when:* a pass made deliberately expensive ranks first, a feature the scene does not use reads as no cost, stored settings are identical before and after, and the record has the table for every benchmark scene. That includes drop shadows, which no zone isolates and which the backlog says still use screen-sized targets.
 
 ### Milestone 5: everyday tools
 
@@ -207,6 +207,7 @@ Readers only. Neither phase adds a measurement.
 **Phase 13. The overlay (M).**
 - A stacked frame graph, the CPU and GPU breakdown, counters, gauges and tables, and a hint: CPU-bound, GPU-bound, or catching up on ticks. A frozen ring can be stepped through.
 - The F3 readout shows true frame times in place of `1000 / fps`.
+- Rows are averaged over many frames (`averageProfile`, the numbers `prof_print` prints): the browser's 0.1 ms timer step leaves one frame's class rows mostly zeros.
 - Built from the engine's UI, loaded on first use, with its own cost in a zone of its own.
 
 *Uses:* 1, and the sources of 3 to 7.
@@ -215,7 +216,8 @@ Readers only. Neither phase adds a measurement.
 
 **Phase 14. Export and the MCP tool (M).**
 - `prof_capture` and `prof_export` write a trace Perfetto opens. Optionally the same zones appear in Chrome DevTools, beside garbage collection and function-level detail.
-- `profile_scene` in the editor's MCP server runs a scene and returns the breakdown, class costs included.
+- WebGL segments have lengths and no start, so the trace lays a 2D clock's segments end to end from the frame's start. 3D spans keep their overlap.
+- `profile_scene` in the editor's MCP server runs a scene and returns the breakdown, class costs included, averaged as the overlay averages them.
 
 *Uses:* 1, and the sources of 3 to 7.
 
@@ -267,15 +269,16 @@ Planned work that comes last because the rest is useful without it (owner, 14 De
 
 | Question | Settled in |
 | --- | --- |
-| Whether the Node GPU tests offer WebGL timer queries on Windows and Linux too, as they do on macOS | The first run there |
-| Which GPUs and browsers we treat as the reference, beyond the owner's machines. Phase 10 measured only an M1 Max | The owner |
+| Whether the Node GPU tests offer WebGL timer queries on Linux too. macOS and Windows do (Windows, 15 Dec 2026) | The first run there |
+| Which GPUs and browsers we treat as the reference. The M1 Max and the RTX 5080 (15 Dec 2026) disagree on every 2D fix, and neither is a typical player's GPU: an integrated laptop GPU or a phone would show what a player pays | The owner |
 | Which GPU runner CI uses, and when the workflow is enabled | The owner, after phase 19 |
 
 ## Backlog
 
 What is left to gain, largest first where there is a number (owner, 14 Dec 2026: "note this down"):
 
-- **The showcase's `draw hooks`: 4.9 ms of CPU a frame**, mostly its own drawing code submitting every primitive.
+- **The showcase's `draw hooks`: 4.9 ms of CPU a frame**, mostly its own drawing code submitting every primitive. On the RTX 5080 it is most of the frame.
+- **On Windows the 3D frame is 3 to 10 ms more than CPU and GPU together** (yard, lot). Either the benchmark's wait for the GPU (`onSubmittedWorkDone`) answers late there, or the GPU works outside the timed passes. Settle which before trusting a 3D `frame` from Windows, and before phase 12 falls back on it.
 - **Drop shadows of shapes and sprites, and of labels whose transform scales them,** still clear and blur targets the size of the screen. Targets the size of the shape would do. Thirteen label shadows cost circuit 5 ms before labels kept their own.
 - **`sort entities` in the facility: 0.37 ms of CPU**, the 2D list copied and sorted every frame.
 - Milestone 4's switches price every other feature, which says what is next.
@@ -430,5 +433,17 @@ A bake was 90 render passes and 90 new buffers. It is now one compute pass of 15
 - **The baked light is the same:** read back before and after, for the procedural sky and a panorama, every texel within 0.001.
 - **Under a panorama the sun and fog no longer cause a bake.** They change nothing in it.
 - Not measured in a played day/night transition. Each frame of one costs at most this bake.
+
+### A second machine: Windows, RTX 5080 (15 Dec 2026)
+
+Ryzen 7 7800X3D, RTX 5080, Chrome 159; ANGLE on Direct3D 11 for WebGL2, D3D12 for WebGPU. The owner asked for it as a second data point for everything.
+
+- **The suites pass here:** `npm test`, and the browser tier (312 tests). The benchmark could not check out a commit under Git Bash, whose `tar` is GNU tar and reads `C:\...` as a host named `C` (Windows' own bsdtar did not mind). `checkout.ts` now runs tar inside the folder with a relative path (`28aadc5`).
+- **Node's ANGLE offers WebGL timer queries here too**, so the 2D timing tests read real times.
+- **Neither 2D fix shows on this GPU.** Batch storage, `cb931e9` and `f70f3e4` at 1280x720: showcase 6.89 to 6.72 ms, facility, yard and lot within the noise. Blur and label shadows, `777d0e8` and now at `1512x860@2`: circuit 1.82 both, facility and showcase within the noise. The M1 Max gained 15x and 3x from them. So the batch cause is likely Metal's after all, and a fast discrete GPU hides fill costs a player's machine pays: a number from this machine alone clears nothing.
+- **Here the showcase is bound by its CPU**: 5.5 of 6.8 ms, nearly all in `draw world`. That is the backlog's `draw hooks`.
+- **The 3D frame is 3 to 10 ms more than its CPU and GPU times add up to**: yard 4.09 ms with 0.55 of CPU and 0.25 of GPU, lot 12.2 with 2.2 and 1.4. On the Mac the lot's parts did add up. In the backlog.
+
+Baseline at `28aadc5`, 1280x720, 3 repeats, frame and CPU in ms: showcase 6.79 and 5.53, facility 3.26 and 2.49, circuit 1.63 and 0.74, yard 4.09 and 0.55, lot 12.17 and 2.24.
 
 Related: [[3d]], [[upscaling]], [[working-style]], [[code-style]]
