@@ -33,7 +33,13 @@ The scenes are listed in `packages/bench/src/scenes.ts`.
 
 It measures the working folder as it is, changes included, built as the examples are published. It uses the models already built and stops with the names of any that are missing. `npm run build-assets` builds them.
 
-`M2D_CHROME` names another Chrome to use. Leave the machine alone while it runs.
+`M2D_CHROME` names another Chrome to use, and `M2D_CHROME_FLAGS` adds switches to it, separated by spaces. Leave the machine alone while it runs.
+
+On a machine with two GPUs, `--use-adapter-luid` picks one for the benchmark alone. `chrome://gpu` lists each GPU's `LUID={high,low}`, which the switch takes as `high,low`. The ids can change when the machine restarts.
+
+```bash
+M2D_CHROME_FLAGS="--use-adapter-luid=0,11100044" npm run bench
+```
 
 ## Comparing commits
 

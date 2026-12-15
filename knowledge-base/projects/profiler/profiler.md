@@ -16,6 +16,7 @@ As of 15 Dec 2026, on the branch `profiler`, not merged:
 Agreed with the owner, 14 Dec 2026:
 
 - **The M1 Max is the reference machine** (15 Dec 2026). The RTX 5080 is a second data point, never the reference.
+- **Games play well on the integrated Radeon** (owner, 15 Dec 2026): it is the low end a change is checked against, beside the M1 Max.
 - **Off by default, and off costs next to nothing.** No profiler check sits in a hot loop: a zone wraps a whole phase ("all entities"), never one entity. The finest check is one per batch submitted or label rasterized. Per-class timing is a second version of the entity loop, chosen once per tick.
 - **It ships in production builds.** A slowdown is often only seen there. Revisit a separate debug build when the engine is mature and has many active developers.
 - **Every rendering feature can be switched off to see its cost**, the hard ones included: those come last, in milestone 6, and are part of the plan. A switch skips the work; setting a strength to zero is not a switch (`r_film` does that today, and its shader pass still runs).
@@ -264,14 +265,13 @@ Planned work that comes last because the rest is useful without it (owner, 14 De
 | Question | Settled in |
 | --- | --- |
 | Whether the Node GPU tests offer WebGL timer queries on Linux too. macOS and Windows do (Windows, 15 Dec 2026) | The first run there |
-| A low-end GPU beside the baseline. The 7800X3D's integrated Radeon (2 compute units) is enabled since 15 Dec 2026; the benchmark has yet to run on it | The first run there |
 
 ## Backlog
 
 What is left to gain, largest first where there is a number (owner, 14 Dec 2026: "note this down"):
 
 - **The showcase's `draw hooks`: 4.9 ms of CPU a frame**, mostly its own drawing code submitting every primitive. On the RTX 5080 it is most of the frame.
-- **On Windows the 3D frame is 3 to 10 ms more than CPU and GPU together** (yard, lot). Either the benchmark's wait for the GPU (`onSubmittedWorkDone`) answers late there, or the GPU works outside the timed passes. Settle which before trusting a 3D `frame` from Windows, and before phase 12 falls back on it.
+- **On Windows the 3D frame is 3 to 20 ms more than CPU and GPU together** (yard, lot; the most on the integrated Radeon, where it grows with the GPU time). Either the benchmark's wait for the GPU (`onSubmittedWorkDone`) answers late there, or the GPU works outside the timed passes. Settle which before trusting a 3D `frame` from Windows, and before phase 12 falls back on it.
 - **Drop shadows of shapes and sprites, and of labels whose transform scales them,** still clear and blur targets the size of the screen. Targets the size of the shape would do. Thirteen label shadows cost circuit 5 ms before labels kept their own.
 - **`sort entities` in the facility: 0.37 ms of CPU**, the 2D list copied and sorted every frame.
 - Milestone 4's switches price every other feature, which says what is next.
@@ -439,6 +439,21 @@ Ryzen 7 7800X3D, RTX 5080, Chrome 159; ANGLE on Direct3D 11 for WebGL2, D3D12 fo
 - **The 3D frame is 3 to 10 ms more than its CPU and GPU times add up to**: yard 4.09 ms with 0.55 of CPU and 0.25 of GPU, lot 12.2 with 2.2 and 1.4. On the Mac the lot's parts did add up. In the backlog.
 
 Baseline at `28aadc5`, 1280x720, 3 repeats, frame and CPU in ms: showcase 6.79 and 5.53, facility 3.26 and 2.49, circuit 1.63 and 0.74, yard 4.09 and 0.55, lot 12.17 and 2.24.
+
+### The low end: the integrated Radeon (15 Dec 2026)
+
+The 7800X3D's own GPU, 2 compute units of RDNA 2, enabled in the BIOS by the owner. Chrome draws on it for the benchmark alone with `M2D_CHROME_FLAGS="--use-adapter-luid=0,<low>"`, the id `chrome://gpu` prints; the switch takes the high and low parts in decimal, and the hex the registry shows selected nothing. Same Chrome, CPU and settings as the RTX 5080's baseline, so only the GPU differs.
+
+| Scene | Frame | CPU | GPU | Most of the GPU |
+| --- | --- | --- | --- | --- |
+| showcase | 11.88 | 5.64 | 7.48 | world 4.2, post 1.9, lights 1.4 |
+| facility | 5.04 | 2.54 | 2.67 | |
+| circuit | 4.52 | 0.81 | 2.97 | post 1.8 |
+| yard | 11.74 | 0.55 | 7.14 | main 3.8, sun shadows 1.6 |
+| lot | 62.26 | 2.60 | 39.22 | main 22.7, sun shadows 12.0, point shadows 2.0 |
+
+- **The lot is the one scene a low-end GPU cannot play**: 16 frames a second, from its thousands of props in the main pass and the sun's shadows. Phase 12's table for it is the first to read.
+- **The unexplained 3D time grows with the GPU's**: the lot's frame is 20 ms above CPU and GPU together, against 8.5 ms on the RTX 5080. It looks like GPU work outside the timed passes, more than a late answer from the benchmark's wait.
 
 ### Phase 11, pass switches (15 Dec 2026)
 

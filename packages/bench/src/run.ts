@@ -19,6 +19,8 @@ export interface View {
 const WARM_UP = { rounds: 4, frames: 30 };
 const STEP_TIMEOUT_MS = 180_000;
 const UNCAPPED = ['--disable-frame-rate-limit', '--disable-gpu-vsync', '--mute-audio'];
+/** More Chrome switches, space-separated, such as `--use-adapter-luid=0,11100044` to pick a GPU. */
+const EXTRA = process.env.M2D_CHROME_FLAGS?.split(' ').filter(Boolean) ?? [];
 
 /** A built checkout. */
 export interface Subject {
@@ -40,7 +42,7 @@ export interface RunOptions {
 
 /** Visits the subjects in turn within each repeat, so a machine that warms up slows them alike. */
 export async function runBench(subjects: readonly Subject[], options: RunOptions): Promise<BenchResult[]> {
-  const chrome = await launchGpuChrome({ args: UNCAPPED });
+  const chrome = await launchGpuChrome({ args: [...UNCAPPED, ...EXTRA] });
   const sites = await Promise.all(subjects.map(({ roots }) => serveSite(roots)));
   try {
     const adapters = await withPage(chrome.browser, options.view, async (page) => {
