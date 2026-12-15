@@ -25,6 +25,7 @@ export interface ProfileAverages {
   /** By clock, over the frames it timed. */
   gpu: Record<string, { totalMs: number; spans: Record<string, number> } | 'unavailable'>;
   counters: Record<string, { unit: ProfilerUnit; value: number }>;
+  gauges: Record<string, { unit: ProfilerUnit; value: number }>;
   rows: AverageRow[];
 }
 
@@ -39,6 +40,8 @@ export function averageProfile({ frames, sources }: ProfileSnapshot): ProfileAve
     gpu: Object.fromEntries([...new Set(frames.flatMap(({ gpu }) => Object.keys(gpu)))].map((clock) => [clock, averageGpu(frames, clock)])),
     counters: Object.fromEntries(Object.entries(sources.counters).map(([name, { unit }]) =>
       [name, { unit, value: mean(frames, ({ counters }) => counters[name] ?? 0) }])),
+    gauges: Object.fromEntries(Object.entries(sources.gauges).map(([name, { unit }]) =>
+      [name, { unit, value: mean(frames, ({ gauges }) => gauges[name] ?? 0) }])),
     rows: averageRows(frames)
   };
 }

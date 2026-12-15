@@ -75,6 +75,7 @@ Prefixes follow the Quake convention the completion is built around: `r_` render
 | `cl_statsexpanded` | boolean | yes | The readout's full counter list (F3) |
 | `prof` | number 0–2 | | The [profiler](./profiler)'s level: 0 off, 1 records, 2 also times each [class](./profiler#class-costs) and slows the frame |
 | `prof_freeze` | boolean | | Keep the recorded frames and stop recording. Turning it off records again from empty |
+| `prof_overlay` | boolean | | The profiler's [overlay](./profiler#the-overlay) (Shift+F3). Sets `prof` to 1 while open if it was 0 |
 | `prof_budget` | number | | Freeze the recording when a frame takes longer than this many milliseconds. 0 is no budget |
 | `r_dbg_*` | boolean | | One per rendering feature: off skips its work, to measure what it costs. See [switches](./profiler#switches) |
 | `net_log` | number 0–2 | | Net logging: 0 silent, 1 the connection's life, 2 leads, corrections and rates |

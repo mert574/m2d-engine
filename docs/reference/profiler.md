@@ -4,6 +4,27 @@
 
 The engine registers [zones](#the-engine-s-zones) for every phase of the frame and [counters](#the-engine-s-counters) for what makes one expensive. Both renderers time their part of it on the [GPU](#gpu-times).
 
+## The overlay
+
+**Shift+F3** opens the profiler's panel in any game, and so does `prof_overlay 1` in the [console](./console). It sets `prof` to 1 while it is open, unless the level was set already, and puts it back to 0 when it closes. It is loaded the first time it opens.
+
+- **The limit**: what holds the frame back, read off the last 60 frames.
+
+  | Hint | When |
+  | --- | --- |
+  | `CPU-bound` | The CPU is busy for most of the frame, longer than the GPU |
+  | `GPU-bound` | The GPU is busy for most of the frame, longer than the CPU. Every clock counts: a 3D world and its HUD share one GPU |
+  | `catching up: N ticks a frame` | A frame runs more than one tick and the simulation is over half its CPU time, so slow frames make the next ones slower |
+  | `waiting for the display` | Neither is busy for three quarters of the frame |
+
+  Below it are the median frame, the CPU and the GPU time.
+- **The graph**: one column a frame, the last 150. The largest top-level zones are stacked in colour, the rest of the CPU time in grey, the frame's wait faint above, and the GPU time as a red mark. The green line is 60 fps. The scale is the first of 33, 67, 133 and 267 ms that the tallest frame fits.
+- **The breakdown**: what `prof_print` prints, averaged over the last 60 frames and refreshed four times a second.
+
+Click a column to freeze the recording and read that frame alone. While frozen, the arrow keys step to the frame before or after. Turning off `prof_freeze` records again.
+
+The panel times itself in the zone `draw overlays > profiler overlay`, and its GPU time is in the `overlays` span.
+
 ## Recording
 
 In any game with the [developer console](./console), open it with the backquote key:
@@ -13,7 +34,7 @@ In any game with the [developer console](./console), open it with the backquote 
 3. Open it and type `prof_print`. The report is longer than the console: scroll it with the wheel or PageUp.
 4. Type `prof 0` to stop.
 
-`prof_print` averages the recorded frames, the last 300. It lists CPU zones under the one they are in, the slowest first, then GPU times, counts and the slowest classes. Anything under 0.005 ms is left out. The last frames include drawing the console, under `overlays`.
+`prof_print` averages the recorded frames, the last 300. It lists CPU zones under the one they are in, the slowest first, then GPU times, counts, gauges (under `Levels`) and the slowest classes. Anything under 0.005 ms is left out. The last frames include drawing the console, under `overlays`.
 
 From code:
 
@@ -76,7 +97,7 @@ Zones nest. Wrap a whole phase ("all paths") and never one item of a loop. `end`
 | `camera`, `update entities` | Presentation updates. `update hook` is the scene's `onUpdate` |
 | `update UI` | The scene's UI, then tweens and the screens over it |
 | `draw world` | See below |
-| `draw UI`, `draw overlays` | The scene's UI, then annotations, screens and the cursor |
+| `draw UI`, `draw overlays` | The scene's UI, then annotations, screens, the cursor and the profiler's overlay (`profiler overlay`) |
 | `loading screen` | The frame drawn during a scene switch |
 
 Inside `draw world`:
@@ -277,7 +298,7 @@ A frame holds up to 2048 zones and a table up to 256 rows.
 ## Summaries
 
 ```ts
-import { averageProfile, summarize, compareSamples } from 'm2d-engine';
+import { averageProfile, frameHint, summarize, compareSamples } from 'm2d-engine';
 
 summarize(game.profiler.frameTimes());
 compareSamples(before, after);
@@ -285,7 +306,9 @@ compareSamples(before, after);
 
 `summarize(samples)` returns `{ count, median, p95, p99, worst, spread }`, or `null` without samples. `spread` is the distance between the quarter and three-quarter points.
 
-`averageProfile(game.profiler.snapshot())` returns the average frame: zones inside their parent, GPU times, counters and table rows. `prof_print` and the [benchmark](../contributing/benchmark) read it.
+`averageProfile(game.profiler.snapshot())` returns the average frame: zones inside their parent, GPU times, counters, gauges and table rows. `prof_print`, the [overlay](#the-overlay) and the [benchmark](../contributing/benchmark) read it.
+
+`frameHint(frames)` returns the [overlay](#the-overlay)'s hint for recorded frames: `{ limit, frameMs, cpuMs, gpuMs, ticksPerFrame }`, where `limit` is `'cpu'`, `'gpu'`, `'ticks'` or `'display'`. `gpuMs` is `null` when no clock timed them. `hintText(hint)` is the line the overlay shows.
 
 `compareSamples(before, after)` returns `{ difference, noise, real }`. `difference` is between the medians, `noise` is the larger spread and `real` is whether the difference is larger than the noise. It returns `null` when either side has fewer than three samples.
 

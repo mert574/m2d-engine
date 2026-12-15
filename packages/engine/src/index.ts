@@ -34,6 +34,8 @@ export type { AverageRow, AverageZone, ProfileAverages } from './core/profiler/a
 export { costReport, halfResolution, measureCosts } from './core/profiler/costs.ts';
 export type { CostOptions, CostRow, CostSubject, CostTable } from './core/profiler/costs.ts';
 export type { Comparison, Summary } from './core/profiler/summary.ts';
+export { frameHint, hintText } from './core/profiler/hint.ts';
+export type { FrameHint, FrameLimit } from './core/profiler/hint.ts';
 export { Camera } from './core/camera.ts';
 export type { CameraBounds } from './core/camera.ts';
 export { Camera3D } from './core/camera3d.ts';

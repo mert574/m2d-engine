@@ -385,11 +385,11 @@ A steppable row keeps faint chevrons either side of its value; they brighten wit
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `expanded` | `false` | Collapsed is a pill with frame rate and frame time; expanded adds primitives, draw calls, per-call ratio, state changes, sprites, text, shapes and the world's GPU time |
+| `expanded` | `false` | Collapsed is a pill with frame rate and frame time, the median of the last 30 frames' true lengths; expanded adds the worst of the last 120, primitives, draw calls, per-call ratio, state changes, sprites, text, shapes and the world's GPU time |
 | `graph` | `true` | Draw the frame-time trace when expanded |
 | `visible` | `true` | |
 
-`toggle()` switches between the two sizes, and so does **F3** (the `performanceStatsHotkey` engine option; `null` binds no key). The engine consumes that press, which also stops the browser opening its find bar. It lives in `game.ui.debug` as `game.stats`, above every screen and outside the scene's container, so switching scenes neither clears it nor hit-tests it. The frame rate is coloured against `$color.debug.good`, `warn` and `bad`. The engine adds one at the bottom-left unless the `performanceStats` engine option is `false`.
+`toggle()` switches between the two sizes, and so does **F3** (the `performanceStatsHotkey` engine option; `null` binds no key). **Shift+F3** opens the [profiler's overlay](./profiler#the-overlay) instead. The engine consumes that press, which also stops the browser opening its find bar. It lives in `game.ui.debug` as `game.stats`, above every screen and outside the scene's container, so switching scenes neither clears it nor hit-tests it. The frame rate is coloured against `$color.debug.good`, `warn` and `bad`. The engine adds one at the bottom-left unless the `performanceStats` engine option is `false`.
 
 ## UIDialogue
 

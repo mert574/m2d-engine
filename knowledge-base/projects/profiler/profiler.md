@@ -7,7 +7,7 @@ Goal: say exactly what a slow frame spent its time on, in 2D and 3D, and use it 
 As of 15 Dec 2026, on the branch `profiler`, not merged:
 
 - **Done:** milestones 1 to 3 (phases 1 to 10), and the fixes that came out of them: 2D batch storage, blur and label shadows, the 3D environment bake. The record has each one's numbers.
-- **Milestone 4 is done** (15 Dec 2026): pass switches and automatic costs. Next is milestone 5, phase 13, the overlay.
+- **Milestone 4 is done** (15 Dec 2026): pass switches and automatic costs. Milestone 5: phase 13, the overlay, is done (15 Dec 2026). Next is phase 14, export and the MCP tool.
 - **Settled at the checkpoint after milestone 3** (owner, 15 Dec 2026): milestone 6 starts with phase 15, shader switches, since post effects were the largest costs found and only that phase prices the composite's effects. The branch merges when the project is done, fixes included; there is no rush.
 - **A second machine, 15 Dec 2026:** on Windows with an RTX 5080, `npm test` and the browser tier pass, and the benchmark has a baseline and phase 10's comparisons. The record has the numbers: the 2D fixes gain nothing there, and the 3D frame has time no timer names.
 
@@ -63,7 +63,7 @@ Seven milestones, each a layer on the ones before it (owner, 14 Dec 2026; the ru
 | **2. Instrument the frame** | 3 CPU zones; 4 Counters; 5 3D GPU spans; 6 2D GPU spans and the HUD; 7 Class costs | Every measurement of a frame, CPU and GPU, 2D and 3D | Done |
 | **3. Measure and investigate** | 8 Benchmark; 9 Comparing commits; 10 Investigation | Repeatable numbers, a baseline, and where the slowdown came from | Done |
 | **4. Price each feature** | 11 Pass switches; 12 Automatic costs | What each rendering feature costs | Done |
-| **5. Everyday tools** | 13 Overlay; 14 Export and the MCP tool | A tool anyone can open when a game feels slow | Not started |
+| **5. Everyday tools** | 13 Overlay; 14 Export and the MCP tool | A tool anyone can open when a game feels slow | Phase 13 done |
 | **6. Full coverage** | 15 Shader switches; 16 Render target switches; 17 GPU memory; 18 The server | Everything can be switched off and measured | Not started |
 | **7. Fix what was found** | One phase per backlog item, largest first | The examples faster, each fix measured on the RTX 5080 and the integrated Radeon (and the M1 Max when at hand) against the commit before it | Not started |
 
@@ -496,5 +496,17 @@ Every scene, 1280x720, 4 rounds of 20 frames; the largest costs in ms of frame (
 - **The RTX 5080 has no GPU limit in any scene**; its largest costs are CPU (particles, text, the HUD) and the unexplained 3D time.
 - **On the Radeon, 2D bloom is the largest 2D cost** (circuit 1.7, showcase 1.4) and fill matters everywhere; drop shadows cost circuit 0.34 ms, so the screen-sized targets in the backlog are small at 720p.
 - **3D shadows and lights are the unexplained time**: theirs is the only frame cost well above their GPU time (backlog).
+
+### Phase 13, the overlay (15 Dec 2026)
+
+`core/ui/profilerOverlay.ts`, `core/profiler/hint.ts` (`frameHint`), `prof_overlay` and Shift+F3; the F3 readout's frame time is the median of the true lengths, and its expanded list has the worst of the last 120. Tested in `test/frameHint.test.ts` and `test/gpu/engine/profilerOverlay.test.ts`. Decisions a later phase meets:
+
+- **The hint**: catching up when a frame runs more than one tick and the simulation is over half its CPU; waiting for the display when CPU and GPU are both under three quarters of the median frame; otherwise the larger of CPU and GPU, every clock added up. A 30 Hz display's two cheap ticks a frame are not catching up.
+- **The panel reads the recorder four times a second**, since `snapshot()` copies the ring, and computes its breakdown then, not every draw. It costs about 0.7 ms of CPU a frame (showcase and lot, RTX 5080), in its own zone, mostly text that changes at each refresh.
+- **It raises `prof` to 1 only if it was 0, and puts back only what it raised.**
+- **The arrow keys are taken only while frozen**, so they never steal a player's input; a click on the graph freezes and picks.
+- **Gauges joined the report** (`Levels`), so `prof_print` shows them too.
+- **The pane's key tool sends no code**, so the browser check opened it with a synthetic Shift+F3 on the canvas. Checked on the showcase (GPU-bound, uncapped), the lot (waiting for the display at 120 Hz) and the lot in a phone-sized view; a real click picked a frame and the arrow keys stepped. CPU-bound and catching up are forced in the GPU tests.
+- Two probes failed the tests: the median shown as the worst, and the panel drawn outside its zone.
 
 Related: [[3d]], [[upscaling]], [[working-style]], [[code-style]]

@@ -165,6 +165,8 @@ describe('the report', () => {
     const [draw, batch, idle, tick] = [profiler.zone('draw'), profiler.zone('batch'), profiler.zone('idle'), profiler.zone('tick')];
     const uploads = profiler.counter('uploads', { unit: 'bytes' });
     profiler.counter('never');
+    let held = 0;
+    profiler.gauge('textures', () => held += 1024, { unit: 'bytes' });
     const classes = profiler.table('draw: actors', { unit: 'ms' });
     const gpu: Array<GpuTimes | 'unavailable'> = [{ totalMs: 4, spans: [{ name: 'UI', start: null, ms: 1 }, { name: 'world', start: null, ms: 3 }] }, 'unavailable'];
     for (const times of gpu) {
@@ -190,6 +192,8 @@ describe('the report', () => {
       '  UI 1.00 ms',
       'Counts a frame',
       '  uploads 2.0 KB',
+      'Levels',
+      '  textures 1.5 KB',
       'Slowest by name',
       '  Hedge, draw: actors 2.00 ms (160 calls)'
     ]);

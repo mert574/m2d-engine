@@ -1,0 +1,179 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { M2D } from '../../../src/core/m2d.ts';
+import { Entity } from '../../../src/core/entity.ts';
+import { initPhysics } from '../../../src/core/physics/index.ts';
+import { initWebGPU } from '../../../src/core/renderers/webgpu/device.ts';
+import { SCENE_VERSION } from '../../../src/core/sceneLoader.ts';
+import { frameHint } from '../../../src/core/profiler/hint.ts';
+import { displayCanvas, installWindowStub, stubDocumentListeners } from '../../../src/testing/environment.ts';
+import type { M2DOptions } from '../../../src/core/m2d.ts';
+import type { RoutedEvent } from '../../../src/core/input/router.ts';
+import type { SceneHooks } from '../../../src/core/scene.ts';
+
+/** The profiler's overlay and the F3 readout's frame times, on a real game. The clock moves only where a test moves it. */
+
+const ONE_TICK = 1000 / 60;
+let now = 0;
+let games: M2D[] = [];
+
+beforeAll(async () => {
+  stubDocumentListeners();
+  globalThis.requestAnimationFrame = () => 0;
+  await initPhysics({ dimensions: 3 });
+  await initWebGPU();
+});
+beforeEach(() => {
+  installWindowStub();
+  now = 0;
+});
+afterEach(() => {
+  for (const game of games) game.destroy();
+  games = [];
+});
+
+class Actor extends Entity {}
+
+const LEVEL_2D = {
+  version: SCENE_VERSION, type: 'level', name: 'level',
+  prefabs: { block: { actor: 'Actor', physics: { bodyType: 'static' } } },
+  layers: [{ name: 'main', objects: [{ id: 'a', prefab: 'block', x: 20, y: 20, width: 10, height: 10 }] }]
+};
+
+const LEVEL_3D = {
+  version: SCENE_VERSION, type: 'level', name: 'level',
+  world: { dimensions: 3 },
+  prefabs: { crate: { actor: 'Actor', physics: { bodyType: 'static' }, mesh: { color: '#ff0000' } } },
+  layers: [{ name: 'main', objects: [{ id: 'crate', prefab: 'crate', x: 0, y: 0.5, z: 0, width: 1, height: 1, depth: 1 }] }]
+};
+
+async function play(options: Partial<M2DOptions>, scene: object, hooks: Partial<SceneHooks> = {}) {
+  const game = new M2D(displayCanvas(320, 180), { width: 320, height: 180, devConsole: false, ...options });
+  games.push(game);
+  game.registerActor('Actor', Actor);
+  game.sceneManager.addScene('level', { fetch: async () => scene, ...hooks });
+  await game.sceneManager.switchTo('level');
+  game.profiler.clock = () => now;
+  game.lastTime = 1000;
+  return game;
+}
+
+/** One frame that takes `ms` of the test's clock, `busyMs` of it inside the scene's update. */
+function drawFrame(game: M2D, ms = ONE_TICK) {
+  now += ms;
+  game.update(game.lastTime + ms);
+}
+
+function key(game: M2D, code: string, shift = false) {
+  game.input.push({ kind: 'keydown', code, key: code, time: now, modifiers: { shift, ctrl: false, alt: false, meta: false } });
+  game.input.flush();
+  game.input.push({ kind: 'keyup', code, key: code, time: now });
+  game.input.flush();
+}
+
+async function openOverlay(game: M2D) {
+  key(game, 'F3', true);
+  await vi.waitFor(() => expect(game.profilerOverlay?.visible).toBe(true));
+  return game.profilerOverlay!;
+}
+
+describe('the profiler overlay', () => {
+  it('opens on Shift+F3, loaded on first use, and records while open', async () => {
+    const game = await play({}, LEVEL_2D);
+    expect(game.profilerOverlay).toBe(null);
+    expect(game.profiler.level).toBe(0);
+
+    const overlay = await openOverlay(game);
+    expect(game.ui.debug.children).toContain(overlay);
+    expect(game.cvars.get('prof_overlay')).toBe(true);
+    expect(game.profiler.level).toBe(1);
+    expect(game.stats!.expanded).toBe(false);
+
+    key(game, 'F3', true);
+    expect(overlay.visible).toBe(false);
+    expect(game.profiler.level).toBe(0);
+  });
+
+  it('leaves a level it did not set', async () => {
+    const game = await play({}, LEVEL_2D);
+    game.profiler.level = 2;
+    await openOverlay(game);
+    game.cvars.set('prof_overlay', 'false');
+    expect(game.profiler.level).toBe(2);
+  });
+
+  it.each([['2D', {}, LEVEL_2D], ['3D', { dimensions: 3 as const, worldWidth: 20, worldHeight: 20 }, LEVEL_3D]])(
+    'reads a %s game\'s frames, and times itself in a zone of its own', async (_, options, level) => {
+      const game = await play(options, level);
+      const overlay = await openOverlay(game);
+      for (let i = 0; i < 5; i++) drawFrame(game);
+      overlay.refresh();
+
+      expect(overlay.frames).toHaveLength(5);
+      expect(overlay.frames.at(-1)!.zones.some((zone) => zone.name === 'profiler overlay')).toBe(true);
+      expect(frameHint(overlay.frames)!.frameMs).toBeCloseTo(ONE_TICK);
+    });
+
+  it('is CPU-bound when the scene\'s update takes the frame', async () => {
+    const game = await play({}, LEVEL_2D, { onUpdate: () => { now += 30; } });
+    const overlay = await openOverlay(game);
+    for (let i = 0; i < 6; i++) drawFrame(game, 0);
+    overlay.refresh();
+    expect(frameHint(overlay.frames)!.limit).toBe('cpu');
+  });
+
+  it('is catching up when slow ticks make a slow frame run more of them', async () => {
+    const game = await play({}, LEVEL_2D, { onFixedUpdate: () => { now += 15; } });
+    const overlay = await openOverlay(game);
+    for (let i = 0; i < 6; i++) drawFrame(game, 3 * ONE_TICK);
+    overlay.refresh();
+    expect(frameHint(overlay.frames)).toMatchObject({ limit: 'ticks', ticksPerFrame: 3 });
+  });
+
+  it('steps through a frozen recording with the arrow keys, and a click on the graph picks a frame', async () => {
+    const game = await play({}, LEVEL_2D);
+    const overlay = await openOverlay(game);
+    for (let i = 0; i < 6; i++) drawFrame(game, 10 + i);
+    game.cvars.set('prof_freeze', 'true');
+    overlay.refresh();
+    const recorded = overlay.frames.length;
+
+    key(game, 'ArrowLeft');
+    expect(overlay.picked).toBe(recorded - 2);
+    key(game, 'ArrowRight');
+    key(game, 'ArrowRight');
+    expect(overlay.picked).toBe(recorded - 1);
+
+    game.cvars.set('prof_freeze', 'false');
+    for (let i = 0; i < 3; i++) drawFrame(game);
+    overlay.refresh();
+    expect(overlay.picked).toBe(null);
+    const frame = overlay.frame;
+    const graphTop = frame.y + 8 + 3 * overlay.lineHeight + 4;
+    overlay.onClick({ ui: { x: frame.x + 10 + 1, y: graphTop + 10 } } as RoutedEvent);
+    expect(game.profiler.frozen).toBe('manual');
+    expect(overlay.picked).toBe(0);
+    expect(frameHint(overlay.frames.slice(0, 1))!.frameMs).toBe(overlay.frames[0]!.frameMs);
+  });
+
+  it('does not take the arrow keys while recording', async () => {
+    const game = await play({}, LEVEL_2D);
+    const overlay = await openOverlay(game);
+    drawFrame(game);
+    key(game, 'ArrowLeft');
+    expect(game.profiler.frozen).toBe(null);
+    expect(overlay.picked).toBe(null);
+  });
+});
+
+describe('the F3 readout', () => {
+  it('shows the frames\' true length, and one slow frame as the worst', async () => {
+    const game = await play({}, LEVEL_2D);
+    const stats = game.stats!;
+    for (let i = 0; i < 10; i++) drawFrame(game, 10);
+    drawFrame(game, 90);
+    drawFrame(game, 10);
+
+    const worst = stats.rows.find(([label]) => label === 'worst')!;
+    expect(worst[1](game.renderer.getStats())).toBe('90.0 ms');
+  });
+});

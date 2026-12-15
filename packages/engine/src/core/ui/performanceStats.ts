@@ -4,6 +4,7 @@ import type { TextAlign } from './text.ts';
 import type { Stats3D } from '../renderers/webgpuRenderer.ts';
 import type { NetClient } from '../../net/client.ts';
 import type { GpuAsker, GpuFrame, GpuTimes } from '../profiler/profiler.ts';
+import { summarize } from '../profiler/summary.ts';
 
 /**
  * A world position as the readout shows it and `teleport` takes it back:
@@ -18,6 +19,10 @@ export function positionText(position: { x: number; y: number; z?: number }) {
 /** Frame rates above and below which the readout changes colour. */
 const FPS_GOOD = 55;
 const FPS_FAIR = 30;
+/** The frame time shown is the median of this many, about half a second. */
+const TYPICAL_FRAMES = 30;
+/** The worst frame is looked for among this many, about two seconds. */
+const WORST_FRAMES = 120;
 
 /** Shown below the renderer's rows while the game is a client. */
 const NET_ROWS: Array<[label: string, read: (net: NetClient) => string]> = [
@@ -117,7 +122,12 @@ export class PerformanceStats extends UIElement implements GpuAsker {
   /** The rows for the renderer in use: a 3D renderer counts differently. */
   get rows(): StatRow[] {
     const rows = this.game?.renderer?.dimensions === 3 ? DETAIL_ROWS_3D : DETAIL_ROWS;
-    return [...rows, ['gpu', () => gpuText(this.#gpuTimes)]];
+    return [['worst', () => msText(this.#frameTimes(WORST_FRAMES)?.worst)], ...rows, ['gpu', () => gpuText(this.#gpuTimes)]];
+  }
+
+  /** The last frames' true lengths, which the profiler keeps at every level. */
+  #frameTimes(count: number) {
+    return summarize(this.game?.profiler.frameTimes().slice(-count) ?? []);
   }
 
   /** The player's position line, when it is asked for and there is a player. */
@@ -161,7 +171,7 @@ export class PerformanceStats extends UIElement implements GpuAsker {
     let y = frame.y + (this.expanded ? 8 : 5);
 
     this.#row(left, y, 'fps', `${fps}`, fpsColour(fps));
-    this.#value(right, y, `${frameMs(fps)} ms`, '$color.debug.label', 'right');
+    this.#value(right, y, msText(this.#frameTimes(TYPICAL_FRAMES)?.median), '$color.debug.label', 'right');
     y += this.lineHeight;
 
     // Right-aligned, as wide as three signed coordinates need.
@@ -252,9 +262,8 @@ function fpsColour(fps: number): string {
   return '$color.debug.bad';
 }
 
-/** Milliseconds per frame at a given rate, to one decimal. */
-function frameMs(fps: number): string {
-  return fps > 0 ? (1000 / fps).toFixed(1) : '--';
+function msText(ms: number | undefined): string {
+  return ms === undefined ? '-- ms' : `${ms.toFixed(1)} ms`;
 }
 
 function gpuText(times: GpuTimes | 'unavailable' | null): string {

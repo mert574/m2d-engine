@@ -18,7 +18,7 @@
 | `renderer` | `'webgl'`, or `'webgpu'` when `dimensions` is `3` | Backend name, class or instance. A backend that cannot initialise throws, as does one that draws in a different dimension from the game. See [Three dimensions](./renderer#three-dimensions) |
 | `unsupportedText` | `null` | The line put in the canvas's place when the browser lacks WebGL2 (or WebGPU in 3D), as a `<p class="m2d-unsupported">`. `null` is the engine's wording, "This game needs a modern browser with WebGL 2."; `false` leaves the page as it is. The constructor throws either way, so no loop starts. `bootProject` shows the same line when a 3D project's WebGPU is missing |
 | `performanceStats` | `true` | Add the frame-rate readout to the engine's debug layer |
-| `performanceStatsHotkey` | `'F3'` | Physical key code that expands the readout. `null` binds no key |
+| `performanceStatsHotkey` | `'F3'` | Physical key code that expands the readout. With Shift it opens the [profiler's overlay](./profiler#the-overlay). `null` binds no key |
 | `devConsole` | `true` | Mount the [developer console](./console) (backquote). The cvar and command registries exist either way |
 | `saveId` | the page's pathname | Scope for what the engine keeps for a player (persisted cvars, rebound actions and [choices](../guide/editor#the-project-file)), so two games on one origin keep separate ones. `bootProject` and the editor's play set it to the project's `name`, so renaming a project leaves what players kept behind |
 | `theme` | `null` | Design tokens for every piece of UI. A partial token tree is merged over the engine's default, or pass a `Theme`. See [Theme tokens](./ui#theme-tokens) |

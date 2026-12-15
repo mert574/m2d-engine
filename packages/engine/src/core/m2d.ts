@@ -34,6 +34,7 @@ import { CVarRegistry } from './console/cvars.ts';
 import { CommandRegistry, registerBuiltins } from './console/commands.ts';
 import { DevConsole } from './console/devConsole.ts';
 import { PerformanceStats } from './ui/performanceStats.ts';
+import type { ProfilerOverlay } from './ui/profilerOverlay.ts';
 import { presentationGuard, createHeadlessInput, createSilentSound } from './headless.ts';
 import { WorldEvents } from './events.ts';
 import { baselineOf } from '../net/replication.ts';
@@ -192,9 +193,10 @@ export interface M2DOptions {
    */
   performanceStats?: boolean;
   /**
-   * Physical key code that expands the readout into the full counter list.
-   * F3 by convention, and the engine suppresses the browser's own handling
-   * of it (find-in-page) because it consumes the press. `null` binds no key.
+   * Physical key code that expands the readout into the full counter list,
+   * and with Shift opens the profiler's overlay (`prof_overlay`). F3 by
+   * convention, and the engine suppresses the browser's own handling of it
+   * (find-in-page) because it consumes the press. `null` binds no key.
    */
   performanceStatsHotkey?: string | null;
   /**
@@ -474,6 +476,10 @@ export class M2D {
   ui!: ScreenStack;
   /** The frame-rate readout in the debug layer, or null when the game shows none. */
   stats!: PerformanceStats | null;
+  /** The profiler's panel, loaded the first time `prof_overlay` opens it. */
+  profilerOverlay: ProfilerOverlay | null = null;
+  #overlayRaisedProfiler = false;
+  #destroyed = false;
   camera!: GameCamera;
   /**
    * Extra live views of the world from `addView`: an editor's side
@@ -769,7 +775,8 @@ export class M2D {
     if (stats && statsKey) {
       this.statsHotkey = this.input.on('keydown', (event) => {
         if (event.code !== statsKey) return;
-        stats.toggle();
+        if (event.modifiers?.shift) this.cvars.set('prof_overlay', String(!this.cvars.get('prof_overlay')));
+        else stats.toggle();
         event.consume();
       }, { band: 'overlay' });
     }
@@ -1214,6 +1221,14 @@ export class M2D {
       }
     });
 
+    cvars.register('prof_overlay', {
+      type: 'boolean',
+      default: false,
+      description: 'The profiler\'s panel (Shift+F3): a frame graph, what limits the frame, and where its time goes. Sets prof to 1 while open if it was 0',
+      get: () => this.profilerOverlay?.visible ?? false,
+      set: (value) => { void this.#showProfilerOverlay(value); }
+    });
+
     cvars.register('prof_budget', {
       type: 'number',
       min: 0,
@@ -1222,6 +1237,28 @@ export class M2D {
       get: () => this.profiler.budgetMs,
       set: (value) => { this.profiler.budgetMs = value; }
     });
+  }
+
+  async #showProfilerOverlay(show: boolean): Promise<void> {
+    if (show && this.profiler.level === 0) {
+      this.profiler.level = 1;
+      this.#overlayRaisedProfiler = true;
+    }
+    if (!show && this.#overlayRaisedProfiler) {
+      this.profiler.level = 0;
+      this.#overlayRaisedProfiler = false;
+    }
+    if (!show) {
+      if (this.profilerOverlay) this.profilerOverlay.visible = false;
+      return;
+    }
+    if (!this.profilerOverlay) {
+      const { ProfilerOverlay } = await import('./ui/profilerOverlay.ts');
+      if (this.#destroyed) return;
+      this.profilerOverlay ??= this.ui.debug.add(new ProfilerOverlay());
+    }
+    this.profilerOverlay.visible = true;
+    this.profilerOverlay.refresh();
   }
 
   // === Display lifecycle ===
@@ -1408,6 +1445,7 @@ export class M2D {
    * scene. After this the instance is inert and holds nothing global.
    */
   destroy(): void {
+    this.#destroyed = true;
     if (this.headless) {
       this.running = false;
       this.time.clear();

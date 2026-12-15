@@ -19,6 +19,7 @@ export function profileReport(snapshot: ProfileSnapshot): string[] {
     ...zoneLines(averages.zones, '  '),
     ...Object.entries(averages.gpu).flatMap(([clock, times]) => gpuLines(clock, times)),
     ...counterLines(averages),
+    ...gaugeLines(averages),
     ...rowLines(averages, snapshot.sources)
   ];
 }
@@ -39,6 +40,11 @@ function gpuLines(clock: string, gpu: ProfileAverages['gpu'][string]): string[] 
 function counterLines({ counters }: ProfileAverages): string[] {
   const moved = Object.entries(counters).filter(([, { value }]) => value >= SMALLEST_SHOWN);
   return moved.length ? ['Counts a frame', ...moved.map(([name, { unit, value }]) => `  ${name} ${inUnit(value, unit)}`)] : [];
+}
+
+function gaugeLines({ gauges }: ProfileAverages): string[] {
+  const read = Object.entries(gauges);
+  return read.length ? ['Levels', ...read.map(([name, { unit, value }]) => `  ${name} ${inUnit(value, unit)}`)] : [];
 }
 
 function rowLines({ rows }: ProfileAverages, { tables }: ProfileSnapshot['sources']): string[] {
