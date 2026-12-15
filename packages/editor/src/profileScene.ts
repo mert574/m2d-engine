@@ -1,5 +1,5 @@
 import { averageProfile, frameHint, hintText, profileReport, profileTrace } from 'm2d-engine';
-import type { FrameHint, M2D, ProfilerLevel, ProfileTrace } from 'm2d-engine';
+import type { FrameHint, M2D, MemoryItem, MemoryKind, ProfilerLevel, ProfileTrace } from 'm2d-engine';
 
 export interface SceneProfile {
   level: ProfilerLevel;
@@ -10,10 +10,13 @@ export interface SceneProfile {
   report: string[];
   /** The slowest actor and constraint classes, at level 2. */
   slowest: Array<{ name: string; table: string; ms: number; calls: number }>;
+  /** The GPU memory the renderer holds at the end, in bytes by kind, and its largest items. */
+  memory: { totals: Record<MemoryKind, number>; largest: MemoryItem[] };
   trace?: ProfileTrace;
 }
 
 const SLOWEST = 15;
+const LARGEST = 10;
 
 /**
  * Profile the game being played: settle for a moment, then record for
@@ -43,6 +46,7 @@ export async function profilePlaying(game: M2D, { seconds, level, settle = 0.5, 
       hint: hint && { ...hint, text: hintText(hint) },
       report: profileReport(snapshot),
       slowest,
+      memory: { totals: game.renderer.memory.totals(), largest: game.renderer.memory.largest(LARGEST) },
       ...(trace && { trace: profileTrace(snapshot) })
     };
   } finally {

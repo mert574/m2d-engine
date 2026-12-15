@@ -1,5 +1,5 @@
 import {
-  createProgram, createRenderTarget, created, deleteRenderTarget, resizeRenderTarget,
+  createProgram, createRenderTarget, created, deleteRenderTarget, resizeRenderTarget, bufferStorage, deleteBuffer,
   type RenderTarget
 } from './device.ts';
 import { ATTRIBUTES, VERTEX_FLOATS, VERTEX_SHADER, BLUR_FRAGMENT_SHADER } from './shaders.ts';
@@ -54,8 +54,8 @@ export class ShadowPass {
   ) {
     this.gl = gl;
     this.sources = sources;
-    this.a = createRenderTarget(gl, pixelWidth, pixelHeight);
-    this.b = createRenderTarget(gl, pixelWidth, pixelHeight);
+    this.a = createRenderTarget(gl, pixelWidth, pixelHeight, 'drop shadow');
+    this.b = createRenderTarget(gl, pixelWidth, pixelHeight, 'drop shadow between');
     this.width = width;
     this.height = height;
     this.pixelWidth = pixelWidth;
@@ -71,7 +71,7 @@ export class ShadowPass {
     this.quad = new Float32Array(4 * VERTEX_FLOATS);
     gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, this.quad.byteLength, gl.DYNAMIC_DRAW);
+    bufferStorage(gl, gl.ARRAY_BUFFER, this.buffer, gl.DYNAMIC_DRAW, { kind: 'geometry', label: 'drop shadow quad' }, this.quad.byteLength);
     const stride = VERTEX_FLOATS * 4;
     gl.enableVertexAttribArray(ATTRIBUTES.a_position);
     gl.vertexAttribPointer(ATTRIBUTES.a_position, 2, gl.FLOAT, false, stride, 0);
@@ -85,7 +85,7 @@ export class ShadowPass {
     deleteRenderTarget(gl, this.a);
     deleteRenderTarget(gl, this.b);
     gl.deleteVertexArray(this.vao);
-    gl.deleteBuffer(this.buffer);
+    deleteBuffer(gl, this.buffer);
     gl.deleteProgram(this.program);
   }
 

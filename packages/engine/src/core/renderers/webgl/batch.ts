@@ -1,4 +1,4 @@
-import { createProgram, created } from './device.ts';
+import { bufferStorage, createProgram, created, deleteBuffer } from './device.ts';
 import {
   ATTRIBUTES, VERTEX_FLOATS, VERTEX_SHADER, FRAGMENT_SHADER,
   MODE_SOLID, MODE_TEXTURE, MODE_GRADIENT, MODE_SHADOW
@@ -7,6 +7,8 @@ import type { RendererStats } from '../baseRenderer.ts';
 import type { BatchBreak, WebGLSources } from './sources.ts';
 
 const NO_BOUNDS = [0, 0, 1, 1];
+const BATCH_VERTICES = { kind: 'geometry', label: 'batch vertices' } as const;
+const BATCH_INDICES = { kind: 'geometry', label: 'batch indices' } as const;
 
 /**
  * The paint state a run of vertices shares. Which fields matter depends on
@@ -143,8 +145,8 @@ export class Batch {
   destroy(): void {
     const gl = this.gl;
     gl.deleteVertexArray(this.vao);
-    gl.deleteBuffer(this.vertexBuffer);
-    gl.deleteBuffer(this.indexBuffer);
+    deleteBuffer(gl, this.vertexBuffer);
+    deleteBuffer(gl, this.indexBuffer);
     gl.deleteProgram(this.program);
   }
 
@@ -254,9 +256,9 @@ export class Batch {
 
     // New storage for each batch: writing into a buffer the GPU still reads makes Metal copy all of it.
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, this.vertexData, gl.STREAM_DRAW, 0, this.vertexCount * VERTEX_FLOATS);
+    bufferStorage(gl, gl.ARRAY_BUFFER, this.vertexBuffer, gl.STREAM_DRAW, BATCH_VERTICES, { array: this.vertexData, length: this.vertexCount * VERTEX_FLOATS });
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indexBuffer);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, this.indexData, gl.STREAM_DRAW, 0, this.indexCount);
+    bufferStorage(gl, gl.ELEMENT_ARRAY_BUFFER, this.indexBuffer, gl.STREAM_DRAW, BATCH_INDICES, { array: this.indexData, length: this.indexCount });
     this.sources.uploaded(this.vertexCount * VERTEX_FLOATS * 4 + this.indexCount * 4);
     gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_INT, 0);
     gl.bindVertexArray(null);

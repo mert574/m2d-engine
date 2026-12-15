@@ -1,5 +1,5 @@
 import {
-  createProgram, createRenderTarget, created, resizeRenderTarget, deleteRenderTarget,
+  createProgram, createRenderTarget, created, resizeRenderTarget, deleteRenderTarget, bufferStorage, deleteBuffer,
   setRenderTargetFiltering, type ProgramInfo, type RenderTarget
 } from './device.ts';
 import {
@@ -125,8 +125,8 @@ interface BlurTargets {
   between: RenderTarget;
 }
 
-function createBlurTargets(gl: WebGL2RenderingContext): BlurTargets {
-  return { result: createRenderTarget(gl, 1, 1), between: createRenderTarget(gl, 1, 1) };
+function createBlurTargets(gl: WebGL2RenderingContext, label: string): BlurTargets {
+  return { result: createRenderTarget(gl, 1, 1, label), between: createRenderTarget(gl, 1, 1, `${label} between`) };
 }
 
 /** A blur at least this wide, in texels, leaves nothing of the grid it was drawn on. */
@@ -190,15 +190,15 @@ export class EffectsPass {
     // the only target whose filter is the game's to choose — the light and
     // bloom maps are always sampled smoothly, since a blur is meaningless
     // otherwise.
-    this.scene = createRenderTarget(gl, pixelWidth, pixelHeight, {
+    this.scene = createRenderTarget(gl, pixelWidth, pixelHeight, 'scene', {
       stencil: true,
       smooth: options.smooth ?? true
     });
     // Stencil: shadowed lights mark the occluded region per light and draw
     // around it. See #drawShadowedLight.
-    this.light = createRenderTarget(gl, pixelWidth, pixelHeight, { stencil: true });
-    this.bloom = createBlurTargets(gl);
-    this.sceneBlur = createBlurTargets(gl);
+    this.light = createRenderTarget(gl, pixelWidth, pixelHeight, 'light', { stencil: true });
+    this.bloom = createBlurTargets(gl, 'bloom');
+    this.sceneBlur = createBlurTargets(gl, 'scene blur');
 
     this.lightProgram = createProgram(gl, VERTEX_SHADER, LIGHT_FRAGMENT_SHADER, ATTRIBUTES);
     this.brightProgram = createProgram(gl, VERTEX_SHADER, BRIGHT_FRAGMENT_SHADER, ATTRIBUTES);
@@ -211,19 +211,19 @@ export class EffectsPass {
     this.quadVao = created(gl.createVertexArray(), 'vertex array', gl);
     this.quadBuffer = created(gl.createBuffer(), 'buffer', gl);
     this.quad = new Float32Array(4 * VERTEX_FLOATS);
-    this.#setupVao(this.quadVao, this.quadBuffer, this.quad.byteLength);
+    this.#setupVao(this.quadVao, this.quadBuffer, 'effects quad', this.quad.byteLength);
 
     this.lightVao = created(gl.createVertexArray(), 'vertex array', gl);
     this.lightBuffer = created(gl.createBuffer(), 'buffer', gl);
     this.lightData = new Float32Array(0);
-    this.#setupVao(this.lightVao, this.lightBuffer, 0);
+    this.#setupVao(this.lightVao, this.lightBuffer, 'lights', 0);
   }
 
-  #setupVao(vao: WebGLVertexArrayObject, buffer: WebGLBuffer, bytes: number): void {
+  #setupVao(vao: WebGLVertexArrayObject, buffer: WebGLBuffer, label: string, bytes: number): void {
     const gl = this.gl;
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    if (bytes > 0) gl.bufferData(gl.ARRAY_BUFFER, bytes, gl.DYNAMIC_DRAW);
+    if (bytes > 0) bufferStorage(gl, gl.ARRAY_BUFFER, buffer, gl.DYNAMIC_DRAW, { kind: 'geometry', label }, bytes);
     const stride = VERTEX_FLOATS * 4;
     gl.enableVertexAttribArray(ATTRIBUTES.a_position);
     gl.vertexAttribPointer(ATTRIBUTES.a_position, 2, gl.FLOAT, false, stride, 0);
@@ -244,8 +244,8 @@ export class EffectsPass {
     }
     gl.deleteVertexArray(this.quadVao);
     gl.deleteVertexArray(this.lightVao);
-    gl.deleteBuffer(this.quadBuffer);
-    gl.deleteBuffer(this.lightBuffer);
+    deleteBuffer(gl, this.quadBuffer);
+    deleteBuffer(gl, this.lightBuffer);
     gl.deleteProgram(this.lightProgram.program);
     gl.deleteProgram(this.brightProgram.program);
     gl.deleteProgram(this.shrinkProgram.program);
@@ -340,7 +340,7 @@ export class EffectsPass {
     if (this.lightData.length < floats) {
       this.lightData = new Float32Array(floats);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.lightBuffer);
-      gl.bufferData(gl.ARRAY_BUFFER, this.lightData.byteLength, gl.DYNAMIC_DRAW);
+      bufferStorage(gl, gl.ARRAY_BUFFER, this.lightBuffer, gl.DYNAMIC_DRAW, { kind: 'geometry', label: 'lights' }, this.lightData.byteLength);
     }
     return this.lightData;
   }

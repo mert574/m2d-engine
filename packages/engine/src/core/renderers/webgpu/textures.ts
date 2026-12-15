@@ -86,7 +86,7 @@ export class TextureCache3D {
      * environment is loaded: a bind group must be complete even when
      * the shader is about to ignore the slot.
      */
-    this.blackHDR = device.createTexture({
+    this.blackHDR = this.sources.memory.texture(device, 'textures', {
       label: 'no environment', size: { width: 1, height: 1 }, format: 'rgba16float',
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
     });
@@ -111,7 +111,7 @@ export class TextureCache3D {
     if (texture) return texture;
     const { width, height } = image;
     const mipLevelCount = 1 + Math.floor(Math.log2(Math.max(width, height)));
-    texture = this.device.createTexture({
+    texture = this.sources.memory.texture(this.device, 'textures', {
       label: 'environment panorama',
       size: { width, height },
       format: 'rgba16float',
@@ -131,7 +131,7 @@ export class TextureCache3D {
   }
 
   #solid(rgba: number[], format: GPUTextureFormat, label: string): GPUTexture {
-    const texture = this.device.createTexture({
+    const texture = this.sources.memory.texture(this.device, 'textures', {
       label, size: { width: 1, height: 1 }, format,
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
     });
@@ -162,7 +162,7 @@ export class TextureCache3D {
     const height = external.height;
     const mipLevelCount = 1 + Math.floor(Math.log2(Math.max(width, height)));
     const format = srgb ? 'rgba8unorm-srgb' : 'rgba8unorm';
-    texture = this.device.createTexture({
+    texture = this.sources.memory.texture(this.device, 'textures', {
       label: 'image',
       size: { width, height },
       format,
@@ -226,7 +226,7 @@ export class TextureCache3D {
     const base = COMPRESSED_FORMATS[image.base] as CompressedFormat | undefined;
     if (!base) throw new Error(`M2D: unknown compressed texture format '${image.base}'`);
     const format = srgb ? base.srgb : base.linear;
-    const texture = this.device.createTexture({
+    const texture = this.sources.memory.texture(this.device, 'textures', {
       label: `image (${image.base})`,
       size: { width: image.width, height: image.height },
       format,

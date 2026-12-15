@@ -62,6 +62,7 @@ import { identityViewport, type Viewport } from '../viewport.ts';
 import type { SpriteSheet } from '../spriteSheet.ts';
 import type { Geometry } from './geometry/primitives.ts';
 import { Profiler } from '../profiler/profiler.ts';
+import { GpuMemory } from './gpuMemory.ts';
 import type { GpuAsker, GpuTimes } from '../profiler/profiler.ts';
 import type { RenderSwitch } from './switches.ts';
 
@@ -473,6 +474,8 @@ export class BaseRenderer {
   stats: RendererStats;
   /** Where its zones and counters go. One of its own until a game attaches another. */
   profiler = new Profiler({ frames: 1 });
+  /** The GPU memory it holds, by item. A backend records every allocation here. */
+  memory = new GpuMemory();
   gpuAskers: Set<GpuAsker> = new Set();
   /** Whether this frame's GPU work is measured. Never changes inside a frame. */
   gpuTiming = false;
@@ -610,6 +613,7 @@ export class BaseRenderer {
   /** A backend with zones or counters of its own registers them here again. */
   attachProfiler(profiler: Profiler): void {
     this.profiler = profiler;
+    this.memory.attach(profiler);
   }
 
   // === Frame control ===

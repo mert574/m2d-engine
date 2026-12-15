@@ -111,7 +111,7 @@ export class Environment {
       addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', addressModeW: 'clamp-to-edge'
     });
 
-    const cube = (size: number, mips: number, label: string) => device.createTexture({
+    const cube = (size: number, mips: number, label: string) => this.sources.memory.texture(device, 'textures', {
       label, size: { width: size, height: size, depthOrArrayLayers: 6 }, format: FORMAT, mipLevelCount: mips,
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING
     });
@@ -122,7 +122,7 @@ export class Environment {
     this.prefilteredView = this.prefiltered.createView({ dimension: 'cube' });
     this.irradiance = cube(IRRADIANCE_SIZE, 1, 'irradiance cube');
     this.irradianceView = this.irradiance.createView({ dimension: 'cube' });
-    this.lut = device.createTexture({
+    this.lut = this.sources.memory.texture(device, 'textures', {
       label: 'brdf lut', size: { width: LUT_SIZE, height: LUT_SIZE }, format: FORMAT,
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING
     });
@@ -154,7 +154,7 @@ export class Environment {
     pipeline: GPUComputePipeline,
     { target, mip = 0, source = this.dummyView, roughness = 0, samples = 0, sourceMip = 0 }: DispatchOptions
   ): Dispatch {
-    const buffer = this.device.createBuffer({ label: 'bake', size: 16, usage: GPUBufferUsage.UNIFORM, mappedAtCreation: true });
+    const buffer = this.sources.memory.buffer(this.device, 'buffers', { label: 'bake', size: 16, usage: GPUBufferUsage.UNIFORM, mappedAtCreation: true });
     new Float32Array(buffer.getMappedRange()).set([roughness, samples, sourceMip]);
     buffer.unmap();
     this.sources.uploaded(buffer.size);

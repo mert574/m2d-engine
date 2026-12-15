@@ -4,6 +4,7 @@ import { initPhysics } from '../../src/core/physics/index.ts';
 import { createRenderer, WebGPURenderer, WebGLRenderer } from '../../src/core/renderers/index.ts';
 import { initWebGPU, webgpuSupported } from '../../src/core/renderers/webgpu/device.ts';
 import { WebGPUSources } from '../../src/core/renderers/webgpu/sources.ts';
+import { GpuMemory } from '../../src/core/renderers/gpuMemory.ts';
 import { Profiler } from '../../src/core/profiler/profiler.ts';
 import { Camera3D } from '../../src/core/camera3d.ts';
 import { box, plane, sphere, geometryFor } from '../../src/core/renderers/geometry/primitives.ts';
@@ -1602,7 +1603,7 @@ describe('KTX2 textures', () => {
     // rejects the write.
     expect(image.mips).toHaveLength(5);
 
-    const cache = new TextureCache3D(device, new WebGPUSources(new Profiler({ frames: 1 })));
+    const cache = new TextureCache3D(device, new WebGPUSources(new Profiler({ frames: 1 }), new GpuMemory()));
     cleanup.push(() => cache.destroy());
     device.pushErrorScope('validation');
     const texture = cache.get(image, { srgb: true });

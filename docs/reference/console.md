@@ -101,9 +101,9 @@ game.commands.register('give', {
 
 `io` has `print`, `warn`, `error` and `clear`, so a command's output lands in the scrollback it was typed into. A command that throws is reported as an error line, not a crash. Arguments are split on whitespace with double quotes honoured (`echo "two words"`).
 
-Built-ins: `help [name]`, `find <text>`, `cvars [filter]`, `set`, `toggle`, `reset`, `echo`, `clear`, `scene <name>`, `scenes`, `entities`, `noclip`, `teleport`, `net`, `prof_print`, `prof_capture [frames]`, `prof_export [file]`, `prof_costs [rounds]`.
+Built-ins: `help [name]`, `find <text>`, `cvars [filter]`, `set`, `toggle`, `reset`, `echo`, `clear`, `scene <name>`, `scenes`, `entities`, `noclip`, `teleport`, `net`, `prof_print`, `prof_capture [frames]`, `prof_export [file]`, `prof_costs [rounds]`, `prof_memory [items]`.
 
-`prof_print` prints what the [profiler](./profiler) recorded: CPU and GPU time, counts and the slowest classes. `prof_capture` and `prof_export` record frames and save them as a trace: see [traces](./profiler#traces). `prof_costs` measures what each rendering feature costs the scene: see [feature costs](./profiler#feature-costs).
+`prof_print` prints what the [profiler](./profiler) recorded: CPU and GPU time, counts and the slowest classes. `prof_capture` and `prof_export` record frames and save them as a trace: see [traces](./profiler#traces). `prof_costs` measures what each rendering feature costs the scene: see [feature costs](./profiler#feature-costs). `prof_memory` prints the GPU memory the renderer holds: see [GPU memory](./profiler#gpu-memory).
 
 `net` prints the connection: who, how fast, how far behind and how often corrected.
 

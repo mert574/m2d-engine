@@ -668,7 +668,8 @@ export function createServer(session: Session, options: ServerOptions = {}, asse
       'record its frames with the frame profiler, and return what limits the frame (CPU, GPU, ' +
       'ticks catching up, or waiting for the display), the breakdown prof_print prints (CPU zones ' +
       'nested, GPU passes, counts) averaged over the recorded frames, and at level 2 the slowest ' +
-      'actor and constraint classes. Times are this machine\'s: compare runs, not machines. ' +
+      'actor and constraint classes, and the GPU memory it holds by kind with its largest items. ' +
+      'Times are this machine\'s: compare runs, not machines. ' +
       'trace writes the frames as a trace file Perfetto opens and returns its path.',
     inputSchema: {
       path: scenePath,

@@ -23,6 +23,7 @@ import { profileReport } from '../profiler/report.ts';
 import { costReport } from '../profiler/costs.ts';
 import { profileTrace } from '../profiler/trace.ts';
 import { downloadText } from '../download.ts';
+import { memoryReport } from '../renderers/gpuMemory.ts';
 import { positionText } from '../ui/performanceStats.ts';
 import type { CVarEntry, CVarRegistry, CVarValue } from './cvars.ts';
 import type { Entity } from '../entity.ts';
@@ -267,6 +268,16 @@ export function registerBuiltins(commands: CommandRegistry, game: M2D): void {
       const name = args[0] ?? `m2d-profile-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
       if (!downloadText(name, JSON.stringify(profileTrace(snapshot)))) return io.error('prof_export needs a page to save from');
       io.print(`saved ${snapshot.frames.length} frames as ${name}; open it at ui.perfetto.dev`);
+    }
+  });
+
+  commands.register('prof_memory', {
+    description: 'Print the GPU memory the renderer holds, by kind, and its largest items',
+    usage: 'prof_memory [items]',
+    run(args, io) {
+      const count = args[0] === undefined ? 10 : Number(args[0]);
+      if (!(Number.isInteger(count) && count >= 0)) return io.error('items must be a whole number');
+      for (const line of memoryReport(game.renderer.memory, count)) io.print(line);
     }
   });
 

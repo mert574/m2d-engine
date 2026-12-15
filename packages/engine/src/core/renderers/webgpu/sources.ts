@@ -1,4 +1,5 @@
 import { GpuTimer } from './gpuTimer.ts';
+import type { GpuMemory } from '../gpuMemory.ts';
 import type { CounterId, Profiler, ZoneId } from '../../profiler/profiler.ts';
 
 export const SHADOW_KINDS = ['sun', 'spot', 'point'] as const;
@@ -16,7 +17,8 @@ export type RecordReason = typeof RECORD_REASONS[number];
 /** What the WebGPU renderer tells the profiler. */
 export class WebGPUSources {
   profiler!: Profiler;
-  readonly gpu = new GpuTimer();
+  readonly memory: GpuMemory;
+  readonly gpu: GpuTimer;
   planShadows!: ZoneId;
   upload!: ZoneId;
   layOutInstances!: ZoneId;
@@ -27,7 +29,9 @@ export class WebGPUSources {
   environmentBakes!: CounterId;
   #bytesUploaded!: CounterId;
 
-  constructor(profiler: Profiler) {
+  constructor(profiler: Profiler, memory: GpuMemory) {
+    this.memory = memory;
+    this.gpu = new GpuTimer(memory);
     this.attach(profiler);
   }
 

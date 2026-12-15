@@ -170,6 +170,21 @@ A draw that changes several things is put down to the first that applies, in the
 | `environment bakes` | Times the sky's light was computed again |
 | `models streamed in`, `models streamed out` | Prop models that arrived and were let go as the camera moved |
 
+## GPU memory
+
+`renderer.memory` records every texture, render target and buffer a renderer holds, item by item, with its size in bytes. A 3D renderer's count includes its HUD's WebGL context. Sizes are what each allocation asks for: every mip level, layer and sample, with compressed formats counted by block. A driver's padding is not counted.
+
+| Kind | Holds |
+| --- | --- |
+| `textures` | Images, sprites, label textures, gradients, lookup tables and the baked sky |
+| `geometry` | Vertex and index buffers |
+| `render targets` | What a pass draws into: the scene, light and post-processing targets, depth, and shadow maps |
+| `buffers` | Uniforms, instances, light lists, indirect draws and readbacks |
+
+The profiler gauges each kind as `GPU memory: <kind>`, so `prof_print`, traces and the [benchmark](../contributing/benchmark) show them. `prof_memory [items]` prints the totals and the largest items, ten by default. `memory.totals()`, `memory.total` and `memory.largest(count)` return the same numbers, and `memoryReport(memory)` the lines.
+
+A level that is left returns to the total it started from, except for caches every scene shares, such as the unit box primitive meshes draw. A destroyed renderer holds nothing.
+
 ## Class costs
 
 At level 2 the engine times every entity's turn and fills these tables, in milliseconds. A row is a class, under the name scenes use for it.

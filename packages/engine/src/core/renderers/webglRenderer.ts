@@ -14,7 +14,7 @@ import { parseColor, parseColorPremultiplied } from './geometry/color.ts';
 import { strokePolyline } from './geometry/polyline.ts';
 import { arcPoints, roundRectPoints, fanIndices, triangulate } from './geometry/shapes.ts';
 import { bakeGradient, gradientKey, GRADIENT_LUT_SIZE } from './geometry/gradient.ts';
-import { createContext, createTexture } from './webgl/device.ts';
+import { createContext, createTexture, deleteTexture, recordMemory } from './webgl/device.ts';
 import { Batch, MODE_SOLID, MODE_TEXTURE, MODE_GRADIENT, MODE_SHADOW } from './webgl/batch.ts';
 import { TextureCache } from './webgl/textureCache.ts';
 import { TextLabels, type Label } from './webgl/textLabels.ts';
@@ -203,6 +203,7 @@ export class WebGLRenderer extends BaseRenderer {
   override init(element: HTMLCanvasElement, options: RendererInitOptions = {}): void {
     this.canvas = element;
     this.gl = createContext(element, this.contextAttributes);
+    recordMemory(this.gl, this.memory);
     // Stored, not applied: #createResources below reads it to build the scene
     // target with the right filter, and there is no pass to retune yet.
     if (options.worldFilter) super.setWorldFilter(options.worldFilter);
@@ -221,6 +222,7 @@ export class WebGLRenderer extends BaseRenderer {
     };
     this.onContextRestored = () => {
       this.contextLost = false;
+      this.memory.clear();
       this.#createResources();
       this.resize();
     };
@@ -262,7 +264,7 @@ export class WebGLRenderer extends BaseRenderer {
     this.shadowPass?.destroy();
     this.effectsPass?.destroy();
     this.#gpuTimer?.release();
-    for (const entry of this.gradientCache.values()) gl.deleteTexture(entry.texture);
+    for (const entry of this.gradientCache.values()) deleteTexture(gl, entry.texture);
     this.gradientCache.clear();
     this.batch = null;
     this.textures = null;
@@ -523,7 +525,7 @@ export class WebGLRenderer extends BaseRenderer {
     let entry = this.gradientCache.get(key);
     if (!entry) {
       const texture = createTexture(gl, {
-        pixels: bakeGradient(style.stops), width: GRADIENT_LUT_SIZE, height: 1, smooth: true
+        pixels: bakeGradient(style.stops), width: GRADIENT_LUT_SIZE, height: 1, smooth: true, label: 'gradient'
       });
       this.#sources.uploaded(GRADIENT_LUT_SIZE * 4);
       entry = { texture, lastUsed: this.frameIndex };
@@ -538,7 +540,7 @@ export class WebGLRenderer extends BaseRenderer {
     if (this.gradientCache.size < 64) return;
     for (const [key, entry] of this.gradientCache) {
       if (this.frameIndex - entry.lastUsed > 120) {
-        this.gl!.deleteTexture(entry.texture);
+        deleteTexture(this.gl!, entry.texture);
         this.gradientCache.delete(key);
       }
     }

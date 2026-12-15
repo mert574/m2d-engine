@@ -161,7 +161,7 @@ export class PostPipelines {
     };
 
     const one = (label: string, data: number[]) => {
-      const texture = device.createTexture({
+      const texture = this.sources.memory.texture(device, 'textures', {
         label, size: { width: 1, height: 1 }, format: HDR_FORMAT,
         usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
       });
@@ -205,7 +205,7 @@ export class PostPipelines {
         }
       }
     }
-    const texture = this.device.createTexture({
+    const texture = this.sources.memory.texture(this.device, 'textures', {
       label: 'identity lut', size: { width: 256, height: 16 }, format: 'rgba8unorm',
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
     });
@@ -273,7 +273,7 @@ export class PostPass {
     if (!image) return this.shared.identityLutView;
     if (image !== this.lutImage) {
       this.lutTexture?.destroy();
-      this.lutTexture = this.device.createTexture({
+      this.lutTexture = this.shared.sources.memory.texture(this.device, 'textures', {
         label: 'lut', size: { width: image.width, height: image.height }, format: 'rgba8unorm',
         usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
       });
@@ -292,7 +292,7 @@ export class PostPass {
     for (const texture of Object.values(this.textures)) texture.destroy();
     for (const level of this.levels) level.texture.destroy();
     this.groups.clear();
-    const make = (label: string, w: number, h: number, format: GPUTextureFormat = HDR_FORMAT) => this.device.createTexture({
+    const make = (label: string, w: number, h: number, format: GPUTextureFormat = HDR_FORMAT) => this.shared.sources.memory.texture(this.device, 'render targets', {
       label, size: { width: w, height: h }, format,
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING
     });

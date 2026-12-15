@@ -1,4 +1,4 @@
-import { createTexture, setTextureFiltering } from './device.ts';
+import { createTexture, deleteTexture, setTextureFiltering, sourceHeight, sourceWidth } from './device.ts';
 import type { TextureSource } from '../baseRenderer.ts';
 import type { WebGLSources } from './sources.ts';
 
@@ -10,7 +10,6 @@ export interface TextureEntry {
 }
 
 /** What an image source reports its size as, whichever kind it is. */
-type SizedSource = { naturalWidth?: number; videoWidth?: number; width?: number };
 
 /**
  * Maps image sources (HTMLImageElement, HTMLCanvasElement, ImageBitmap, ...)
@@ -46,7 +45,7 @@ export class TextureCache {
     if (!width || !height) return null;
     if (source instanceof HTMLImageElement && !source.complete) return null;
 
-    const texture = createTexture(this.gl, { source, smooth: this.smooth });
+    const texture = createTexture(this.gl, { source, smooth: this.smooth, label: imageLabel(source) });
     this.sources.uploaded(width * height * 4);
     entry = { texture, width, height };
     this.entries.set(source, entry);
@@ -65,20 +64,12 @@ export class TextureCache {
   }
 
   destroy(): void {
-    for (const texture of this.textures) this.gl.deleteTexture(texture);
+    for (const texture of this.textures) deleteTexture(this.gl, texture);
     this.textures.clear();
     this.entries = new WeakMap();
   }
 }
 
-// Each kind of source names its size differently, and only some of the
-// union's members carry each name.
-function sourceWidth(source: TextureSource): number {
-  const sized = source as SizedSource;
-  return sized.naturalWidth || sized.videoWidth || sized.width || 0;
-}
-
-function sourceHeight(source: TextureSource): number {
-  const sized = source as { naturalHeight?: number; videoHeight?: number; height?: number };
-  return sized.naturalHeight || sized.videoHeight || sized.height || 0;
+function imageLabel(source: TextureSource): string {
+  return source instanceof HTMLImageElement ? source.src.split('/').pop() || 'image' : 'image';
 }

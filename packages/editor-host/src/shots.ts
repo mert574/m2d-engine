@@ -57,6 +57,7 @@ export interface SceneProfile {
   hint: { limit: string; text: string; frameMs: number; cpuMs: number; gpuMs: number | null; ticksPerFrame: number } | null;
   report: string[];
   slowest: Array<{ name: string; table: string; ms: number; calls: number }>;
+  memory: { totals: Record<string, number>; largest: Array<{ kind: string; label: string; bytes: number }> };
   trace?: unknown;
 }
 

@@ -31,6 +31,8 @@ export type {
 export { summarize, compareSamples } from './core/profiler/summary.ts';
 export { averageProfile } from './core/profiler/averages.ts';
 export { profileReport } from './core/profiler/report.ts';
+export { GpuMemory, MEMORY_KINDS, memoryReport, textureBytes } from './core/renderers/gpuMemory.ts';
+export type { MemoryItem, MemoryKind } from './core/renderers/gpuMemory.ts';
 export type { AverageRow, AverageZone, ProfileAverages } from './core/profiler/averages.ts';
 export { costReport, halfResolution, measureCosts } from './core/profiler/costs.ts';
 export type { CostOptions, CostRow, CostSubject, CostTable } from './core/profiler/costs.ts';

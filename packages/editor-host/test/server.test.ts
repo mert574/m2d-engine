@@ -470,12 +470,13 @@ describe('what only the serving host can do', () => {
   });
 
   it('profile_scene passes its defaults to the browser and saves the trace it is given', async () => {
+    const MEMORY = { totals: { textures: 4096 }, largest: [{ kind: 'textures', label: 'grass 32x32', bytes: 4096 }] };
     const { createServer } = await import('../src/server.ts');
     const asked: unknown[] = [];
     const mcp = createServer(companion.session, {
       profile: async (options) => {
         asked.push(options);
-        const profile = { level: 2, frames: 3, hint: null, report: ['3 frames'], slowest: [], ...(options.trace && { trace: { traceEvents: [] } }) };
+        const profile = { level: 2, frames: 3, hint: null, report: ['3 frames'], slowest: [], memory: MEMORY, ...(options.trace && { trace: { traceEvents: [] } }) };
         return { profile, notes: ['a GPU'] };
       }
     });
@@ -485,7 +486,7 @@ describe('what only the serving host can do', () => {
     try {
       const plain = JSON.parse(textOf(await agent.callTool({ name: 'profile_scene', arguments: { path: 'scenes/room.json' } })));
       expect(asked[0]).toMatchObject({ path: 'scenes/room.json', seconds: 3, level: 2 });
-      expect(plain).toEqual({ level: 2, frames: 3, hint: null, report: ['3 frames'], slowest: [], notes: ['a GPU'] });
+      expect(plain).toEqual({ level: 2, frames: 3, hint: null, report: ['3 frames'], slowest: [], memory: MEMORY, notes: ['a GPU'] });
 
       const traced = JSON.parse(textOf(await agent.callTool({ name: 'profile_scene', arguments: { path: 'scenes/room.json', trace: true, level: 1 } })));
       expect(asked[1]).toMatchObject({ level: 1, trace: true });

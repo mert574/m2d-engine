@@ -248,7 +248,7 @@ export interface Stats3D extends RendererStats {
 }
 
 export class WebGPURenderer extends BaseRenderer {
-  #sources = new WebGPUSources(this.profiler);
+  #sources = new WebGPUSources(this.profiler, this.memory);
   #switch = {
     sky: renderSwitch('sky', 'The sky behind the meshes'),
     opaque: renderSwitch('opaque meshes', 'Opaque meshes in the main pass; their shadows stay'),
@@ -566,10 +566,10 @@ export class WebGPURenderer extends BaseRenderer {
       colorTextures: [], colorViews: [], depthTexture: null,
       // One u32 per cluster, and CLUSTER_CAPACITY light indices per
       // cluster. Per view: the grid is the camera's frustum, diced.
-      clusterCountBuffer: device.createBuffer({
+      clusterCountBuffer: this.memory.buffer(device, 'buffers', {
         label: 'cluster counts', size: CLUSTER_COUNT * 4, usage: GPUBufferUsage.STORAGE
       }),
-      clusterIndexBuffer: device.createBuffer({
+      clusterIndexBuffer: this.memory.buffer(device, 'buffers', {
         label: 'cluster light indices', size: CLUSTER_COUNT * CLUSTER_CAPACITY * 4, usage: GPUBufferUsage.STORAGE
       }),
       sceneBindGroup: null, clusterBindGroup: null,
@@ -634,7 +634,8 @@ export class WebGPURenderer extends BaseRenderer {
     this.#placeOverlay();
 
     this.uiBackend = new WebGLRenderer();
-    this.uiBackend.attachProfiler(this.profiler);
+    this.memory.include(this.uiBackend.memory);
+    this.attachProfiler(this.profiler);
     this.uiBackend.gpuAskers = this.gpuAskers;
     this.uiBackend.init(overlay, { ...options, viewport });
   }
@@ -657,12 +658,12 @@ export class WebGPURenderer extends BaseRenderer {
 
   #createResources() {
     const device = this.device!;
-    this.frameUniform = device.createBuffer({
+    this.frameUniform = this.memory.buffer(device, 'buffers', {
       label: 'frame',
       size: FRAME_UNIFORM_FLOATS * 4,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
     });
-    this.lightBuffer = device.createBuffer({
+    this.lightBuffer = this.memory.buffer(device, 'buffers', {
       label: 'lights',
       size: MAX_LIGHTS * LIGHT_FLOATS * 4,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
@@ -732,7 +733,7 @@ export class WebGPURenderer extends BaseRenderer {
         { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } }
       ]
     });
-    this.cullParams = device.createBuffer({
+    this.cullParams = this.memory.buffer(device, 'buffers', {
       label: 'cull params', size: this.cullData.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
     });
     this.cullPipeline = device.createComputePipeline({
@@ -747,8 +748,8 @@ export class WebGPURenderer extends BaseRenderer {
     this.#ensureGroupBuffers(1, 16);
     this.#ensureJointBuffer(64);
     this.#ensureMorphBuffer(16);
-    const emptyDeltas = device.createBuffer({ label: 'no morphs', size: 16, usage: GPUBufferUsage.STORAGE });
-    const emptyInfo = device.createBuffer({ label: 'no morph info', size: 16, usage: GPUBufferUsage.UNIFORM });
+    const emptyDeltas = this.memory.buffer(device, 'geometry', { label: 'no morphs', size: 16, usage: GPUBufferUsage.STORAGE });
+    const emptyInfo = this.memory.buffer(device, 'buffers', { label: 'no morph info', size: 16, usage: GPUBufferUsage.UNIFORM });
     this.emptyMorphGroup = device.createBindGroup({
       layout: this.morphBindGroupLayout!,
       entries: [
@@ -775,7 +776,7 @@ export class WebGPURenderer extends BaseRenderer {
       entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform' } }]
     });
     for (let i = 0; i < MAX_CASCADES + MAX_SPOT_SHADOWS + MAX_POINT_SHADOWS * 6; i++) {
-      const buffer = device.createBuffer({ label: `shadow pass ${i}`, size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      const buffer = this.memory.buffer(device, 'buffers', { label: `shadow pass ${i}`, size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
       this.shadowPassUniforms.push(buffer);
       this.shadowPassGroups.push(device.createBindGroup({
         layout: this.shadowPassLayout!, entries: [{ binding: 0, resource: { buffer } }]
@@ -918,7 +919,7 @@ export class WebGPURenderer extends BaseRenderer {
       label: 'particles',
       entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'uniform' } }]
     });
-    this.particleUniform = device.createBuffer({
+    this.particleUniform = this.memory.buffer(device, 'buffers', {
       label: 'particles', size: 16 + MAX_PARTICLE_FIELDS * 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
     });
     this.particleData = new Float32Array(4 + MAX_PARTICLE_FIELDS * 16);
@@ -965,7 +966,7 @@ export class WebGPURenderer extends BaseRenderer {
     this.sunShadowTexture?.destroy();
     this.spotShadowTexture?.destroy();
     this.pointShadowTexture?.destroy();
-    const array = (size: number, layers: number, label: string) => device.createTexture({
+    const array = (size: number, layers: number, label: string) => this.memory.texture(device, 'render targets', {
       label, size: { width: size, height: size, depthOrArrayLayers: layers }, format: 'depth32float',
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING
     });
@@ -974,7 +975,7 @@ export class WebGPURenderer extends BaseRenderer {
     this.sunShadowTexture = array(q.sunSize, MAX_CASCADES, 'sun shadow maps');
     this.spotShadowTexture = array(q.spotSize, MAX_SPOT_SHADOWS, 'spot shadow maps');
     // A cube array is six layers per cube, in +x -x +y -y +z -z order.
-    this.pointShadowTexture = device.createTexture({
+    this.pointShadowTexture = this.memory.texture(device, 'render targets', {
       label: 'point shadow cubes', size: { width: q.pointSize, height: q.pointSize, depthOrArrayLayers: MAX_POINT_SHADOWS * 6 },
       format: 'depth32float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
       // A layered texture is assumed to be bound as a 2d-array unless it
@@ -1035,13 +1036,13 @@ export class WebGPURenderer extends BaseRenderer {
     const { samples } = this.#mainPass;
     // Multisampled, the pass draws into targets of its own and resolves them
     // into the post stack's; one sample a pixel, it draws into those directly.
-    view.colorTextures = samples > 1 ? MAIN_TARGETS.map(({ label, format }) => this.device!.createTexture({
+    view.colorTextures = samples > 1 ? MAIN_TARGETS.map(({ label, format }) => this.memory.texture(this.device!, 'render targets', {
       label: `${label} (msaa)`, size, sampleCount: samples, format,
       usage: GPUTextureUsage.RENDER_ATTACHMENT
     })) : [];
     view.colorViews = view.colorTextures.map((t) => t.createView());
     view.post.resize(width, height);
-    view.depthTexture = this.device!.createTexture({
+    view.depthTexture = this.memory.texture(this.device!, 'render targets', {
       label: samples > 1 ? 'depth (msaa)' : 'depth', size, sampleCount: samples, format: 'depth24plus',
       usage: GPUTextureUsage.RENDER_ATTACHMENT
     });
@@ -1113,6 +1114,8 @@ export class WebGPURenderer extends BaseRenderer {
     this.instanceCapacity = 0;
     this.skyPipeline = this.shadowPipeline = this.meshPipelines = null;
     this.geometryCache = new WeakMap();
+    // The caches above were dropped, not emptied; what they held goes here.
+    this.memory.destroyMade();
     this.context = null;
     this.device = null;
     this.canvas = null;
@@ -1123,6 +1126,8 @@ export class WebGPURenderer extends BaseRenderer {
     super.attachProfiler(profiler);
     this.#sources.attach(profiler);
     this.uiBackend?.attachProfiler(profiler);
+    // Last, so the gauges count the UI's context too and not only it.
+    this.memory.attach(profiler);
   }
 
   // === GPU timing ===
@@ -1590,7 +1595,7 @@ export class WebGPURenderer extends BaseRenderer {
     const records = batch.records;
     if (!gpu || gpu.capacity < records.length) {
       gpu?.buffer.destroy();
-      const buffer = this.device!.createBuffer({
+      const buffer = this.memory.buffer(this.device!, 'buffers', {
         label: 'static batch', size: Math.max(records.byteLength, 4), usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST
       });
       gpu = { buffer, version: -1, capacity: records.length };
@@ -1618,7 +1623,7 @@ export class WebGPURenderer extends BaseRenderer {
     }
     if (slot.size < size) {
       slot.buffer?.destroy();
-      slot.buffer = this.device!.createBuffer({ label: 'stats staging', size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+      slot.buffer = this.memory.buffer(this.device!, 'buffers', { label: 'stats staging', size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
       slot.size = size;
     }
     if (argsBytes) encoder.copyBufferToBuffer(this.argsBuffer!, 0, slot.buffer!, 0, argsBytes);
@@ -1670,7 +1675,7 @@ export class WebGPURenderer extends BaseRenderer {
     if (this.morphBuffer && this.morphCapacity >= count) return;
     const capacity = Math.max(count, 16, (this.morphCapacity ?? 0) * 2);
     this.morphBuffer?.destroy();
-    this.morphBuffer = this.device!.createBuffer({
+    this.morphBuffer = this.memory.buffer(this.device!, 'buffers', {
       label: 'morph weights', size: capacity * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
     });
     this.morphCapacity = capacity;
@@ -1707,7 +1712,7 @@ export class WebGPURenderer extends BaseRenderer {
     if (this.jointBuffer && this.jointCapacity >= count) return;
     const capacity = Math.max(count, 64, this.jointCapacity * 2);
     this.jointBuffer?.destroy();
-    this.jointBuffer = this.device!.createBuffer({
+    this.jointBuffer = this.memory.buffer(this.device!, 'buffers', {
       label: 'joints', size: capacity * 64, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
     });
     this.jointCapacity = capacity;
@@ -1795,7 +1800,7 @@ export class WebGPURenderer extends BaseRenderer {
     if (this.remapBuffer && this.remapCapacity >= count) return;
     const capacity = Math.max(count, 256, this.remapCapacity * 2);
     this.remapBuffer?.destroy();
-    this.remapBuffer = this.device!.createBuffer({
+    this.remapBuffer = this.memory.buffer(this.device!, 'buffers', {
       label: 'remap', size: capacity * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
     });
     this.remapCapacity = capacity;
@@ -1809,11 +1814,11 @@ export class WebGPURenderer extends BaseRenderer {
     if (!this.groupStartsBuffer || this.groupStartsCapacity < groups + 1) {
       const capacity = Math.max(groups + 1, 16, this.groupStartsCapacity * 2);
       this.groupStartsBuffer?.destroy();
-      this.groupStartsBuffer = this.device!.createBuffer({
+      this.groupStartsBuffer = this.memory.buffer(this.device!, 'buffers', {
         label: 'group starts', size: capacity * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
       });
       this.groupLodBuffer?.destroy();
-      this.groupLodBuffer = this.device!.createBuffer({
+      this.groupLodBuffer = this.memory.buffer(this.device!, 'buffers', {
         label: 'group lod ranges', size: capacity * 8, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
       });
       this.groupStartsCapacity = capacity;
@@ -1822,7 +1827,7 @@ export class WebGPURenderer extends BaseRenderer {
     if (!this.argsBuffer || this.argsCapacity < args) {
       const capacity = Math.max(args, 16, this.argsCapacity * 2);
       this.argsBuffer?.destroy();
-      this.argsBuffer = this.device!.createBuffer({
+      this.argsBuffer = this.memory.buffer(this.device!, 'buffers', {
         label: 'indirect args', size: capacity * ARGS_BYTES,
         usage: GPUBufferUsage.INDIRECT | GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC
       });
@@ -2079,7 +2084,7 @@ export class WebGPURenderer extends BaseRenderer {
     data[24] = material?.clearcoat ?? 0;
     data[25] = material?.clearcoatRoughness ?? 0;
     data[26] = material?.planarFrame === 'own' ? 1 : 0;
-    const uniform = device.createBuffer({
+    const uniform = this.memory.buffer(device, 'buffers', {
       label: `material ${material?.name ?? 'default'}`,
       size: data.byteLength,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
@@ -2137,7 +2142,7 @@ export class WebGPURenderer extends BaseRenderer {
     const limit = Math.floor(this.device!.limits.maxStorageBufferBindingSize / (INSTANCE_FLOATS * 4));
     const capacity = Math.max(count, Math.min(Math.max(256, this.instanceCapacity * 2), limit));
     this.instanceBuffer?.destroy();
-    this.instanceBuffer = this.device!.createBuffer({
+    this.instanceBuffer = this.memory.buffer(this.device!, 'buffers', {
       label: 'instances',
       size: capacity * INSTANCE_FLOATS * 4,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
@@ -2162,7 +2167,7 @@ export class WebGPURenderer extends BaseRenderer {
     if (this.whiteColorBuffer && this.whiteColorCapacity >= vertices) return;
     const capacity = Math.max(vertices, 4096, (this.whiteColorCapacity ?? 0) * 2);
     this.whiteColorBuffer?.destroy();
-    this.whiteColorBuffer = this.device!.createBuffer({
+    this.whiteColorBuffer = this.memory.buffer(this.device!, 'geometry', {
       label: 'white vertex colors', size: capacity * 4, usage: GPUBufferUsage.VERTEX, mappedAtCreation: true
     });
     new Uint8Array(this.whiteColorBuffer.getMappedRange()).fill(255);
@@ -2174,7 +2179,7 @@ export class WebGPURenderer extends BaseRenderer {
   /** A geometry's morph deltas and their shape, bound as group 3. */
   #morphGroup(morphs: { count: number; vertices: number; deltas: Float32Array }, upload: UploadFn, geometry: Geometry3D | null): GPUBindGroup {
     const deltas = upload(morphs.deltas, GPUBufferUsage.STORAGE, 'morph deltas');
-    const info = this.device!.createBuffer({
+    const info = this.memory.buffer(this.device!, 'buffers', {
       label: 'morph info', size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
     });
     this.#write(info, 0, new Uint32Array([morphs.count, morphs.vertices, 0, 0]));
@@ -2198,7 +2203,7 @@ export class WebGPURenderer extends BaseRenderer {
     let gpu = this.geometryCache.get(geometry);
     if (gpu) return gpu;
     const upload: UploadFn = (array, usage, label) => {
-      const buffer = this.device!.createBuffer({
+      const buffer = this.memory.buffer(this.device!, 'geometry', {
         label, size: Math.ceil(array.byteLength / 4) * 4, usage, mappedAtCreation: true
       });
       const Ctor = array.constructor as new (b: ArrayBuffer, offset: number, length: number) => typeof array;
@@ -2546,7 +2551,7 @@ export class WebGPURenderer extends BaseRenderer {
     if (!texture) throw new Error('WebGPURenderer.readPixels: nothing has been rendered this task');
     const { width, height } = texture;
     const bytesPerRow = Math.ceil(width * 4 / 256) * 256;
-    const buffer = this.device!.createBuffer({
+    const buffer = this.memory.buffer(this.device!, 'buffers', {
       label: 'readback', size: bytesPerRow * height,
       usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ
     });

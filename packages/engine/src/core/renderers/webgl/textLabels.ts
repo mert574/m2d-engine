@@ -1,4 +1,4 @@
-import { createTexture } from './device.ts';
+import { createTexture, deleteTexture } from './device.ts';
 import { buildFontString, fontSizePx, applyLetterSpacing, type FontOptions } from '../geometry/font.ts';
 import type { Style, TextOptions } from '../baseRenderer.ts';
 import type { WebGLSources } from './sources.ts';
@@ -55,8 +55,8 @@ export class TextLabels {
   }
 
   #delete({ texture, shadow }: Label): void {
-    this.gl.deleteTexture(texture);
-    if (shadow) this.gl.deleteTexture(shadow.texture);
+    deleteTexture(this.gl, texture);
+    if (shadow) deleteTexture(this.gl, shadow.texture);
   }
 
   /** The one font string, so measuring and rasterizing agree. */
@@ -166,7 +166,7 @@ export class TextLabels {
     c.fillStyle = resolveStyle(c, options.fillStyle || '#000', dx, dy) ?? '#000';
     c.fillText(text, anchorX, anchorY);
 
-    const texture = createTexture(this.gl, { source: canvas, smooth: true });
+    const texture = createTexture(this.gl, { source: canvas, smooth: true, label: `text "${text}"` });
     this.sources.uploaded(canvas.width * canvas.height * 4);
     const shadow = shadowBlur === null ? null : this.#shadowOf(canvas, shadowBlur, scale);
     return { texture, width, height, anchorX, anchorY, shadow, lastUsed: 0 };
@@ -185,7 +185,7 @@ export class TextLabels {
     c.shadowOffsetX = canvas.width;
     c.drawImage(label, margin * scale - canvas.width, margin * scale);
     this.sources.uploaded(canvas.width * canvas.height * 4);
-    return { texture: createTexture(this.gl, { source: canvas, smooth: true }), margin };
+    return { texture: createTexture(this.gl, { source: canvas, smooth: true, label: 'text shadow' }), margin };
   }
 }
 

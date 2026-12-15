@@ -4,6 +4,42 @@
  */
 
 import type { TextureSource } from '../baseRenderer.ts';
+import type { GpuMemory, MemoryKind } from '../gpuMemory.ts';
+
+const ledgers = new WeakMap<WebGL2RenderingContext, GpuMemory>();
+
+/** Where this context's textures, targets and buffers are recorded. */
+export function recordMemory(gl: WebGL2RenderingContext, memory: GpuMemory): void {
+  ledgers.set(gl, memory);
+}
+
+function record(gl: WebGL2RenderingContext, item: object, kind: MemoryKind, label: string, bytes: number): void {
+  ledgers.get(gl)?.set(item, kind, label, bytes);
+}
+
+export function deleteTexture(gl: WebGL2RenderingContext, texture: WebGLTexture): void {
+  ledgers.get(gl)?.free(texture);
+  gl.deleteTexture(texture);
+}
+
+export function deleteBuffer(gl: WebGL2RenderingContext, buffer: WebGLBuffer): void {
+  ledgers.get(gl)?.free(buffer);
+  gl.deleteBuffer(buffer);
+}
+
+/**
+ * Gives the bound buffer `bytes` of new storage, or `data`'s first
+ * `length` elements.
+ */
+export function bufferStorage(
+  gl: WebGL2RenderingContext, target: GLenum, buffer: WebGLBuffer, usage: GLenum,
+  { kind, label }: { kind: MemoryKind; label: string },
+  data: number | { array: ArrayBufferView & { BYTES_PER_ELEMENT: number }; length: number }
+): void {
+  if (typeof data === 'number') gl.bufferData(target, data, usage);
+  else gl.bufferData(target, data.array, usage, 0, data.length);
+  record(gl, buffer, kind, label, typeof data === 'number' ? data : data.length * data.array.BYTES_PER_ELEMENT);
+}
 
 /** A linked program and the uniform locations it declared. */
 export interface ProgramInfo {
@@ -13,6 +49,8 @@ export interface ProgramInfo {
 
 /** What every texture upload shares. */
 interface TextureCommon {
+  /** What the memory ledger calls it. */
+  label?: string;
   /** Linear (true) or nearest filtering. */
   smooth?: boolean;
   /** Premultiply on upload; true for a DOM source, false for raw pixels. */
@@ -32,6 +70,7 @@ export interface RenderTarget {
   width: number;
   height: number;
   smooth: boolean;
+  label: string;
 }
 
 /**
@@ -110,7 +149,7 @@ function compileShader(gl: WebGL2RenderingContext, type: GLenum, source: string)
  */
 export function createTexture(gl: WebGL2RenderingContext, options: TextureOptions): WebGLTexture {
   const source = 'source' in options ? options.source : null;
-  const { smooth = true, premultiply = !!source } = options;
+  const { smooth = true, premultiply = !!source, label = 'texture' } = options;
   const texture = created(gl.createTexture(), 'texture', gl);
   gl.bindTexture(gl.TEXTURE_2D, texture);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, premultiply);
@@ -125,7 +164,21 @@ export function createTexture(gl: WebGL2RenderingContext, options: TextureOption
   setTextureFiltering(gl, smooth);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const [width, height] = source ? [sourceWidth(source), sourceHeight(source)] : 'width' in options ? [options.width, options.height] : [0, 0];
+  record(gl, texture, 'textures', label, width * height * 4);
   return texture;
+}
+
+// Each kind of source names its size differently, and only some of the
+// union's members carry each name.
+export function sourceWidth(source: TextureSource): number {
+  const sized = source as { naturalWidth?: number; videoWidth?: number; width?: number };
+  return sized.naturalWidth || sized.videoWidth || sized.width || 0;
+}
+
+export function sourceHeight(source: TextureSource): number {
+  const sized = source as { naturalHeight?: number; videoHeight?: number; height?: number };
+  return sized.naturalHeight || sized.videoHeight || sized.height || 0;
 }
 
 export function setTextureFiltering(gl: WebGL2RenderingContext, smooth: boolean): void {
@@ -143,9 +196,11 @@ export function setTextureFiltering(gl: WebGL2RenderingContext, smooth: boolean)
  */
 export function createRenderTarget(
   gl: WebGL2RenderingContext, width: number, height: number,
+  label: string,
   { stencil = false, smooth = true }: { stencil?: boolean; smooth?: boolean } = {}
 ): RenderTarget {
   const texture = createTexture(gl, { width, height, smooth });
+  record(gl, texture, 'render targets', label, width * height * 4);
   const framebuffer = created(gl.createFramebuffer(), 'framebuffer', gl);
   gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
@@ -159,10 +214,11 @@ export function createRenderTarget(
     gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH24_STENCIL8, width, height);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, stencilBuffer);
     gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+    record(gl, stencilBuffer, 'render targets', `${label} stencil`, width * height * 4);
   }
 
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  return { texture, framebuffer, stencilBuffer, width, height, smooth };
+  return { texture, framebuffer, stencilBuffer, width, height, smooth, label };
 }
 
 /**
@@ -193,14 +249,19 @@ export function resizeRenderTarget(
     gl.bindRenderbuffer(gl.RENDERBUFFER, target.stencilBuffer);
     gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH24_STENCIL8, width, height);
     gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+    record(gl, target.stencilBuffer, 'render targets', `${target.label} stencil`, width * height * 4);
   }
+  record(gl, target.texture, 'render targets', target.label, width * height * 4);
   target.width = width;
   target.height = height;
 }
 
 export function deleteRenderTarget(gl: WebGL2RenderingContext, target: RenderTarget | null): void {
   if (!target) return;
-  if (target.stencilBuffer) gl.deleteRenderbuffer(target.stencilBuffer);
+  if (target.stencilBuffer) {
+    ledgers.get(gl)?.free(target.stencilBuffer);
+    gl.deleteRenderbuffer(target.stencilBuffer);
+  }
   gl.deleteFramebuffer(target.framebuffer);
-  gl.deleteTexture(target.texture);
+  deleteTexture(gl, target.texture);
 }
