@@ -1446,6 +1446,7 @@ export class M2D {
    * scene. After this the instance is inert and holds nothing global.
    */
   destroy(): void {
+    if (this.#destroyed) return;
     this.#destroyed = true;
     if (this.headless) {
       this.running = false;
