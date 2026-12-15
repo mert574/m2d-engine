@@ -7,9 +7,10 @@ export type ShadowKind = typeof SHADOW_KINDS[number];
 /**
  * Why a pass's draw list was recorded instead of replayed: the pass had none,
  * the scene's groups changed, the pass bound something else, other groups came
- * within its reach, or the GPU refused a frame.
+ * within its reach, the GPU refused a frame, or a switch changed the main
+ * pass's targets.
  */
-export const RECORD_REASONS = ['new pass', 'groups changed', 'bindings changed', 'reach changed', 'frame discarded'] as const;
+export const RECORD_REASONS = ['new pass', 'groups changed', 'bindings changed', 'reach changed', 'frame discarded', 'targets changed'] as const;
 export type RecordReason = typeof RECORD_REASONS[number];
 
 /** What the WebGPU renderer tells the profiler. */

@@ -7,7 +7,7 @@ Goal: say exactly what a slow frame spent its time on, in 2D and 3D, and use it 
 As of 15 Dec 2026, on the branch `profiler`, not merged:
 
 - **Done:** milestones 1 to 3 (phases 1 to 10), and the fixes that came out of them: 2D batch storage, blur and label shadows, the 3D environment bake. The record has each one's numbers.
-- **Milestone 4 is done** (15 Dec 2026): pass switches and automatic costs. Milestone 5 is done (15 Dec 2026): the overlay, and traces with the MCP tool. Milestone 6: phase 15, shader switches, is done (15 Dec 2026). Next is phase 16, render target switches.
+- **Milestone 4 is done** (15 Dec 2026): pass switches and automatic costs. Milestone 5 is done (15 Dec 2026): the overlay, and traces with the MCP tool. Milestone 6: phases 15 and 16, shader and render target switches, are done (15 Dec 2026). Next is phase 17, GPU memory.
 - **Settled at the checkpoint after milestone 3** (owner, 15 Dec 2026): milestone 6 starts with phase 15, shader switches, since post effects were the largest costs found and only that phase prices the composite's effects. The branch merges when the project is done, fixes included; there is no rush.
 - **A second machine, 15 Dec 2026:** on Windows with an RTX 5080, `npm test` and the browser tier pass, and the benchmark has a baseline and phase 10's comparisons. The record has the numbers: the 2D fixes gain nothing there, and the 3D frame has time no timer names.
 
@@ -64,7 +64,7 @@ Seven milestones, each a layer on the ones before it (owner, 14 Dec 2026; the ru
 | **3. Measure and investigate** | 8 Benchmark; 9 Comparing commits; 10 Investigation | Repeatable numbers, a baseline, and where the slowdown came from | Done |
 | **4. Price each feature** | 11 Pass switches; 12 Automatic costs | What each rendering feature costs | Done |
 | **5. Everyday tools** | 13 Overlay; 14 Export and the MCP tool | A tool anyone can open when a game feels slow | Done |
-| **6. Full coverage** | 15 Shader switches; 16 Render target switches; 17 GPU memory; 18 The server | Everything can be switched off and measured | Phase 15 done |
+| **6. Full coverage** | 15 Shader switches; 16 Render target switches; 17 GPU memory; 18 The server | Everything can be switched off and measured | Phases 15 and 16 done |
 | **7. Fix what was found** | One phase per backlog item, largest first | The examples faster, each fix measured on the RTX 5080 and the integrated Radeon (and the M1 Max when at hand) against the commit before it | Not started |
 
 **Checkpoint after milestone 3.** The investigation decides which fixes to make and which phase of milestone 6 comes first. It does not change the order of the layers.
@@ -270,9 +270,10 @@ Planned work that comes last because the rest is useful without it (owner, 14 De
 
 ## Backlog
 
-Milestone 7's list: what is left to gain, largest first where there is a number (owner, 14 Dec 2026: "note this down"):
+Milestone 7's list: what is left to gain, largest first where there is a number (owner, 14 Dec 2026: "note this down"). Any other bug, bottleneck or unoptimized code met while working, in any phase, goes here too (owner, 15 Dec 2026). The entries above phase 16's were validated in earlier sessions:
 
 - **The showcase's `draw hooks`: 4.9 ms of CPU a frame**, mostly its own drawing code submitting every primitive. On the RTX 5080 it is most of the frame.
+- **The lot's 4x MSAA: 4.6 ms of the Radeon's frame**, its velocity target 2.0 ms (phase 16). Neither is a millisecond on the RTX 5080. The Radeon's quality level could draw one sample.
 - **The lot's shadows: 31 ms of the Radeon's frame**, the largest cost measured, then its opaque meshes (25 ms) and its point and spot lights (14 ms). The integrated Radeon plays the lot at 16 frames a second; these three are where it gets playable.
 - **On Windows the 3D frame is 3 to 20 ms more than CPU and GPU together** (yard, lot; the most on the integrated Radeon, where it grows with the GPU time). Phase 12 narrows it to shadow work: turning off `r_shadows` or the point and spot lights (which takes their shadows) saves about twice the GPU time it measures, and nothing else does. So the shadow passes are likely timed short, or do work outside their spans. Settle it before trusting a 3D `frame` from Windows.
 - **Drop shadows of shapes and sprites, and of labels whose transform scales them,** still clear and blur targets the size of the screen. Targets the size of the shape would do. Thirteen label shadows cost circuit 5 ms before labels kept their own.
@@ -533,3 +534,14 @@ Every scene, 1280x720, 4 rounds of 20 frames; the largest costs in ms of frame (
 - **`npm run typecheck` had failed since phase 13** (the bench's fixtures and two engine tests); a check run through `| tail` hid it. Fixed here.
 
 Related: [[3d]], [[upscaling]], [[working-style]], [[code-style]]
+
+### Phase 16, render target switches (15 Dec 2026)
+
+In `webgpuRenderer.ts`: `r_dbg_msaa`, `r_dbg_normal_depth` and `r_dbg_velocity`. Tested in `test/gpu/engine/renderSwitches.test.ts` (each off and on inside a validation error scope, the frame after matching the one before). Decisions a later phase meets:
+
+- **The main pass has a shape** (samples, normal and depth, velocity). A change rebuilds the sky, mesh and particle pipelines, resizes every view's targets, drops the bundles (recorded as `targets changed`) and invalidates TAA's history. `whenSwitched()` reshapes at once.
+- **A target that is off stays in the pipeline with `writeMask: 0`** and is neither resolved nor stored, so the shaders did not change. With one sample the pass draws straight into the post textures.
+- **The post stages that read a missing target go off for the frame, not for the player**: AO and depth of field with normal and depth, and fog's shader feature; TAA and motion blur with velocity. `this.effects` keeps what the game set.
+- **What each feature costs a frame** (on less off; not what the switches cost), 4 rounds, GPU then frame: on the Radeon's lot MSAA is 4.0 and 4.6 ms, velocity 1.8 and 2.0, normal and depth 0.8 and 1.1; on its yard each is under 0.8. On the RTX 5080 none is above 0.22 ms of GPU. MSAA joins the backlog.
+
+Related: [[3d]], [[upscaling]]

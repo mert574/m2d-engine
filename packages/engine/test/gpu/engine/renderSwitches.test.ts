@@ -290,8 +290,47 @@ describe('a 3D switch', () => {
   it('is tested for every switch the backend has', () => {
     const { renderer } = yard();
     expect(renderer.switches.map(({ name }) => name).sort())
-      .toEqual([...CASES, ...SHADER_CASES].map(({ name }) => name).concat('environment rebakes').sort());
+      .toEqual([...CASES, ...SHADER_CASES, ...TARGET_CASES].map(({ name }) => name).concat('environment rebakes').sort());
   });
+
+  /** Switches that rebuild the main pass's targets, and what shows they are gone. */
+  const TARGET_CASES: Array<{ name: string; gone(renderer: WebGPURenderer, drawn: { drawCalls: number }, on: { drawCalls: number }): void }> = [
+    { name: 'msaa', gone: (r) => expect(r.views[0]!.colorTextures).toEqual([]) },
+    // Ambient occlusion and depth of field read it, and go with it.
+    { name: 'normal depth', gone: (_, off, on) => expect(off.drawCalls).toBeLessThan(on.drawCalls) },
+    // Motion blur reads it, and goes with it.
+    { name: 'velocity', gone: (_, off, on) => expect(off.drawCalls).toBeLessThan(on.drawCalls) }
+  ];
+
+  for (const { name, gone } of TARGET_CASES) {
+    it(`${name}: goes off and on again in a running frame with no validation error, and the frame after matches the one before`, async () => {
+      const { renderer, draw } = yard();
+      // A temporal filter jitters by frame number, so no two frames would match.
+      renderer.effects.taa = false;
+      const post = (frame: Frame3D) => {
+        frame.post.ao.intensity = 1;
+        frame.post.dof.focus = 4;
+        frame.post.motionBlur.strength = 1;
+      };
+      draw(post);
+      const on = draw(post);
+      const before = (await renderer.readPixels()).data;
+      const device = renderer.device!;
+      device.pushErrorScope('validation');
+      switchOf(renderer, name).on = false;
+      await renderer.whenSwitched();
+      draw(post);
+      const off = draw(post);
+      gone(renderer, off, on);
+      switchOf(renderer, name).on = true;
+      await renderer.whenSwitched();
+      draw(post);
+      draw(post);
+      const after = (await renderer.readPixels()).data;
+      expect((await device.popErrorScope())?.message ?? null).toBe(null);
+      expect(after).toEqual(before);
+    });
+  }
 
   for (const { name, feature, pipelines } of SHADER_CASES) {
     it(`${name}: off draws with pipelines compiled without it, once compiled, and only the first time`, async () => {

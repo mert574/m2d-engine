@@ -205,7 +205,17 @@ const SAMPLES = 4;
 const HDR_FORMAT: GPUTextureFormat = 'rgba16float';
 /** What a render bundle for each kind of pass must be recorded against: its attachments' formats. */
 const SHADOW_BUNDLE: GPURenderBundleEncoderDescriptor = Object.freeze<GPURenderBundleEncoderDescriptor>({ colorFormats: [], depthStencilFormat: 'depth32float', sampleCount: 1 });
-const MAIN_BUNDLE: GPURenderBundleEncoderDescriptor = Object.freeze<GPURenderBundleEncoderDescriptor>({ colorFormats: [HDR_FORMAT, HDR_FORMAT, HDR_FORMAT, 'rg16float'], depthStencilFormat: 'depth24plus', sampleCount: SAMPLES });
+const mainBundle = (samples: number): GPURenderBundleEncoderDescriptor =>
+  Object.freeze<GPURenderBundleEncoderDescriptor>({ colorFormats: MAIN_TARGETS.map(({ format }) => format), depthStencilFormat: 'depth24plus', sampleCount: samples });
+
+/** How the main pass is built: what its switches asked for when its pipelines and targets were last made. */
+interface MainPassShape {
+  samples: number;
+  normalDepth: boolean;
+  velocity: boolean;
+}
+
+const sameShape = (a: MainPassShape, b: MainPassShape) => a.samples === b.samples && a.normalDepth === b.normalDepth && a.velocity === b.velocity;
 
 /**
  * What the `r_shadows` setting buys: cascade count and size for the sun,
@@ -249,12 +259,22 @@ export class WebGPURenderer extends BaseRenderer {
     normalMaps: renderSwitch('normal maps', 'Normal maps, in the mesh shaders'),
     reflections: renderSwitch('reflections', 'The environment\'s specular reflection and the clear coat\'s, in the mesh shaders'),
     fog: renderSwitch('fog', 'Fog by depth, in the resolve shader'),
-    film: renderSwitch('film', 'Vignette and grain, in the composite shader; r_film only zeroes their strengths')
+    film: renderSwitch('film', 'Vignette and grain, in the composite shader; r_film only zeroes their strengths'),
+    msaa: renderSwitch('msaa', '4x multisampling of the main pass: off draws one sample a pixel'),
+    normalDepth: renderSwitch('normal depth', 'The main pass\'s normal and depth target; ambient occlusion, depth of field and fog go with it', ['fog']),
+    velocity: renderSwitch('velocity', 'The main pass\'s velocity target; temporal anti-aliasing and motion blur go with it')
   };
   #switches = Object.values(this.#switch);
   /** The switches that cut code from a shader, compiled without it on first use. */
   #shaderSwitches = [this.#switch.normalMaps, this.#switch.reflections, this.#switch.fog, this.#switch.film];
   #meshVariants: PipelineVariants<MeshPipelineSet> | null = null;
+  /** What the main pass's pipelines and targets were built for. */
+  #mainPass: MainPassShape = { samples: SAMPLES, normalDepth: true, velocity: true };
+  /** Builds the sky, mesh and particle pipelines for `#mainPass`; set by `#createResources`. */
+  #buildMainPipelines: (() => void) | null = null;
+  #mainBundle = mainBundle(SAMPLES);
+  /** The post stages that run: the player's choices, less those whose target a switch took away. */
+  #effectsInUse: WebGPURenderer['effects'] = { taa: true, ao: true, dof: true, motionBlur: true, autoExposure: true, bloom: true, film: true };
   /** Set by the base constructor and widened by this one's `Object.assign`. */
   declare stats: Stats3D;
   canvas: HTMLCanvasElement | null;
@@ -811,15 +831,6 @@ export class WebGPURenderer extends BaseRenderer {
     });
 
     const sky = device.createShaderModule({ code: SKY_SHADER, label: 'sky' });
-    this.skyPipeline = device.createRenderPipeline({
-      label: 'sky',
-      layout: sceneLayout,
-      vertex: { module: sky, entryPoint: 'vs' },
-      fragment: { module: sky, entryPoint: 'fs', targets: MAIN_TARGETS.map(({ format }) => ({ format })) },
-      primitive: { topology: 'triangle-list' },
-      multisample: { count: SAMPLES },
-      depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'always' }
-    });
 
     const shadowPipeline = (code: string, label: string, buffers: GPUVertexBufferLayout[]) => {
       const module = device.createShaderModule({ code, label });
@@ -850,10 +861,10 @@ export class WebGPURenderer extends BaseRenderer {
         fragment: {
           module,
           entryPoint: 'fs',
-          targets: transparent ? TRANSPARENT_TARGETS : MAIN_TARGETS.map(({ format }) => ({ format }))
+          targets: transparent ? TRANSPARENT_TARGETS : this.#mainTargets()
         },
         primitive: { topology: 'triangle-list', cullMode },
-        multisample: { count: SAMPLES },
+        multisample: { count: this.#mainPass.samples },
         // A transparent surface tests against the opaque depth but does
         // not write it: two panes must both show, and whichever draws
         // second must not be rejected by the first.
@@ -887,17 +898,19 @@ export class WebGPURenderer extends BaseRenderer {
         back: [mesh(plain!, 'mesh blend back faces', vertexBuffers, 'front', true), mesh(skinned!, 'mesh skinned blend back faces', skinnedBuffers, 'front', true)]
       };
     };
-    const base = meshPipelines([], (descriptor) => device.createRenderPipeline(descriptor));
-    this.#meshVariants = new PipelineVariants<MeshPipelineSet>(base, async (off) => {
-      const pending = meshPipelines(off, (descriptor) => device.createRenderPipelineAsync(descriptor));
-      const all = (list: Array<Promise<GPURenderPipeline>>) => Promise.all(list);
-      return {
-        opaque: await Promise.all(pending.opaque.map(all)),
-        transparent: await Promise.all(pending.transparent.map(all)),
-        back: await all(pending.back)
-      };
-    });
-    this.#useMeshPipelines(base);
+    const createMeshPipelines = () => {
+      const base = meshPipelines([], (descriptor) => device.createRenderPipeline(descriptor));
+      this.#meshVariants = new PipelineVariants<MeshPipelineSet>(base, async (off) => {
+        const pending = meshPipelines(off, (descriptor) => device.createRenderPipelineAsync(descriptor));
+        const all = (list: Array<Promise<GPURenderPipeline>>) => Promise.all(list);
+        return {
+          opaque: await Promise.all(pending.opaque.map(all)),
+          transparent: await Promise.all(pending.transparent.map(all)),
+          back: await all(pending.back)
+        };
+      });
+      this.#useMeshPipelines(base);
+    };
 
     // Particle fields: one uniform of every field the frame draws, read by
     // the vertex stage, which makes each particle from its index.
@@ -911,15 +924,33 @@ export class WebGPURenderer extends BaseRenderer {
     this.particleData = new Float32Array(4 + MAX_PARTICLE_FIELDS * 16);
     this.particleBindGroup = device.createBindGroup({ layout: this.particleLayout!, entries: [{ binding: 0, resource: { buffer: this.particleUniform! } }] });
     const particles = device.createShaderModule({ code: PARTICLE_SHADER, label: 'particles' });
-    this.particlePipeline = device.createRenderPipeline({
-      label: 'particles',
-      layout: device.createPipelineLayout({ bindGroupLayouts: [this.sceneBindGroupLayout, this.particleLayout] }),
-      vertex: { module: particles, entryPoint: 'vs' },
-      fragment: { module: particles, entryPoint: 'fs', targets: TRANSPARENT_TARGETS },
-      primitive: { topology: 'triangle-list', cullMode: 'none' },
-      multisample: { count: SAMPLES },
-      depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less' }
-    });
+    const particleLayout = device.createPipelineLayout({ bindGroupLayouts: [this.sceneBindGroupLayout, this.particleLayout] });
+
+    // Everything drawn in the main pass depends on its sample count and targets.
+    this.#buildMainPipelines = () => {
+      const samples = this.#mainPass.samples;
+      this.skyPipeline = device.createRenderPipeline({
+        label: 'sky',
+        layout: sceneLayout,
+        vertex: { module: sky, entryPoint: 'vs' },
+        fragment: { module: sky, entryPoint: 'fs', targets: this.#mainTargets() },
+        primitive: { topology: 'triangle-list' },
+        multisample: { count: samples },
+        depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'always' }
+      });
+      createMeshPipelines();
+      this.particlePipeline = device.createRenderPipeline({
+        label: 'particles',
+        layout: particleLayout,
+        vertex: { module: particles, entryPoint: 'vs' },
+        fragment: { module: particles, entryPoint: 'fs', targets: TRANSPARENT_TARGETS },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+        multisample: { count: samples },
+        depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less' }
+      });
+      this.#mainBundle = mainBundle(samples);
+    };
+    this.#buildMainPipelines();
 
     this.#ensureInstanceBuffer(256);
   }
@@ -1001,14 +1032,17 @@ export class WebGPURenderer extends BaseRenderer {
     for (const t of view.colorTextures) t.destroy();
     view.depthTexture?.destroy();
     const size = { width, height };
-    view.colorTextures = MAIN_TARGETS.map(({ label, format }) => this.device!.createTexture({
-      label: `${label} (msaa)`, size, sampleCount: SAMPLES, format,
+    const { samples } = this.#mainPass;
+    // Multisampled, the pass draws into targets of its own and resolves them
+    // into the post stack's; one sample a pixel, it draws into those directly.
+    view.colorTextures = samples > 1 ? MAIN_TARGETS.map(({ label, format }) => this.device!.createTexture({
+      label: `${label} (msaa)`, size, sampleCount: samples, format,
       usage: GPUTextureUsage.RENDER_ATTACHMENT
-    }));
+    })) : [];
     view.colorViews = view.colorTextures.map((t) => t.createView());
     view.post.resize(width, height);
     view.depthTexture = this.device!.createTexture({
-      label: 'depth (msaa)', size, sampleCount: SAMPLES, format: 'depth24plus',
+      label: samples > 1 ? 'depth (msaa)' : 'depth', size, sampleCount: samples, format: 'depth24plus',
       usage: GPUTextureUsage.RENDER_ATTACHMENT
     });
     view.worldWidth = width;
@@ -1099,6 +1133,7 @@ export class WebGPURenderer extends BaseRenderer {
 
   /** Resolves once every frame drawn obeys the switches: a shader without a feature compiles first. */
   override whenSwitched(): Promise<void> {
+    this.#reshapeMainPass();
     const off = this.#featuresOff();
     return Promise.all([this.#meshVariants?.ready(meshFeatures(off)), this.postPipelines?.featuresReady(off)]).then(() => {});
   }
@@ -1109,7 +1144,45 @@ export class WebGPURenderer extends BaseRenderer {
   }
 
   #featuresOff(): string[] {
-    return this.#shaderSwitches.filter((each) => !each.on).map((each) => featureName(each.name));
+    const off = this.#shaderSwitches.filter((each) => !each.on).map((each) => featureName(each.name));
+    // Fog reads the depth in the normal and depth target.
+    if (!this.#switch.normalDepth.on && !off.includes('fog')) off.push('fog');
+    return off;
+  }
+
+  /** The main pass's colour targets with a write mask: none for a target a switch took away. */
+  #mainTargets(): GPUColorTargetState[] {
+    const written = this.#targetsWritten(this.#mainPass);
+    return MAIN_TARGETS.map(({ format }, i) => (written[i] ? { format } : { format, writeMask: 0 }));
+  }
+
+  /** Which of `MAIN_TARGETS` the main pass writes. */
+  #targetsWritten({ normalDepth, velocity }: MainPassShape = this.#mainPass): boolean[] {
+    return [true, true, normalDepth, velocity];
+  }
+
+  /**
+   * Rebuild the main pass when a switch changed its sample count or targets:
+   * its pipelines, every view's targets and the recorded draw lists. The
+   * post stages that read a target it no longer writes are left out too.
+   */
+  #reshapeMainPass(): void {
+    const wanted: MainPassShape = {
+      samples: this.#switch.msaa.on ? SAMPLES : 1,
+      normalDepth: this.#switch.normalDepth.on,
+      velocity: this.#switch.velocity.on
+    };
+    const { normalDepth, velocity } = wanted;
+    const e = this.effects;
+    this.#effectsInUse = { ...e, ao: e.ao && normalDepth, dof: e.dof && normalDepth, taa: e.taa && velocity, motionBlur: e.motionBlur && velocity };
+    if (sameShape(wanted, this.#mainPass) || !this.#buildMainPipelines) return;
+    this.#mainPass = wanted;
+    this.#buildMainPipelines();
+    for (const view of this.views) {
+      this.#resizeView(view, view.worldWidth, view.worldHeight);
+      view.post.historyValid = false;
+    }
+    this.#dropBundles('targets changed');
   }
 
   /** The pipelines for the shader switches as they stand, each once it is compiled. */
@@ -1171,6 +1244,7 @@ export class WebGPURenderer extends BaseRenderer {
    */
   render(frame: Frame3D): void {
     super.beginFrame();
+    this.#reshapeMainPass();
     this.#useShaderFeatures();
     if (!this.#switch.lights.on) {
       frame.lights = [];
@@ -1337,15 +1411,18 @@ export class WebGPURenderer extends BaseRenderer {
   /** One view's main pass and post stack, into its canvas. */
   #renderView(encoder: GPUCommandEncoder, frame: Frame3D, view: View3D, camera: RenderCamera, passIndex: number, layout: Layout) {
     const resolves = view.post.attachments;
+    const written = this.#targetsWritten();
+    const multisampled = this.#mainPass.samples > 1;
     const pass = encoder.beginRenderPass({
       label: 'main',
       ...this.#sources.gpu.pass('main'),
-      colorAttachments: view.colorViews.map((target, i) => ({
-        view: target,
-        resolveTarget: resolves[i],
+      // A target a switch took away is cleared, not written, and not resolved.
+      colorAttachments: resolves.map((resolve, i): GPURenderPassColorAttachment => ({
+        view: multisampled ? view.colorViews[i]! : resolve,
+        ...(multisampled && written[i] && { resolveTarget: resolve }),
         clearValue: { r: 0, g: 0, b: 0, a: 1 },
         loadOp: 'clear',
-        storeOp: 'discard'
+        storeOp: !multisampled && written[i] ? 'store' : 'discard'
       })),
       depthStencilAttachment: {
         view: view.depthTexture!.createView(),
@@ -1362,7 +1439,7 @@ export class WebGPURenderer extends BaseRenderer {
     }
 
     this.stats.stateChanges += 2;
-    if (this.#switch.opaque.on) this.#drawGroupsBundled(pass, layout, 'main', passIndex, MAIN_BUNDLE, [view.sceneBindGroup!, this.lightingBindGroup!]);
+    if (this.#switch.opaque.on) this.#drawGroupsBundled(pass, layout, 'main', passIndex, this.#mainBundle, [view.sceneBindGroup!, this.lightingBindGroup!]);
     // A bundle leaves the pass with no state; the blended groups and the
     // particles, drawn directly since their order changes every frame,
     // need the frame's groups again.
@@ -1384,7 +1461,7 @@ export class WebGPURenderer extends BaseRenderer {
     pass.end();
 
     view.currentTexture = view.context.getCurrentTexture();
-    const e = this.effects;
+    const e = this.#effectsInUse;
     const post = frame.post ?? {};
     this.stats.drawCalls += view.post.run(encoder, view.sceneBindGroup!, view.currentTexture.createView(), {
       effects: {
@@ -2163,7 +2240,7 @@ export class WebGPURenderer extends BaseRenderer {
     // point per frame, in NDC of this view's surface. Off with TAA, so
     // the image is steady.
     let jx = 0, jy = 0;
-    if (this.effects.taa) {
+    if (this.#effectsInUse.taa) {
       const i = (this.frameCounter % 8) + 1;
       jx = (halton(i, 2) - 0.5) * 2 / view.worldWidth;
       jy = (halton(i, 3) - 0.5) * 2 / view.worldHeight;
@@ -2203,7 +2280,7 @@ export class WebGPURenderer extends BaseRenderer {
     // Zero when the stage is off: the composite mixes toward its bloom
     // texture by this share, and with the passes skipped that texture is
     // the black stand-in — a share of black would dim the frame.
-    data[o + 30] = this.effects.bloom ? (frame.bloom?.intensity ?? 0) : 0;
+    data[o + 30] = this.#effectsInUse.bloom ? (frame.bloom?.intensity ?? 0) : 0;
     data[o + 31] = this.environment!.prefilteredMips - 1;
     const q = SHADOW_QUALITY[this.shadowQuality];
     for (let i = 0; i < 4; i++) {
@@ -2230,7 +2307,7 @@ export class WebGPURenderer extends BaseRenderer {
     data[p] = view.post.historyValid ? (post.taa?.blend ?? 0.1) : 1;
     data[p + 1] = post.ao?.radius ?? 0.8;
     data[p + 2] = post.ao?.intensity ?? 1;
-    data[p + 3] = this.effects.ao && (post.ao?.intensity ?? 0) > 0 ? 1 : 0;
+    data[p + 3] = this.#effectsInUse.ao && (post.ao?.intensity ?? 0) > 0 ? 1 : 0;
     data[p + 4] = post.dof?.focus ?? 0;
     data[p + 5] = post.dof?.focalLength ?? 50;
     data[p + 6] = post.dof?.maxBlur ?? 16;
@@ -2238,7 +2315,7 @@ export class WebGPURenderer extends BaseRenderer {
     data[p + 24] = post.dof?.fStop ?? 2.8;
     // Half a mip sharper on material lookups while TAA jitters; the
     // temporal filter averages the detail back to par instead of blurring.
-    data[p + 25] = this.effects.taa ? -0.5 : 0;
+    data[p + 25] = this.#effectsInUse.taa ? -0.5 : 0;
     const wind = frame.wind ?? {};
     const [wx, wz] = wind.direction ?? [1, 0];
     const wl = Math.hypot(wx!, wz!) || 1;
@@ -2246,10 +2323,10 @@ export class WebGPURenderer extends BaseRenderer {
     data[p + 29] = (wz! / wl) * (wind.strength ?? 0);
     data[p + 30] = wind.gust ?? 0.5;
     data[p + 8] = post.motionBlur?.strength ?? 0;
-    data[p + 9] = this.effects.film ? (post.vignette ?? 0) : 0;
-    data[p + 10] = this.effects.film ? (post.grain ?? 0) : 0;
+    data[p + 9] = this.#effectsInUse.film ? (post.vignette ?? 0) : 0;
+    data[p + 10] = this.#effectsInUse.film ? (post.grain ?? 0) : 0;
     data[p + 11] = now / 1000;
-    data[p + 12] = this.effects.autoExposure && post.autoExposure?.enabled ? 1 : 0;
+    data[p + 12] = this.#effectsInUse.autoExposure && post.autoExposure?.enabled ? 1 : 0;
     data[p + 13] = post.autoExposure?.key ?? 0.18;
     data[p + 14] = post.autoExposure?.min ?? 0.25;
     data[p + 15] = post.autoExposure?.max ?? 4;
@@ -2259,8 +2336,8 @@ export class WebGPURenderer extends BaseRenderer {
     data[p + 19] = post.grade?.lut ? 1 : 0;
     data[p + 20] = post.autoExposure?.speed ?? 1.5;
     data[p + 21] = dt;
-    data[p + 22] = this.effects.taa ? 1 : 0;
-    data[p + 23] = this.effects.motionBlur ? 1 : 0;
+    data[p + 22] = this.#effectsInUse.taa ? 1 : 0;
+    data[p + 23] = this.#effectsInUse.motionBlur ? 1 : 0;
     const l = FRAME_OFFSETS.lens;
     const tanY = Math.tan((camera.fov ?? Math.PI / 3) / 2);
     data[l] = tanY * (camera.aspect ?? 16 / 9); data[l + 1] = tanY; data[l + 2] = camera.near ?? 0.1; data[l + 3] = camera.far ?? 500;

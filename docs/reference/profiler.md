@@ -164,7 +164,7 @@ A draw that changes several things is put down to the first that applies, in the
 
 | 3D counter | Counts |
 | --- | --- |
-| `draw lists recorded: <reason>` | Passes whose draws were encoded again instead of replayed. The reason is `new pass`, `groups changed` (a geometry, material or level of detail came or went), `bindings changed` (a buffer or shadow map was replaced), `reach changed` (other groups came near a light) or `frame discarded` (the GPU refused the last frame) |
+| `draw lists recorded: <reason>` | Passes whose draws were encoded again instead of replayed. The reason is `new pass`, `groups changed` (a geometry, material or level of detail came or went), `bindings changed` (a buffer or shadow map was replaced), `reach changed` (other groups came near a light), `frame discarded` (the GPU refused the last frame) or `targets changed` (a [switch](#switches) rebuilt the main pass) |
 | `sun shadow passes`, `spot shadow passes` | Shadow maps drawn |
 | `point shadow passes` | Faces of point light shadow cubes redrawn. A lamp with nothing moving near it redraws none |
 | `environment bakes` | Times the sky's light was computed again |
@@ -257,6 +257,9 @@ r_dbg_bloom 1
 | `r_dbg_reflections` | 3D | The environment's specular reflection and the clear coat's, in the mesh shaders |
 | `r_dbg_fog` | 3D | Fog by depth, in the resolve shader |
 | `r_dbg_film` | 3D | Vignette and grain, in the composite shader. `r_film` only sets their strengths to 0 |
+| `r_dbg_msaa` | 3D | 4x multisampling of the main pass: it draws one sample a pixel, straight into the post stack's targets |
+| `r_dbg_normal_depth` | 3D | The main pass's normal and depth target. Ambient occlusion, depth of field and fog go with it |
+| `r_dbg_velocity` | 3D | The main pass's velocity target. Temporal anti-aliasing and motion blur go with it |
 | `r_dbg_sky` | 3D | The sky behind the meshes |
 | `r_dbg_opaque_meshes` | 3D | Opaque meshes in the main pass. Their shadows stay |
 | `r_dbg_transparent_meshes` | 3D | Blended meshes in the main pass. Their shadows stay |
@@ -269,6 +272,8 @@ r_dbg_bloom 1
 A renderer's own switches are `renderer.switches`. `renderer.whenSwitched()` resolves once every frame drawn from then on obeys them.
 
 A switch for a feature inside a larger shader draws with a second version of that shader, without the feature's code. It is compiled the first time the switch goes off, so a game that never uses one compiles nothing extra. In 3D it compiles in the background, and frames keep the shader they had until it is ready; `whenSwitched()` waits for it.
+
+A switch for the main pass's targets rebuilds, on the next frame, its pipelines, every view's targets and the recorded draw lists. A post stage that reads a target that is gone does not run, whatever its own setting says.
 
 ## Feature costs
 
