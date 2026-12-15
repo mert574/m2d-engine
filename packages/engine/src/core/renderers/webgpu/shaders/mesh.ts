@@ -113,6 +113,7 @@ fn fs(in: VertexOut, @builtin(front_facing) frontFacing: bool) -> MeshFragment {
   var geometricNormal = normalize(in.normal);
   if (material.flags.w > 0.5 && !frontFacing) { geometricNormal = -geometricNormal; }
   var n = geometricNormal;
+//#if normal_maps
   if (material.flags.z > 0.5) {
     // Tangent-space normal map, scaled in xy and rebuilt in a tangent frame.
     var t = vec3f(1.0, 0.0, 0.0);
@@ -149,6 +150,7 @@ fn fs(in: VertexOut, @builtin(front_facing) frontFacing: bool) -> MeshFragment {
     mapped = vec3f(mapped.xy * material.factors.z, mapped.z);
     n = normalize(t * mapped.x + b * mapped.y + geometricNormal * mapped.z);
   }
+//#endif
 
   let mrSample = textureSampleBias(metallicRoughnessTexture, materialSampler, uv, mipBias);
   let emissiveSample = textureSampleBias(emissiveTexture, materialSampler, uv, mipBias);
@@ -234,10 +236,14 @@ fn fs(in: VertexOut, @builtin(front_facing) frontFacing: bool) -> MeshFragment {
   let fr = fresnelRoughness(nDotV, f0, roughness);
   let irradiance = textureSample(irradianceMap, environmentSampler, n).rgb;
   let diffuse = irradiance * base * (1.0 - metallic) * (vec3f(1.0) - fr);
+//#if reflections
   let r = reflect(-v, n);
   let prefiltered = textureSampleLevel(prefilteredMap, environmentSampler, r, roughness * frame.params2.w).rgb;
   let lut = textureSample(brdfLut, environmentSampler, vec2f(nDotV, roughness)).rg;
   let specular = prefiltered * (fr * lut.x + lut.y);
+//#else
+  let specular = vec3f(0.0);
+//#endif
   // Indirect light goes out on its own so ambient occlusion can scale it
   // and nothing else; fog is applied over both in the resolve pass. The
   // material's own baked occlusion applies here too.
@@ -247,10 +253,14 @@ fn fs(in: VertexOut, @builtin(front_facing) frontFacing: bool) -> MeshFragment {
     // The lacquer's own reflection of the environment, over a base dimmed
     // by what the coat took; the coat follows the smooth surface, not
     // the normal map, as a varnish lies over the grain.
+//#if reflections
     let coatR = reflect(-v, geometricNormal);
     let coatPrefiltered = textureSampleLevel(prefilteredMap, environmentSampler, coatR, coatRoughness * frame.params2.w).rgb;
     let coatLut = textureSample(brdfLut, environmentSampler, vec2f(nDotV, coatRoughness)).rg;
     let coatSpecular = coatPrefiltered * (0.04 * coatLut.x + coatLut.y) * coat;
+//#else
+    let coatSpecular = vec3f(0.0);
+//#endif
     color = color * (1.0 - coatFresnel);
     gloss = gloss * (1.0 - coatFresnel) + coatColor * coat;
     indirect = indirect * (1.0 - coatFresnel);

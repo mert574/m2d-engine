@@ -25,6 +25,7 @@ import { WebGLSources } from './webgl/sources.ts';
 import type { Profiler } from '../profiler/profiler.ts';
 import { identityViewport } from '../viewport.ts';
 import { renderSwitch, type RenderSwitch } from './switches.ts';
+import { featureName } from './shaderFeatures.ts';
 
 /** One entry of the shared transform/clip stack. */
 type StateEntry =
@@ -110,9 +111,20 @@ export class WebGLRenderer extends BaseRenderer {
     blur: renderSwitch('blur', 'The whole-world blur post effect'),
     dropShadows: renderSwitch('drop shadows', 'The shadows of shapes, sprites and labels'),
     text: renderSwitch('text', 'Every label and its shadow, rasterized or not'),
-    particles: renderSwitch('particles', 'Particle fields')
+    particles: renderSwitch('particles', 'Particle fields'),
+    distortion: renderSwitch('distortion', 'Lens distortion, in the composite shader'),
+    glitch: renderSwitch('glitch', 'The glitch\'s torn bands, in the composite shader'),
+    chromaticAberration: renderSwitch('chromatic aberration', 'Colour fringes at the edges, in the composite shader'),
+    grade: renderSwitch('grade', 'Colour grading: split toning, saturation and contrast, in the composite shader'),
+    scanlines: renderSwitch('scanlines', 'Scanlines, in the composite shader'),
+    grain: renderSwitch('grain', 'Film grain, in the composite shader'),
+    vignette: renderSwitch('vignette', 'The vignette, in the composite shader'),
+    flash: renderSwitch('flash', 'The screen flash, in the composite shader')
   };
   #switches = Object.values(this.#switch);
+  /** The composite's features each switch cuts from its shader. Bloom also loses its pass. */
+  #compositeFeatures = (['bloom', 'distortion', 'glitch', 'chromaticAberration', 'grade', 'scanlines', 'grain', 'vignette', 'flash'] as const)
+    .map((key) => this.#switch[key]);
   canvas: HTMLCanvasElement | null;
   gl: WebGL2RenderingContext | null;
   imageSmoothing: boolean;
@@ -421,7 +433,8 @@ export class WebGLRenderer extends BaseRenderer {
       this.#gpuTimer!.segment('lights');
       this.stats.drawCalls += effects.drawLights(this.lights, ambient, this.shadowCasters);
       this.#gpuTimer!.segment('post');
-      this.stats.drawCalls += effects.composite(this.#switchedPost(), content);
+      const off = this.#compositeFeatures.filter((each) => !each.on).map((each) => featureName(each.name));
+      this.stats.drawCalls += effects.composite(this.#switchedPost(), content, off);
     } else {
       this.#gpuTimer!.segment('post');
       this.stats.drawCalls += effects.present(content);

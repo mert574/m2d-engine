@@ -53,12 +53,14 @@ fn fs(in: PostOut) -> @location(0) vec4f {
   color = mix(vec3f(grey), color, frame.post[4].x);
   color = clamp(color, vec3f(0.0), vec3f(1.0));
   if (frame.post[4].w > 0.5) { color = applyLut(color); }
+//#if film
   // Vignette: a soft darkening toward the corners.
   let d = (in.uv - 0.5) * vec2f(1.0, frame.jitter.w / frame.jitter.z);
   color *= 1.0 - frame.post[2].y * smoothstep(0.3, 0.9, length(d) * 1.4);
   // Film grain, changing every frame.
   let grain = hash(in.position.xy + fract(frame.post[2].w * 61.0) * 1000.0) - 0.5;
   color += grain * frame.post[2].z;
+//#endif
   return vec4f(pow(clamp(color, vec3f(0.0), vec3f(1.0)), vec3f(1.0 / 2.2)), 1.0);
 }
 `;

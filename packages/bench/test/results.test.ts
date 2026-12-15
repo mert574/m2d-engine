@@ -4,7 +4,7 @@ import { describeResult, isSoftware, metricsOf, repeatOf } from '../src/results.
 import type { BenchResult, Repeat } from '../src/results.ts';
 
 function averages(cpuMs: number, gpu: ProfileAverages['gpu'] = { webgl2: { totalMs: 5, spans: {} } }): ProfileAverages {
-  return { frames: 60, cpuMs, unaccountedMs: cpuMs / 10, zones: [{ name: 'draw world', ms: cpuMs / 2, calls: 1, inside: [] }], gpu, counters: {}, rows: [] };
+  return { frames: 60, cpuMs, unaccountedMs: cpuMs / 10, zones: [{ name: 'draw world', ms: cpuMs / 2, calls: 1, inside: [] }], gpu, counters: {}, gauges: {}, rows: [] };
 }
 
 const repeat = (frameMs: number, recorded: ProfileAverages | null = averages(2)): Repeat => ({ outside: { cpuMs: 2, frameMs }, recorded });

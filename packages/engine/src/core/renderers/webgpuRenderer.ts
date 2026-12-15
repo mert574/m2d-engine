@@ -8,6 +8,8 @@ import {
   MAX_SPOT_SHADOWS, MAX_POINT_SHADOWS, POINT_SHADOW_NEAR, MAX_CULL_PASSES, MAX_VIEWS, CLUSTER_COUNT, CLUSTER_CAPACITY
 } from './webgpu/shaders/index.ts';
 import { TextureCache3D } from './webgpu/textures.ts';
+import { PipelineVariants } from './webgpu/variants.ts';
+import { featureName, shaderFeatures, withoutFeatures } from './shaderFeatures.ts';
 import { initBasis, bestTranscodeTarget, transcodeKTX2 } from './webgpu/basis.ts';
 import { setKTX2Decoder } from '../gltf.ts';
 import { Environment } from './webgpu/environment.ts';
@@ -243,9 +245,16 @@ export class WebGPURenderer extends BaseRenderer {
     transparent: renderSwitch('transparent meshes', 'Blended meshes in the main pass; their shadows stay'),
     particles: renderSwitch('particles', 'Particle fields'),
     lights: renderSwitch('point and spot lights', 'Every point and spot light, and their shadows'),
-    rebakes: renderSwitch('environment rebakes', 'Baking the environment again when the sky changes; the first bake stays')
+    rebakes: renderSwitch('environment rebakes', 'Baking the environment again when the sky changes; the first bake stays'),
+    normalMaps: renderSwitch('normal maps', 'Normal maps, in the mesh shaders'),
+    reflections: renderSwitch('reflections', 'The environment\'s specular reflection and the clear coat\'s, in the mesh shaders'),
+    fog: renderSwitch('fog', 'Fog by depth, in the resolve shader'),
+    film: renderSwitch('film', 'Vignette and grain, in the composite shader; r_film only zeroes their strengths')
   };
   #switches = Object.values(this.#switch);
+  /** The switches that cut code from a shader, compiled without it on first use. */
+  #shaderSwitches = [this.#switch.normalMaps, this.#switch.reflections, this.#switch.fog, this.#switch.film];
+  #meshVariants: PipelineVariants<MeshPipelineSet> | null = null;
   /** Set by the base constructor and widened by this one's `Object.assign`. */
   declare stats: Stats3D;
   canvas: HTMLCanvasElement | null;
@@ -832,9 +841,9 @@ export class WebGPURenderer extends BaseRenderer {
     const meshLayout = device.createPipelineLayout({
       bindGroupLayouts: [this.sceneBindGroupLayout, lightingBindGroupLayout, this.materialBindGroupLayout, this.morphBindGroupLayout]
     });
-    const meshPipeline = (code: string, label: string, buffers: GPUVertexBufferLayout[], cullMode: GPUCullMode, transparent = false) => {
+    const describeMesh = (code: string, label: string, buffers: GPUVertexBufferLayout[], cullMode: GPUCullMode, transparent = false): GPURenderPipelineDescriptor => {
       const module = device.createShaderModule({ code, label });
-      return device.createRenderPipeline({
+      return {
         label,
         layout: meshLayout,
         vertex: { module, entryPoint: 'vs', buffers },
@@ -849,25 +858,46 @@ export class WebGPURenderer extends BaseRenderer {
         // not write it: two panes must both show, and whichever draws
         // second must not be rejected by the first.
         depthStencil: { format: 'depth24plus', depthWriteEnabled: !transparent, depthCompare: 'less' }
-      });
+      };
     };
-    // Indexed by skinned (0/1) then double-sided (0/1).
-    const meshSet = (transparent: boolean) => [
-      [meshPipeline(MESH_SHADER, `mesh${transparent ? ' blend' : ''}`, vertexBuffers, 'back', transparent),
-        meshPipeline(MESH_SHADER, `mesh two-sided${transparent ? ' blend' : ''}`, vertexBuffers, 'none', transparent)],
-      [meshPipeline(MESH_SKINNED_SHADER, `mesh skinned${transparent ? ' blend' : ''}`, [...vertexBuffers, ...skinBuffers(4)], 'back', transparent),
-        meshPipeline(MESH_SKINNED_SHADER, `mesh skinned two-sided${transparent ? ' blend' : ''}`, [...vertexBuffers, ...skinBuffers(4)], 'none', transparent)]
-    ];
-    this.meshPipelines = meshSet(false);
-    this.transparentPipelines = meshSet(true);
-    // A two-sided blended surface draws its back faces, then its front
-    // faces: in one draw with culling off they blend in triangle order, and
-    // a sphere's rings put the far side over the near one on some rows and
-    // under it on others, which reads as horizontal bands.
-    this.transparentBackPipelines = [
-      meshPipeline(MESH_SHADER, 'mesh blend back faces', vertexBuffers, 'front', true),
-      meshPipeline(MESH_SKINNED_SHADER, 'mesh skinned blend back faces', [...vertexBuffers, ...skinBuffers(4)], 'front', true)
-    ];
+    /**
+     * Every mesh pipeline, from shaders without the features in `off`. The
+     * default is built at once; a variant compiles in the background.
+     */
+    const meshPipelines = <P>(off: readonly string[], create: (descriptor: GPURenderPipelineDescriptor) => P) => {
+      const suffix = off.length ? ` without ${off.join(', ')}` : '';
+      const [plain, skinned] = [MESH_SHADER, MESH_SKINNED_SHADER].map((code) => withoutFeatures(code, off));
+      const mesh = (code: string, label: string, buffers: GPUVertexBufferLayout[], cullMode: GPUCullMode, transparent = false) =>
+        create(describeMesh(code, `${label}${suffix}`, buffers, cullMode, transparent));
+      const skinnedBuffers = [...vertexBuffers, ...skinBuffers(4)];
+      // Indexed by skinned (0/1) then double-sided (0/1).
+      const meshSet = (transparent: boolean) => [
+        [mesh(plain!, `mesh${transparent ? ' blend' : ''}`, vertexBuffers, 'back', transparent),
+          mesh(plain!, `mesh two-sided${transparent ? ' blend' : ''}`, vertexBuffers, 'none', transparent)],
+        [mesh(skinned!, `mesh skinned${transparent ? ' blend' : ''}`, skinnedBuffers, 'back', transparent),
+          mesh(skinned!, `mesh skinned two-sided${transparent ? ' blend' : ''}`, skinnedBuffers, 'none', transparent)]
+      ];
+      return {
+        opaque: meshSet(false),
+        transparent: meshSet(true),
+        // A two-sided blended surface draws its back faces, then its front
+        // faces: in one draw with culling off they blend in triangle order, and
+        // a sphere's rings put the far side over the near one on some rows and
+        // under it on others, which reads as horizontal bands.
+        back: [mesh(plain!, 'mesh blend back faces', vertexBuffers, 'front', true), mesh(skinned!, 'mesh skinned blend back faces', skinnedBuffers, 'front', true)]
+      };
+    };
+    const base = meshPipelines([], (descriptor) => device.createRenderPipeline(descriptor));
+    this.#meshVariants = new PipelineVariants<MeshPipelineSet>(base, async (off) => {
+      const pending = meshPipelines(off, (descriptor) => device.createRenderPipelineAsync(descriptor));
+      const all = (list: Array<Promise<GPURenderPipeline>>) => Promise.all(list);
+      return {
+        opaque: await Promise.all(pending.opaque.map(all)),
+        transparent: await Promise.all(pending.transparent.map(all)),
+        back: await all(pending.back)
+      };
+    });
+    this.#useMeshPipelines(base);
 
     // Particle fields: one uniform of every field the frame draws, read by
     // the vertex stage, which makes each particle from its index.
@@ -1067,6 +1097,34 @@ export class WebGPURenderer extends BaseRenderer {
 
   override get switches(): readonly RenderSwitch[] { return this.#switches; }
 
+  /** Resolves once every frame drawn obeys the switches: a shader without a feature compiles first. */
+  override whenSwitched(): Promise<void> {
+    const off = this.#featuresOff();
+    return Promise.all([this.#meshVariants?.ready(meshFeatures(off)), this.postPipelines?.featuresReady(off)]).then(() => {});
+  }
+
+  /** Mesh pipelines compiled so far, the default included: one set per combination of shader switches used. */
+  get meshVariantsCompiled(): number {
+    return this.#meshVariants?.compiled ?? 0;
+  }
+
+  #featuresOff(): string[] {
+    return this.#shaderSwitches.filter((each) => !each.on).map((each) => featureName(each.name));
+  }
+
+  /** The pipelines for the shader switches as they stand, each once it is compiled. */
+  #useShaderFeatures(): void {
+    const off = this.#featuresOff();
+    if (this.#meshVariants) this.#useMeshPipelines(this.#meshVariants.pick(meshFeatures(off)));
+    this.postPipelines?.useFeatures(off);
+  }
+
+  #useMeshPipelines({ opaque, transparent, back }: MeshPipelineSet): void {
+    this.meshPipelines = opaque;
+    this.transparentPipelines = transparent;
+    this.transparentBackPipelines = back;
+  }
+
   override beginGpuFrame(frame: number): void {
     super.beginGpuFrame(frame);
     if (this.gpuTiming && this.device) this.#sources.gpu.begin(this.device);
@@ -1113,6 +1171,7 @@ export class WebGPURenderer extends BaseRenderer {
    */
   render(frame: Frame3D): void {
     super.beginFrame();
+    this.#useShaderFeatures();
     if (!this.#switch.lights.on) {
       frame.lights = [];
       frame.lightInfo = [];
@@ -2732,4 +2791,16 @@ const WHITE = [1, 1, 1] as const;
 function normalized([x, y, z]: readonly number[] | number[]): number[] {
   const len = Math.hypot(x!, y!, z!) || 1;
   return [x! / len, y! / len, z! / len];
+}
+
+const MESH_FEATURES = shaderFeatures(MESH_SHADER);
+const meshFeatures = (off: readonly string[]) => off.filter((name) => MESH_FEATURES.includes(name));
+
+/** Every mesh pipeline of one shader variant. */
+interface MeshPipelineSet {
+  /** Indexed by skinned (0/1) then double-sided (0/1). */
+  opaque: GPURenderPipeline[][];
+  transparent: GPURenderPipeline[][];
+  /** The back faces of two-sided blended meshes, by skinned. */
+  back: GPURenderPipeline[];
 }

@@ -7,7 +7,7 @@ Goal: say exactly what a slow frame spent its time on, in 2D and 3D, and use it 
 As of 15 Dec 2026, on the branch `profiler`, not merged:
 
 - **Done:** milestones 1 to 3 (phases 1 to 10), and the fixes that came out of them: 2D batch storage, blur and label shadows, the 3D environment bake. The record has each one's numbers.
-- **Milestone 4 is done** (15 Dec 2026): pass switches and automatic costs. Milestone 5 is done (15 Dec 2026): the overlay, and traces with the MCP tool. Next is milestone 6, phase 15, shader switches.
+- **Milestone 4 is done** (15 Dec 2026): pass switches and automatic costs. Milestone 5 is done (15 Dec 2026): the overlay, and traces with the MCP tool. Milestone 6: phase 15, shader switches, is done (15 Dec 2026). Next is phase 16, render target switches.
 - **Settled at the checkpoint after milestone 3** (owner, 15 Dec 2026): milestone 6 starts with phase 15, shader switches, since post effects were the largest costs found and only that phase prices the composite's effects. The branch merges when the project is done, fixes included; there is no rush.
 - **A second machine, 15 Dec 2026:** on Windows with an RTX 5080, `npm test` and the browser tier pass, and the benchmark has a baseline and phase 10's comparisons. The record has the numbers: the 2D fixes gain nothing there, and the 3D frame has time no timer names.
 
@@ -64,7 +64,7 @@ Seven milestones, each a layer on the ones before it (owner, 14 Dec 2026; the ru
 | **3. Measure and investigate** | 8 Benchmark; 9 Comparing commits; 10 Investigation | Repeatable numbers, a baseline, and where the slowdown came from | Done |
 | **4. Price each feature** | 11 Pass switches; 12 Automatic costs | What each rendering feature costs | Done |
 | **5. Everyday tools** | 13 Overlay; 14 Export and the MCP tool | A tool anyone can open when a game feels slow | Done |
-| **6. Full coverage** | 15 Shader switches; 16 Render target switches; 17 GPU memory; 18 The server | Everything can be switched off and measured | Not started |
+| **6. Full coverage** | 15 Shader switches; 16 Render target switches; 17 GPU memory; 18 The server | Everything can be switched off and measured | Phase 15 done |
 | **7. Fix what was found** | One phase per backlog item, largest first | The examples faster, each fix measured on the RTX 5080 and the integrated Radeon (and the M1 Max when at hand) against the commit before it | Not started |
 
 **Checkpoint after milestone 3.** The investigation decides which fixes to make and which phase of milestone 6 comes first. It does not change the order of the layers.
@@ -519,5 +519,17 @@ Every scene, 1280x720, 4 rounds of 20 frames; the largest costs in ms of frame (
 - **`profile_scene` runs in the GPU Chrome that `screenshot_scene` uses**, playing the scene as the editor holds it. The breakdown is computed in the page, which has the engine, and the trace file goes to the OS temp folder.
 - **No DevTools zones of their own**: `performance.measure` on every zone would cost in the hot path, and DevTools opens the exported trace anyway.
 - **Checked end to end**: a `Chase` slowed on purpose in the platformer's definition was the top class `profile_scene` returned, over MCP alone, with the hint `catching up: 6.0 ticks a frame`. Perfetto's trace processor (v59.1) loaded the saved trace: frames, nested zones (six `tick`s inside `simulation` in a frame), the WebGL track and counters, and every GPU pass inside its own frame. The planted slowness was five times the 2 ms planted, since the editor's page registers the game definition once per game it makes. Reverted after.
+
+### Phase 15, shader switches (15 Dec 2026)
+
+`core/renderers/shaderFeatures.ts` (`withoutFeatures`, `//#if` markers), `webgpu/variants.ts` (`PipelineVariants`); 2D: distortion, glitch, chromatic aberration, grade, scanlines, grain, vignette and flash in the composite, and bloom's glow there too; 3D: normal maps and reflections in the mesh shaders, fog in the resolve, film (vignette and grain) in the composite. Tested in `test/shaderFeatures.test.ts` and `test/gpu/engine/renderSwitches.test.ts`. Decisions a later phase meets:
+
+- **A feature is marked in the source, not built by string templates**: `//#if name` ... `//#else` ... `//#endif`, comments, so the default shader is the source as written. A test holds each feature's own code to be gone without it and the rest to stay.
+- **WebGL compiles a variant at once, the first frame it is needed; WebGPU in the background** (`createRenderPipelineAsync`), keeping the pipelines it had until then. `whenSwitched()` waits for it, which `prof_costs` already awaits, so the costs code did not change.
+- **A variant is per set of features off**, cached by a sorted key, and only for the shader that has them: fog off compiles no mesh pipelines.
+- **A WebGL variant fills the uniforms it lost with `null`**, so setting them does nothing.
+- **What they cost: little.** Every scene on both GPUs, 4 rounds: no shader switch is above 0.35 ms anywhere. The largest is 3D film on the Radeon's yard (+0.34 ms GPU); on the RTX 5080 none is real beyond chromatic aberration's 0.30 ms of the showcase's frame. Bloom's passes and the resolution stay the large post costs, so milestone 7 has nothing to gain inside these shaders.
+- **A 2D bug found by the tests**: after a composite, the scene's texture stayed on unit 0 while the next frame drew into the scene, and WebGL refused every solid batch until a sprite rebound the unit. Solid shapes drawn before a frame's first sprite vanished in any game with lighting or post effects. The effects pass now unbinds what it read (`#releaseUnits`); `test/gpu/webglFrames.test.ts` fails without it. Phase 11's "changes no pixel" test had compared black frames.
+- **`npm run typecheck` had failed since phase 13** (the bench's fixtures and two engine tests); a check run through `| tail` hid it. Fixed here.
 
 Related: [[3d]], [[upscaling]], [[working-style]], [[code-style]]

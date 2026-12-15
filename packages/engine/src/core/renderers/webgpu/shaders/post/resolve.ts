@@ -16,12 +16,14 @@ fn fs(in: PostOut) -> @location(0) vec4f {
   var occlusion = 1.0;
   if (frame.post[0].w > 0.5) { occlusion = textureSampleLevel(ao, sourceSampler, in.uv, 0.0).r; }
   var color = direct + ambient * occlusion;
+//#if fog
   let depth = textureSampleLevel(normalDepth, sourceSampler, in.uv, 0.0).w;
   if (depth > 0.0) {
     let distance = length(viewPosition(in.uv, depth));
     let fogAmount = 1.0 - exp(-frame.fog.w * distance);
     color = mix(color, frame.fog.rgb, fogAmount);
   }
+//#endif
   return vec4f(color, 1.0);
 }
 `;

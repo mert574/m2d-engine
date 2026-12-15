@@ -8,6 +8,7 @@ import {
   PRESENT_FRAGMENT_SHADER
 } from './shaders.ts';
 import { insideOutline, markWalls } from './standingWalls.ts';
+import { featuresKey, withoutFeatures } from '../shaderFeatures.ts';
 import type { WebGLSources } from './sources.ts';
 
 /**
@@ -154,6 +155,10 @@ export class EffectsPass {
   shrinkProgram: ProgramInfo;
   blurProgram: ProgramInfo;
   compositeProgram: ProgramInfo;
+  /** The composite without some features, by `featuresKey`: compiled the first time a set is asked for. */
+  #composites = new Map<string, ProgramInfo>();
+  /** The composite the last frame drew with. */
+  compositeInUse: ProgramInfo | null = null;
   presentProgram: ProgramInfo;
   quadVao: WebGLVertexArrayObject;
   quadBuffer: WebGLBuffer;
@@ -199,7 +204,8 @@ export class EffectsPass {
     this.brightProgram = createProgram(gl, VERTEX_SHADER, BRIGHT_FRAGMENT_SHADER, ATTRIBUTES);
     this.shrinkProgram = createProgram(gl, VERTEX_SHADER, SHRINK_FRAGMENT_SHADER, ATTRIBUTES);
     this.blurProgram = createProgram(gl, VERTEX_SHADER, BLUR_FRAGMENT_SHADER, ATTRIBUTES);
-    this.compositeProgram = createProgram(gl, VERTEX_SHADER, COMPOSITE_FRAGMENT_SHADER, ATTRIBUTES);
+    this.compositeProgram = createProgram(gl, VERTEX_SHADER, withoutFeatures(COMPOSITE_FRAGMENT_SHADER, []), ATTRIBUTES);
+    this.#composites.set('', this.compositeProgram);
     this.presentProgram = createProgram(gl, VERTEX_SHADER, PRESENT_FRAGMENT_SHADER, ATTRIBUTES);
 
     this.quadVao = created(gl.createVertexArray(), 'vertex array', gl);
@@ -244,7 +250,8 @@ export class EffectsPass {
     gl.deleteProgram(this.brightProgram.program);
     gl.deleteProgram(this.shrinkProgram.program);
     gl.deleteProgram(this.blurProgram.program);
-    gl.deleteProgram(this.compositeProgram.program);
+    for (const { program } of this.#composites.values()) gl.deleteProgram(program);
+    this.#composites.clear();
     gl.deleteProgram(this.presentProgram.program);
   }
 
@@ -573,6 +580,7 @@ export class EffectsPass {
     gl.uniform1f(uniforms.u_flipY!, -1);
     this.#bindUnit(uniforms.u_scene!, 0, this.scene.texture);
     this.#drawFullQuad();
+    this.#releaseUnits(1);
     gl.bindVertexArray(null);
     gl.enable(gl.BLEND);
     return 1;
@@ -585,7 +593,28 @@ export class EffectsPass {
    *   the full offscreen size, which is the unscaled, unletterboxed case.
    * @returns GPU draw calls issued.
    */
-  composite(post: PassPost | null, content?: ContentRect): number {
+  /** Composite programs compiled so far, the default included. */
+  get compositesCompiled(): number {
+    return this.#composites.size;
+  }
+
+  #compositeWithout(off: readonly string[]): ProgramInfo {
+    const key = featuresKey(off);
+    let info = this.#composites.get(key);
+    if (!info) {
+      info = createProgram(this.gl, VERTEX_SHADER, withoutFeatures(COMPOSITE_FRAGMENT_SHADER, off), ATTRIBUTES);
+      // A feature left out takes its uniforms with it: setting them sets nothing.
+      for (const name of Object.keys(this.compositeProgram.uniforms)) info.uniforms[name] ??= null;
+      this.#composites.set(key, info);
+    }
+    return info;
+  }
+
+  /**
+   * @param off - Composite features to leave out of the shader (`shaderFeatures.ts`),
+   *   for the switches that price them.
+   */
+  composite(post: PassPost | null, content?: ContentRect, off: readonly string[] = []): number {
     const gl = this.gl;
     const bloom = post?.bloom;
     let calls = 0;
@@ -610,7 +639,7 @@ export class EffectsPass {
     }
 
     const vignette = post?.vignette;
-    const { program, uniforms } = this.compositeProgram;
+    const { program, uniforms } = this.compositeInUse = this.#compositeWithout(off);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     // The world is presented into its content rect, which is letterboxed and
     // at display resolution — not the offscreen render resolution.
@@ -653,6 +682,7 @@ export class EffectsPass {
     gl.uniform1f(uniforms.u_flashStrength!, flash?.strength ?? 0);
 
     this.#drawFullQuad();
+    this.#releaseUnits(3);
     gl.bindVertexArray(null);
     gl.enable(gl.BLEND);
     return calls + 1;
@@ -741,6 +771,19 @@ export class EffectsPass {
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.uniform1i(location, unit);
+  }
+
+  /**
+   * Unbind the targets just read. Left bound, the scene's texture would sit
+   * on unit 0 while the next frame draws into it, and WebGL refuses a solid
+   * batch's draw there: its program samples unit 0 even when it reads nothing.
+   */
+  #releaseUnits(count: number): void {
+    const gl = this.gl;
+    for (let unit = count - 1; unit >= 0; unit--) {
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    }
   }
 
   #drawFullQuad(): void {

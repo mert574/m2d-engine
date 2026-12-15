@@ -102,6 +102,18 @@ The code that does the work reads `this.#switch.glow.on`, once per pass or per d
 
 Override `whenSwitched()` when a switch takes frames to apply, for example because a shader compiles first. It resolves once every frame drawn after it obeys the switches.
 
+A feature that is part of a larger shader is marked in the shader's source, between comment lines that name the switch with underscores for spaces:
+
+```glsl
+//#if vignette
+color *= 1.0 - u_vignette * smoothstep(u_vignetteStart, 1.0, r);
+//#else
+// what runs instead, if anything
+//#endif
+```
+
+`withoutFeatures(source, off)` in `shaderFeatures.ts` cuts the features in `off`, and the source as written is the shader with every feature on. Compile a version without the features whose switches are off the first time they are off, and keep it: the WebGL backend's composite does this in `EffectsPass`, and the WebGPU backend's mesh, resolve and composite pipelines in `PipelineVariants`. `test/shaderFeatures.test.ts` checks that each feature's code goes and the rest stays.
+
 The conformance harness checks that the switches start on and have names of their own. Add a test beside the backend that the work goes when the switch is off and comes back when it is on, as `test/gpu/engine/renderSwitches.test.ts` does.
 
 ## Draw primitives

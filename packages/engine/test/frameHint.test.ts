@@ -8,7 +8,7 @@ function frame({ frameMs = 16.7, cpuMs, gpuMs, ticks = 1, tickMs = 0.5 }: { fram
   const zones: ProfiledZone[] = [{ name: 'simulation', start: 0, ms: ticks * tickMs, depth: 0 }];
   for (let i = 0; i < ticks; i++) zones.push({ name: 'tick', start: i * tickMs, ms: tickMs, depth: 1 });
   zones.push({ name: 'draw world', start: ticks * tickMs, ms: cpuMs - ticks * tickMs, depth: 0 });
-  const gpu = gpuMs === undefined ? {} : { webgl2: gpuMs === 'unavailable' ? gpuMs : { totalMs: gpuMs, spans: [] } };
+  const gpu: ProfiledFrame['gpu'] = gpuMs === undefined ? {} : { webgl2: gpuMs === 'unavailable' ? gpuMs : { totalMs: gpuMs, spans: [] } };
   return { frame: 0, start: 0, frameMs, cpuMs, unaccountedMs: 0, truncated: false, zones, counters: {}, gauges: {}, tables: {}, gpu };
 }
 

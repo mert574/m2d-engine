@@ -16,6 +16,7 @@ import { makeSolidImage, makeTileSheet } from '../../helpers/fixtures.ts';
 import { PARTICLE_STRIDE } from '../../../src/core/renderers/baseRenderer.ts';
 import type { BaseRenderer } from '../../../src/core/renderers/baseRenderer.ts';
 import type { Frame3D } from '../../../src/core/renderers/frame3d.ts';
+import type { PostEffects } from '../../../src/core/renderers/baseRenderer.ts';
 
 /** Each switch takes its work out of the frame and puts it back. */
 
@@ -132,9 +133,57 @@ describe('a 2D switch', () => {
     }
   ];
 
+  /** Switches that cut an effect from the composite shader, and a uniform only that effect reads. */
+  const SHADER_CASES: Array<{ name: string; post: PostEffects; uniform: string }> = [
+    { name: 'distortion', post: { distortion: { strength: 0.3 } }, uniform: 'u_distortion' },
+    { name: 'glitch', post: { glitch: { strength: 0.5 } }, uniform: 'u_glitch' },
+    { name: 'chromatic aberration', post: { chromatic: { strength: 0.02 } }, uniform: 'u_chromatic' },
+    { name: 'grade', post: { grade: { shadows: [0.8, 0.9, 1.2], highlights: [1.2, 1, 0.8], saturation: 0.5 } }, uniform: 'u_gradeAmount' },
+    { name: 'scanlines', post: { scanlines: { strength: 0.4 } }, uniform: 'u_scanlines' },
+    { name: 'grain', post: { grain: { strength: 0.2 } }, uniform: 'u_grain' },
+    { name: 'vignette', post: { vignette: { strength: 0.8 } }, uniform: 'u_vignette' },
+    { name: 'flash', post: { flash: { color: [1, 0, 0], strength: 0.5 } }, uniform: 'u_flashStrength' }
+  ];
+
   it('is tested for every switch the backend has', () => {
     const { renderer } = canvas2D();
-    expect(renderer.switches.map(({ name }) => name).sort()).toEqual(CASES.map(({ name }) => name).sort());
+    expect(renderer.switches.map(({ name }) => name).sort()).toEqual([...CASES, ...SHADER_CASES].map(({ name }) => name).sort());
+  });
+
+  for (const { name, post, uniform } of SHADER_CASES) {
+    it(`${name}: off draws with a composite compiled without it, the first time it is off`, () => {
+      const { renderer, canvas, frame } = canvas2D();
+      const pass = renderer.effectsPass!;
+      const draw: Draw = (r) => { r.drawRect({ x: 0, y: 0, width: W, height: H, fillStyle: '#808080' }); r.drawRect(square); };
+      const lit: Draw = (r) => { r.setAmbientLight('#ffffff'); r.setPostEffects(post); };
+      frame(lit, draw);
+      expect(pass.compositesCompiled).toBe(1);
+      expect(pass.compositeInUse!.uniforms[uniform]).toBeTruthy();
+
+      switchOf(renderer, name).on = false;
+      frame(lit, draw);
+      expect(pass.compositesCompiled).toBe(2);
+      expect(pass.compositeInUse!.uniforms[uniform]).toBe(null);
+      const off = readWebGLPixels(canvas).data.slice();
+
+      switchOf(renderer, name).on = true;
+      frame(lit, draw);
+      expect(pass.compositeInUse).toBe(pass.compositeProgram);
+      const on = readWebGLPixels(canvas).data.slice();
+      // Grain and glitch are random: their own frames differ each time.
+      if (name !== 'grain' && name !== 'glitch') expect(off).not.toEqual(on);
+
+      switchOf(renderer, name).on = false;
+      frame(lit, draw);
+      expect(pass.compositesCompiled).toBe(2);
+    });
+  }
+
+  it('bloom: off also cuts its glow from the composite', () => {
+    const { renderer, frame } = canvas2D();
+    switchOf(renderer, 'bloom').on = false;
+    frame((r) => r.setPostEffects({ bloom: { strength: 1 }, vignette: { strength: 0.5 } }), (r) => r.drawRect(square));
+    expect(renderer.effectsPass!.compositeInUse!.uniforms.u_bloomStrength).toBe(null);
   });
 
   for (const { name, prepare = none, draw, without, signal } of CASES) {
@@ -230,10 +279,47 @@ describe('a 3D switch', () => {
     { name: 'point and spot lights', change: lamps, without: () => {}, signal: ({ counters }) => counters['spot shadow passes']! }
   ];
 
+  /** Switches that cut a feature from a shader, and the pipelines compiled without it. */
+  const SHADER_CASES: Array<{ name: string; feature: string; pipelines: (renderer: WebGPURenderer) => GPURenderPipeline[] }> = [
+    { name: 'normal maps', feature: 'normal_maps', pipelines: (r) => [...r.meshPipelines!.flat(), ...r.transparentPipelines!.flat(), ...r.transparentBackPipelines!] },
+    { name: 'reflections', feature: 'reflections', pipelines: (r) => [...r.meshPipelines!.flat(), ...r.transparentPipelines!.flat(), ...r.transparentBackPipelines!] },
+    { name: 'fog', feature: 'fog', pipelines: (r) => [r.postPipelines!.pipelines.resolve] },
+    { name: 'film', feature: 'film', pipelines: (r) => [r.postPipelines!.pipelines.composite] }
+  ];
+
   it('is tested for every switch the backend has', () => {
     const { renderer } = yard();
-    expect(renderer.switches.map(({ name }) => name).sort()).toEqual([...CASES.map(({ name }) => name), 'environment rebakes'].sort());
+    expect(renderer.switches.map(({ name }) => name).sort())
+      .toEqual([...CASES, ...SHADER_CASES].map(({ name }) => name).concat('environment rebakes').sort());
   });
+
+  for (const { name, feature, pipelines } of SHADER_CASES) {
+    it(`${name}: off draws with pipelines compiled without it, once compiled, and only the first time`, async () => {
+      const { renderer, draw } = yard();
+      draw();
+      const compiled = { mesh: renderer.meshVariantsCompiled, resolve: renderer.postPipelines!.variants.resolve.compiled, composite: renderer.postPipelines!.variants.composite.compiled };
+      expect(compiled).toEqual({ mesh: 1, resolve: 1, composite: 1 });
+      const defaults = pipelines(renderer);
+
+      switchOf(renderer, name).on = false;
+      await renderer.whenSwitched();
+      draw();
+      const without = pipelines(renderer);
+      for (const pipeline of without) expect(pipeline.label).toMatch(new RegExp(`without ${feature}$`));
+      const after = { mesh: renderer.meshVariantsCompiled, resolve: renderer.postPipelines!.variants.resolve.compiled, composite: renderer.postPipelines!.variants.composite.compiled };
+      expect(Object.values(after).reduce((a, b) => a + b) - 3).toBe(1);
+
+      switchOf(renderer, name).on = true;
+      await renderer.whenSwitched();
+      draw();
+      expect(pipelines(renderer)).toEqual(defaults);
+
+      switchOf(renderer, name).on = false;
+      await renderer.whenSwitched();
+      draw();
+      expect(pipelines(renderer)).toEqual(without);
+    });
+  }
 
   for (const { name, change, without, signal } of CASES) {
     it(`${name}: off takes its work out, and on again puts it back`, () => {

@@ -38,7 +38,7 @@ describe('a difference', () => {
 
 describe('two results', () => {
   it('compare the scenes and measurements both have', () => {
-    const recorded = { frames: 60, cpuMs: 1, unaccountedMs: 0, zones: [], gpu: {}, counters: {}, rows: [] };
+    const recorded = { frames: 60, cpuMs: 1, unaccountedMs: 0, zones: [], gpu: {}, counters: {}, gauges: {}, rows: [] };
     const now = result('b', [10, 10, 10]);
     now.scenes.yard = now.scenes.yard!.map((repeat) => ({ ...repeat, recorded }));
     now.scenes.lot = now.scenes.yard;

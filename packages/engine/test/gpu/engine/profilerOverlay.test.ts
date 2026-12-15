@@ -174,7 +174,7 @@ describe('the F3 readout', () => {
     drawFrame(game, 10);
 
     const worst = stats.rows.find(([label]) => label === 'worst')!;
-    expect(worst[1](game.renderer.getStats())).toBe('90.0 ms');
+    expect(worst[1](game.renderer.getStats() as Parameters<typeof worst[1]>[0])).toBe('90.0 ms');
   });
 });
 

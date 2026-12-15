@@ -246,12 +246,17 @@ r_dbg_bloom 1
 | --- | --- | --- |
 | `r_dbg_lights` | 2D | The light map: ambient light and every light. Light shadows go with it |
 | `r_dbg_light_shadows` | 2D | Lights blocked by shadow casters. The lights draw unshadowed |
-| `r_dbg_bloom` | 2D | The bright pass and its blur |
+| `r_dbg_bloom` | 2D | The bright pass and its blur, and adding the glow in the composite |
 | `r_dbg_blur` | 2D | The `blur` post effect |
 | `r_dbg_drop_shadows` | 2D | The shadows of shapes, sprites and labels |
 | `r_dbg_text` | 2D | Every label and its shadow |
 | `r_dbg_particles` | 2D and 3D | Particle fields |
 | `r_dbg_tile_layers` | 2D | Every tile layer and the background |
+| `r_dbg_distortion`, `r_dbg_glitch`, `r_dbg_chromatic_aberration`, `r_dbg_grade`, `r_dbg_scanlines`, `r_dbg_grain`, `r_dbg_vignette`, `r_dbg_flash` | 2D | That post effect's code in the composite shader |
+| `r_dbg_normal_maps` | 3D | Normal maps, in the mesh shaders |
+| `r_dbg_reflections` | 3D | The environment's specular reflection and the clear coat's, in the mesh shaders |
+| `r_dbg_fog` | 3D | Fog by depth, in the resolve shader |
+| `r_dbg_film` | 3D | Vignette and grain, in the composite shader. `r_film` only sets their strengths to 0 |
 | `r_dbg_sky` | 3D | The sky behind the meshes |
 | `r_dbg_opaque_meshes` | 3D | Opaque meshes in the main pass. Their shadows stay |
 | `r_dbg_transparent_meshes` | 3D | Blended meshes in the main pass. Their shadows stay |
@@ -262,6 +267,8 @@ r_dbg_bloom 1
 `game.renderSwitches` lists every switch of the game as `{ cvar, description, takes }`, where `takes` holds the cvars of the switches that go off with it. In a 3D game it also lists the post stages the player can turn off: `r_taa`, `r_ao`, `r_dof`, `r_motionblur`, `r_autoexposure` and `r_bloom`. Those are saved settings.
 
 A renderer's own switches are `renderer.switches`. `renderer.whenSwitched()` resolves once every frame drawn from then on obeys them.
+
+A switch for a feature inside a larger shader draws with a second version of that shader, without the feature's code. It is compiled the first time the switch goes off, so a game that never uses one compiles nothing extra. In 3D it compiles in the background, and frames keep the shader they had until it is ready; `whenSwitched()` waits for it.
 
 ## Feature costs
 

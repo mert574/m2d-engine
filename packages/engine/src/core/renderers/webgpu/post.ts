@@ -6,6 +6,8 @@ import {
   COMPOSITE_SHADER
 } from './shaders/index.ts';
 import type { WebGPUSources } from './sources.ts';
+import { PipelineVariants } from './variants.ts';
+import { shaderFeatures, withoutFeatures } from '../shaderFeatures.ts';
 
 /**
  * The frame after the meshes.
@@ -67,6 +69,9 @@ interface DrawOptions {
  * history, the adapted exposure, every intermediate target — belongs to
  * one camera's sequence of frames and cannot be shared between two.
  */
+const RESOLVE_FEATURES = shaderFeatures(RESOLVE_SHADER);
+const COMPOSITE_FEATURES = shaderFeatures(COMPOSITE_SHADER);
+
 export class PostPipelines {
   device: GPUDevice;
   sources: WebGPUSources;
@@ -80,6 +85,8 @@ export class PostPipelines {
     adapt: GPURenderPipeline; prefilter: GPURenderPipeline; downsample: GPURenderPipeline; upsample: GPURenderPipeline;
     composite: GPURenderPipeline;
   };
+  /** The resolve (fog) and composite (film) without some features; see `useFeatures`. */
+  variants: { resolve: PipelineVariants<GPURenderPipeline>; composite: PipelineVariants<GPURenderPipeline> };
   makeOne: (label: string, data: number[]) => GPUTexture;
   black: GPUTexture;
   blackView: GPUTextureView;
@@ -109,16 +116,17 @@ export class PostPipelines {
       ]
     }));
     const layout = (count: number) => this.layouts[count - 1]!;
-    const pipeline = (code: string, label: string, count: number, format: GPUTextureFormat, blend?: GPUBlendState) => {
+    const describe = (code: string, label: string, count: number, format: GPUTextureFormat, blend?: GPUBlendState): GPURenderPipelineDescriptor => {
       const module = device.createShaderModule({ code, label });
-      return device.createRenderPipeline({
+      return {
         label,
         layout: device.createPipelineLayout({ bindGroupLayouts: [sceneLayout, layout(count)] }),
         vertex: { module, entryPoint: 'vs' },
         fragment: { module, entryPoint: 'fs', targets: [{ format, ...(blend && { blend }) }] },
         primitive: { topology: 'triangle-list' }
-      });
+      };
     };
+    const pipeline = (...args: Parameters<typeof describe>) => device.createRenderPipeline(describe(...args));
     // The bloom upsample blends by the scatter constant — out = scatter *
     // tent(lower) + (1 - scatter) * own — so the chain is a weighted mean
     // of its levels, not their sum; see BLOOM_UPSAMPLE_SHADER.
@@ -145,6 +153,12 @@ export class PostPipelines {
       upsample: pipeline(BLOOM_UPSAMPLE_SHADER, 'bloom upsample', 1, HDR_FORMAT, scatterBlend),
       composite: pipeline(COMPOSITE_SHADER, 'composite', 4, canvasFormat)
     };
+    const without = (code: string, label: string, count: number, format: GPUTextureFormat) => (off: readonly string[]) =>
+      device.createRenderPipelineAsync(describe(withoutFeatures(code, off), `${label} without ${off.join(', ')}`, count, format));
+    this.variants = {
+      resolve: new PipelineVariants(this.pipelines.resolve, without(RESOLVE_SHADER, 'resolve', 4, HDR_FORMAT)),
+      composite: new PipelineVariants(this.pipelines.composite, without(COMPOSITE_SHADER, 'composite', 4, canvasFormat))
+    };
 
     const one = (label: string, data: number[]) => {
       const texture = device.createTexture({
@@ -161,6 +175,20 @@ export class PostPipelines {
     /** A 16-step identity LUT strip; a frame's own replaces it. */
     this.identityLut = this.#identityLut();
     this.identityLutView = this.identityLut.createView();
+  }
+
+  /** Draw the next frames without these features of the resolve and composite, once each is compiled. */
+  useFeatures(off: readonly string[]): void {
+    this.pipelines.resolve = this.variants.resolve.pick(off.filter((name) => RESOLVE_FEATURES.includes(name)));
+    this.pipelines.composite = this.variants.composite.pick(off.filter((name) => COMPOSITE_FEATURES.includes(name)));
+  }
+
+  /** Resolves once `useFeatures(off)` draws without them. */
+  featuresReady(off: readonly string[]): Promise<void> {
+    return Promise.all([
+      this.variants.resolve.ready(off.filter((name) => RESOLVE_FEATURES.includes(name))),
+      this.variants.composite.ready(off.filter((name) => COMPOSITE_FEATURES.includes(name)))
+    ]).then(() => {});
   }
 
   destroy() {

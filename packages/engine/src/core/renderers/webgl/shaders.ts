@@ -254,10 +254,15 @@ void main() {
 
   // Lens distortion bends the sample position; the frame edge is clamped by
   // the texture, which is what a cropped lens does too.
+//#if distortion
   vec2 uv = 0.5 + centred * (1.0 + u_distortion * r2);
+//#else
+  vec2 uv = v_uv;
+//#endif
 
   // Glitch: horizontal bands tear sideways, a few at a time, re-rolled
   // several times a second so it reads as a failing signal, not a pattern.
+//#if glitch
   if (u_glitch > 0.0) {
     float band = floor(uv.y * 28.0);
     float roll = floor(u_time * 11.0);
@@ -267,19 +272,26 @@ void main() {
       uv.y += (hash(vec2(roll + 7.0, band)) - 0.5) * 0.02 * u_glitch;
     }
   }
+//#endif
 
   // Chromatic aberration: red and blue sampled a little further out and in
   // along the radius, growing toward the edges like a real lens.
   vec3 color;
+//#if chromatic_aberration
   if (u_chromatic > 0.0) {
     vec2 fringe = centred * u_chromatic * (0.35 + r2 * 2.5);
     color = vec3(lit(uv + fringe).r, lit(uv).g, lit(uv - fringe).b);
   } else {
     color = lit(uv);
   }
+//#else
+  color = lit(uv);
+//#endif
+//#if bloom
   color += texture(u_bloom, uv).rgb * u_bloomStrength;
+//#endif
 
-  // Grade.
+//#if grade
   if (u_gradeAmount > 0.0) {
     float luma = dot(color, vec3(0.299, 0.587, 0.114));
     vec3 toned = color * mix(u_gradeShadows, u_gradeHighlights, smoothstep(0.0, 1.0, luma));
@@ -287,23 +299,32 @@ void main() {
     toned = (toned - 0.5) * u_contrast + 0.5;
     color = mix(color, toned, u_gradeAmount);
   }
+//#endif
 
   // Scanlines ride the output pixels, not the world, so they stay crisp at
   // any render resolution.
+//#if scanlines
   if (u_scanlines > 0.0) {
     float line = 0.5 + 0.5 * sin(gl_FragCoord.y * u_scanDensity);
     color *= 1.0 - u_scanlines * line;
   }
+//#endif
 
+//#if grain
   if (u_grain > 0.0) {
     float noise = hash(gl_FragCoord.xy + fract(u_time) * 1024.0) - 0.5;
     color += noise * u_grain;
   }
+//#endif
 
+//#if vignette
   float r = length(centred) * 1.41421356;
   color *= 1.0 - u_vignette * smoothstep(u_vignetteStart, 1.0, r);
+//#endif
 
+//#if flash
   color = mix(color, u_flashColor, u_flashStrength);
+//#endif
 
   fragColor = vec4(color, 1.0);
 }
