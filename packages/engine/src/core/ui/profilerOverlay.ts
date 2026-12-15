@@ -39,7 +39,8 @@ export interface ProfilerOverlayOptions extends UIElementOptions {
  * The profiler's panel: a stacked frame graph, what limits the frame, and
  * the breakdown `prof_print` prints, averaged over the last second. While the
  * recording is frozen a frame can be picked on the graph, or stepped to with
- * the arrow keys, and the breakdown is that frame's alone.
+ * the arrow keys, and the breakdown is that frame's alone. Clicking the
+ * picked frame again records afresh.
  */
 export class ProfilerOverlay extends UIElement {
   maxLines: number;
@@ -51,8 +52,12 @@ export class ProfilerOverlay extends UIElement {
   picked: number | null = null;
 
   #snapshot: ProfileSnapshot | null = null;
-  #lines: string[] = [];
+  #lines: BreakdownLine[] = [];
   #linesWidth = 0;
+  /** Where the breakdown's first line is drawn, for clicks on a section. */
+  #linesTop = 0;
+  /** Sections of the breakdown shown as their first line only, by name. */
+  collapsed = new Set<string>();
   #sinceRefresh = Infinity;
   #zone: ZoneId | null = null;
   #stopKeys: (() => void) | null = null;
@@ -125,12 +130,36 @@ export class ProfilerOverlay extends UIElement {
     this.height = this.#height();
   }
 
+  /** The breakdown's lines as drawn: a section's head starts with `-`, or `+` while it is collapsed. */
+  get breakdown(): readonly string[] {
+    return this.#lines.map(({ text }) => text);
+  }
+
+  /** Show a section of the breakdown as its first line only, or whole again. */
+  toggleSection(name: string): void {
+    if (!this.collapsed.delete(name)) this.collapsed.add(name);
+    this.#readLines();
+  }
+
   override onClick(event: RoutedEvent): void {
     const point = event.ui;
+    if (!point) return;
+    const line = this.#lines[Math.floor((point.y - this.#linesTop) / this.lineHeight)];
+    if (point.y >= this.#linesTop && line?.section) return this.toggleSection(line.section);
     const graph = this.#graph;
-    if (!point || !graph.count || point.y < graph.y || point.y > graph.y + this.graphHeight) return;
+    if (!graph.count || point.y < graph.y || point.y > graph.y + this.graphHeight) return;
     const column = Math.floor((point.x - graph.x) / (graph.width / GRAPHED_FRAMES));
-    if (column >= 0 && column < graph.count) this.pick(graph.first + column);
+    if (column < 0 || column >= graph.count) return;
+    const index = graph.first + column;
+    if (index === this.picked) this.resume();
+    else this.pick(index);
+  }
+
+  /** Record again, from empty: the frozen frames are dropped. */
+  resume(): void {
+    this.game?.profiler.unfreeze();
+    this.picked = null;
+    this.refresh();
   }
 
   override draw(): void {
@@ -154,11 +183,11 @@ export class ProfilerOverlay extends UIElement {
   /** The breakdown, read when the frames or the picked frame change rather than every draw. */
   #readLines(): void {
     const snapshot = this.#snapshot;
-    if (!snapshot?.level) this.#lines = ['prof is 0: nothing is recorded'];
-    else if (!this.frames.length) this.#lines = ['no frame recorded yet'];
-    else this.#lines = profileReport({ ...snapshot, frames: [...this.#shown] }).slice(0, this.maxLines);
+    if (!snapshot?.level) this.#lines = [{ text: 'prof is 0: nothing is recorded', section: null }];
+    else if (!this.frames.length) this.#lines = [{ text: 'no frame recorded yet', section: null }];
+    else this.#lines = collapsible(profileReport({ ...snapshot, frames: [...this.#shown] }), this.collapsed).slice(0, this.maxLines);
     const style = { fontSize: '$font.size.micro', fontFamily: this.#mono };
-    this.#linesWidth = Math.max(...this.#lines.map((line) => this.paint.measureText(line, style).width));
+    this.#linesWidth = Math.max(...this.#lines.map(({ text }) => this.paint.measureText(text, style).width));
   }
 
   #height(): number {
@@ -198,8 +227,9 @@ export class ProfilerOverlay extends UIElement {
     this.#drawLegend(left, right, y, zones);
     y += this.lineHeight;
 
-    for (const line of this.#lines) {
-      this.#text(left, y, line, '$color.debug.value');
+    this.#linesTop = y;
+    for (const { text, section } of this.#lines) {
+      this.#text(left, y, text, '$color.debug.value');
       y += this.lineHeight;
     }
   }
@@ -208,8 +238,8 @@ export class ProfilerOverlay extends UIElement {
     const profiler = this.game!.profiler;
     if (profiler.level === 0) return 'off';
     if (!profiler.frozen) return `level ${profiler.level}, last ${Math.min(AVERAGED_FRAMES, this.frames.length)} frames`;
-    const which = this.picked === null ? 'average' : `frame ${this.picked + 1} of ${this.frames.length}`;
-    return `frozen (${profiler.frozen}), ${which}`;
+    if (this.picked === null) return `frozen (${profiler.frozen}): click a frame`;
+    return `frame ${this.picked + 1} of ${this.frames.length}: click it again to record`;
   }
 
   /** The top-level zones that take the most time over the graphed frames, slowest first. */
@@ -290,6 +320,37 @@ export class ProfilerOverlay extends UIElement {
     this.#stopKeys = null;
     super.destroy();
   }
+}
+
+interface BreakdownLine {
+  text: string;
+  /** The section this line heads, which a click collapses or opens; null for any other line. */
+  section: string | null;
+}
+
+/**
+ * The report's lines with each section's head marked: a line that is not
+ * indented and has indented lines under it. A collapsed section keeps its head.
+ */
+function collapsible(lines: readonly string[], collapsed: ReadonlySet<string>): BreakdownLine[] {
+  const out: BreakdownLine[] = [];
+  let hiding = false;
+  lines.forEach((text, i) => {
+    if (text.startsWith(' ')) {
+      if (!hiding) out.push({ text, section: null });
+      return;
+    }
+    const heads = lines[i + 1]?.startsWith(' ') ?? false;
+    const section = heads ? sectionName(text) : null;
+    hiding = section !== null && collapsed.has(section);
+    out.push({ text: section ? `${hiding ? '+' : '-'} ${text}` : text, section });
+  });
+  return out;
+}
+
+/** A head without its numbers, so the section keeps its name as they change: `GPU (webgl2) 2.73 ms a frame` is `GPU (webgl2)`. */
+function sectionName(head: string): string {
+  return head.split(/\s\d/)[0]!;
 }
 
 /** A frame's top-level zones, the coloured ones by name and the rest as one. */

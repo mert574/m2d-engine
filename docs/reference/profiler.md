@@ -19,9 +19,9 @@ The engine registers [zones](#the-engine-s-zones) for every phase of the frame a
 
   Below it are the median frame, the CPU and the GPU time.
 - **The graph**: one column a frame, the last 150. The largest top-level zones are stacked in colour, the rest of the CPU time in grey, the frame's wait faint above, and the GPU time as a red mark. The green line is 60 fps. The scale is the first of 33, 67, 133 and 267 ms that the tallest frame fits.
-- **The breakdown**: what `prof_print` prints, averaged over the last 60 frames and refreshed four times a second.
+- **The breakdown**: what `prof_print` prints, averaged over the last 60 frames and refreshed four times a second. Click a section's first line (`- CPU`, `- GPU (webgl2)`, the counts) to fold it to that line, and again to open it. A folded section stays folded as its numbers change.
 
-Click a column to freeze the recording and read that frame alone. While frozen, the arrow keys step to the frame before or after. Turning off `prof_freeze` records again.
+Click a column to freeze the recording and read that frame alone. While frozen, the arrow keys step to the frame before or after. Click the picked frame again to record afresh: the frozen frames are dropped. Turning off `prof_freeze` does the same.
 
 The panel times itself in the zone `draw overlays > profiler overlay`, and its GPU time is in the `overlays` span.
 

@@ -153,6 +153,41 @@ describe('the profiler overlay', () => {
     expect(game.profiler.frozen).toBe('manual');
     expect(overlay.picked).toBe(0);
     expect(frameHint(overlay.frames.slice(0, 1))!.frameMs).toBe(overlay.frames[0]!.frameMs);
+
+    // The picked frame clicked again records afresh.
+    overlay.onClick({ ui: { x: frame.x + 10 + 1, y: graphTop + 10 } } as RoutedEvent);
+    expect(game.profiler.frozen).toBe(null);
+    expect(overlay.picked).toBe(null);
+    expect(overlay.frames).toHaveLength(0);
+    drawFrame(game);
+    drawFrame(game);
+    overlay.refresh();
+    expect(overlay.frames.length).toBeGreaterThan(0);
+  });
+
+  it('collapses a section of the breakdown to its head, by a click on it, and keeps it collapsed as numbers change', async () => {
+    const game = await play({}, LEVEL_2D, { onUpdate: () => { now += 1 + (now % 3) * 0.1; } });
+    const overlay = await openOverlay(game);
+    for (let i = 0; i < 4; i++) drawFrame(game);
+    overlay.refresh();
+    const cpu = () => overlay.breakdown.findIndex((line) => /^[-+] CPU /.test(line));
+    const under = () => overlay.breakdown.slice(cpu() + 1).findIndex((line) => !line.startsWith(' '));
+    expect(overlay.breakdown[cpu()]).toMatch(/^- CPU \d/);
+    expect(under()).toBeGreaterThan(0);
+
+    drawFrame(game);
+    const frame = overlay.frame;
+    overlay.onClick({ ui: { x: frame.x + 20, y: frame.y + 8 + 3 * overlay.lineHeight + overlay.graphHeight + 8 + overlay.lineHeight + cpu() * overlay.lineHeight + 2 } } as RoutedEvent);
+    expect(overlay.collapsed).toEqual(new Set(['CPU']));
+    expect(overlay.breakdown[cpu()]).toMatch(/^\+ CPU \d/);
+    expect(under()).toBe(0);
+
+    for (let i = 0; i < 3; i++) drawFrame(game, 20);
+    overlay.refresh();
+    expect(under()).toBe(0);
+    overlay.toggleSection('CPU');
+    expect(under()).toBeGreaterThan(0);
+    expect(game.profiler.frozen).toBe(null);
   });
 
   it('does not take the arrow keys while recording', async () => {
