@@ -64,6 +64,8 @@ import type { NetClient } from '../net/client.ts';
 import type { IntentSet } from '../net/intents.ts';
 import type { Baseline } from '../net/replication.ts';
 import { renderSwitch, switchCvar } from './renderers/switches.ts';
+import { measureCosts } from './profiler/costs.ts';
+import type { CostOptions, CostTable } from './profiler/costs.ts';
 import type { RenderSwitch } from './renderers/switches.ts';
 
 /** Restart and menu keys on the game-over screen, by physical key code. */
@@ -517,6 +519,7 @@ export class M2D {
   #hud = renderSwitch('HUD', "The scene's UI; menus, the readout and other overlays stay");
   /** Every rendering feature that can be switched off to see its cost, by cvar. None is ever saved. */
   renderSwitches: readonly GameSwitch[] = [];
+  #frameWaiters: Array<{ left: number; resolve: () => void }> = [];
   fonts?: UIFontsResult;
   /** Game time (pauses, scales), wall time (does neither) and the timers on both. */
   time!: Time;
@@ -2080,10 +2083,31 @@ export class M2D {
     if (this.#runFrame(currentTime)) {
       this.profiler.measure(this.zones.gpuTimers, () => this.renderer.endGpuFrame());
       this.profiler.endFrame();
+      this.#frameDrawn();
     } else {
       this.profiler.interrupt();
     }
     this.frameHandle = requestAnimationFrame(this.update);
+  }
+
+  /** Resolves once the loop has drawn `count` more frames. */
+  framesDrawn(count: number): Promise<void> {
+    if (count <= 0) return Promise.resolve();
+    return new Promise((resolve) => this.#frameWaiters.push({ left: count, resolve }));
+  }
+
+  #frameDrawn(): void {
+    if (!this.#frameWaiters.length) return;
+    for (const waiter of this.#frameWaiters) if (--waiter.left === 0) waiter.resolve();
+    this.#frameWaiters = this.#frameWaiters.filter(({ left }) => left > 0);
+  }
+
+  /**
+   * What each rendering feature costs this scene: each switch goes off and on
+   * again with the simulation paused. See `prof_costs`.
+   */
+  measureCosts(options: Partial<CostOptions> = {}): Promise<CostTable> {
+    return measureCosts(this, { play: (count) => this.framesDrawn(count), ...options });
   }
 
   /** False when the frame drew nothing. */

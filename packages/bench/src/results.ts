@@ -1,5 +1,5 @@
-import { averageProfile, summarize } from 'm2d-engine';
-import type { ProfileAverages, ProfileSnapshot } from 'm2d-engine';
+import { averageProfile, costReport, summarize } from 'm2d-engine';
+import type { CostTable, ProfileAverages, ProfileSnapshot } from 'm2d-engine';
 import type { FrameSample, GraphicsAdapters } from './page.ts';
 
 /** One visit to a scene. */
@@ -24,6 +24,18 @@ export interface BenchResult {
   machine: Machine;
   settings: { width: number; height: number; scale: number; frames: number };
   scenes: Record<string, Repeat[]>;
+}
+
+/** What each rendering feature costs each scene, from `--costs`. */
+export interface CostResult extends Omit<BenchResult, 'scenes'> {
+  costs: Record<string, CostTable>;
+}
+
+export function describeCosts({ commit, machine, settings, costs }: CostResult): string {
+  return [
+    `${commit} on ${machine.cpu}, ${machine.webgpu} / ${machine.webgl}, ${machine.browser}, ${settings.width}x${settings.height}@${settings.scale}`,
+    ...Object.entries(costs).flatMap(([scene, table]) => ['', scene, ...costReport(table).map((line) => `  ${line}`)])
+  ].join('\n');
 }
 
 export function repeatOf(samples: readonly FrameSample[], snapshot: ProfileSnapshot | null): Repeat {

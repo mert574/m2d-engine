@@ -30,6 +30,8 @@ The scenes are listed in `packages/bench/src/scenes.ts`.
 | `--view <w>x<h>@<scale>` | The page's size and device pixel ratio. Default `1280x720@1`. A full window on a Retina MacBook is `1512x860@2` |
 | `--software` | Measure a GPU that draws on the CPU, which is refused otherwise |
 | `--delay <ms>` | Make every frame longer, to check that the benchmark notices |
+| `--costs` | Measure what each rendering feature costs each scene, as [`prof_costs`](../reference/profiler#feature-costs) does, with the benchmark's frames. One visit a scene |
+| `--rounds <n>` | Rounds for `--costs`. Default 4 |
 
 It measures the working folder as it is, changes included, built as the examples are published. It uses the models already built and stops with the names of any that are missing. `npm run build-assets` builds them.
 
@@ -40,6 +42,14 @@ On a machine with two GPUs, `--use-adapter-luid` picks one for the benchmark alo
 ```bash
 M2D_CHROME_FLAGS="--use-adapter-luid=0,11100044" npm run bench
 ```
+
+## Feature costs
+
+```bash
+npm run bench -- lot --costs
+```
+
+prints a table for each scene, largest cost first, and saves it beside the other results. Its `frame` column is the benchmark's frame, which counts the CPU and the GPU one after the other. It measures the working folder and takes no `--compare`.
 
 ## Comparing commits
 

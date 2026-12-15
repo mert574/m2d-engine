@@ -229,6 +229,32 @@ r_dbg_bloom 1
 
 A renderer's own switches are `renderer.switches`. `renderer.whenSwitched()` resolves once every frame drawn from then on obeys them.
 
+## Feature costs
+
+`prof_costs` measures what each rendering feature costs the scene on screen. It pauses the game, turns each switch off and on again several times and compares the frames. It also halves `r_resolution`, which prices filling pixels, and in 3D sets `r_shadows` to `off`, which prices the shadows at their level. It prints a table, largest cost first:
+
+```text
+prof_costs
+feature                    CPU GPU (webgl2)
+r_dbg_hud              +0.42 *    +0.47 *
+r_dbg_drop_shadows     +0.08      +0.18 *
+```
+
+Each cell is the frame with the feature on less the frame with it off, in milliseconds. `*` marks a difference larger than the noise. Features share work, so the rows do not add up to the frame. A switch the player has already turned off is left out. `prof_costs 6` measures 6 rounds instead of 4.
+
+The GPU columns compare each clock's total. Where the browser cannot time the GPU, the table says so and has no GPU column.
+
+Every setting it changes is put back when it finishes, also after an error, and nothing is saved. The profiler's level is put back too.
+
+`game.measureCosts(options)` does the same in code and resolves to the table. `costReport(table)` turns it into the lines above.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `rounds` | `4` | Times each feature goes off and on again. At least 3 |
+| `frames` | `20` | Frames measured each time |
+| `settle` | `3` | Frames skipped after each change |
+| `play(count)` | the game's loop | Draws `count` frames. It may resolve to each frame's length, which becomes a `frame` column |
+
 ## The snapshot
 
 `{ version, level, frozen, sources, frames }`. `sources` describes each counter, gauge and table. `frames` is oldest first and leaves out the frame still open.

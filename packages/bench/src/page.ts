@@ -1,4 +1,4 @@
-import type { M2D, ProfileSnapshot } from 'm2d-engine';
+import type { CostTable, M2D, ProfileSnapshot } from 'm2d-engine';
 
 /** Runs in the page: every function here is sent to the browser as text, so none uses anything outside itself. */
 
@@ -140,6 +140,14 @@ export async function recordFrames(count: number): Promise<ProfileSnapshot | nul
   profiler.level = 0;
   // The last one has no length: the recording froze before the next began.
   return { ...snapshot, frames: snapshot.frames.slice(-count - 1, -1) };
+}
+
+/** What each rendering feature costs the scene, with the frames the benchmark plays. */
+export async function measureCosts(rounds: number): Promise<CostTable> {
+  const bench = window.m2dBench;
+  const game = bench.game!;
+  if (typeof game.measureCosts !== 'function') throw new Error('this engine has no measureCosts: it is older than phase 12 of the profiler');
+  return game.measureCosts({ rounds, play: async (count) => (await bench.play(count)).map(({ frameMs }) => frameMs) });
 }
 
 /** Makes every frame `ms` longer, to check that the benchmark notices. */

@@ -20,7 +20,7 @@ The big picture, one line per item. Each large item's plan, backlog and record l
 | Networking: 3D online, then datagrams | `projects/networking` |
 | 3D places: terrain, decals, water, reflections, GPU particles, atmosphere | `projects/3d` |
 | An asset library of open materials and models | `projects/3d` |
-| Frame profiler: where a frame's time goes, in 2D and 3D. Recording, the benchmark and a switch per rendering feature are in; next, pricing each feature automatically | `projects/profiler` |
+| Frame profiler: where a frame's time goes, in 2D and 3D. Recording, the benchmark, a switch per rendering feature and their automatic costs are in; next, the overlay, then fixing what it all found | `projects/profiler` |
 
 ## Next
 

@@ -1,9 +1,10 @@
 import { cpus } from 'node:os';
 import type { Browser, Page } from 'playwright-core';
 import { launchGpuChrome } from 'm2d-editor-host/chrome.ts';
-import { enterScene, graphicsAdapters, installBench, recordFrames, slowEveryFrame } from './page.ts';
+import { enterScene, graphicsAdapters, installBench, measureCosts, recordFrames, slowEveryFrame } from './page.ts';
+import type { GraphicsAdapters } from './page.ts';
 import { isSoftware, repeatOf } from './results.ts';
-import type { BenchResult, Repeat } from './results.ts';
+import type { BenchResult, CostResult, Machine, Repeat } from './results.ts';
 import { SCENES } from './scenes.ts';
 import { serveSite } from './server.ts';
 import type { SiteServer } from './server.ts';
@@ -18,6 +19,8 @@ export interface View {
 /** Frames played before measuring: rounds of this many, each followed by a wait for what they asked the server for. */
 const WARM_UP = { rounds: 4, frames: 30 };
 const STEP_TIMEOUT_MS = 180_000;
+/** Every feature, off and on, on a slow GPU. */
+const COSTS_TIMEOUT_MS = 30 * 60_000;
 const UNCAPPED = ['--disable-frame-rate-limit', '--disable-gpu-vsync', '--mute-audio'];
 /** More Chrome switches, space-separated, such as `--use-adapter-luid=0,11100044` to pick a GPU. */
 const EXTRA = process.env.M2D_CHROME_FLAGS?.split(' ').filter(Boolean) ?? [];
@@ -45,16 +48,10 @@ export async function runBench(subjects: readonly Subject[], options: RunOptions
   const chrome = await launchGpuChrome({ args: [...UNCAPPED, ...EXTRA] });
   const sites = await Promise.all(subjects.map(({ roots }) => serveSite(roots)));
   try {
-    const adapters = await withPage(chrome.browser, options.view, async (page) => {
-      await page.goto(`${sites[0]!.url}/${SCENES[options.scenes[0]!]!.example}/`);
-      return page.evaluate(graphicsAdapters);
-    });
-    for (const adapter of Object.values(adapters)) {
-      if (isSoftware(adapter) && !options.allowSoftware) throw new Error(`Chrome draws on the CPU here (${adapter}). Pass --software to measure that anyway.`);
-    }
+    const machine = await machineOf(chrome.browser, sites[0]!, options);
     const results = subjects.map(({ commit }): BenchResult => ({
       version: 1, commit, date: new Date().toISOString(),
-      machine: { ...adapters, platform: process.platform, cpu: cpus()[0]!.model, browser: `Chrome ${chrome.browser.version()}` },
+      machine,
       settings: { ...options.view, frames: options.frames },
       scenes: Object.fromEntries(options.scenes.map((scene) => [scene, []]))
     }));
@@ -73,6 +70,40 @@ export async function runBench(subjects: readonly Subject[], options: RunOptions
   }
 }
 
+/** What each rendering feature costs each scene, one visit a scene. */
+export async function runCosts({ commit, roots }: Subject, options: RunOptions & { rounds: number }): Promise<CostResult> {
+  const chrome = await launchGpuChrome({ args: [...UNCAPPED, ...EXTRA] });
+  const site = await serveSite(roots);
+  try {
+    const result: CostResult = {
+      version: 1, commit, date: new Date().toISOString(), machine: await machineOf(chrome.browser, site, options),
+      settings: { ...options.view, frames: options.frames }, costs: {}
+    };
+    for (const scene of options.scenes) {
+      options.log?.(`${scene}, measuring what each feature costs`);
+      result.costs[scene] = await withPage(chrome.browser, options.view, async (page) => {
+        const step = await enter(page, site, scene);
+        return step('measuring costs', page.evaluate(measureCosts, options.rounds), COSTS_TIMEOUT_MS);
+      });
+    }
+    return result;
+  } finally {
+    await site.close();
+    await chrome.close();
+  }
+}
+
+async function machineOf(browser: Browser, site: SiteServer, options: RunOptions): Promise<Machine> {
+  const adapters: GraphicsAdapters = await withPage(browser, options.view, async (page) => {
+    await page.goto(`${site.url}/${SCENES[options.scenes[0]!]!.example}/`);
+    return page.evaluate(graphicsAdapters);
+  });
+  for (const adapter of Object.values(adapters)) {
+    if (isSoftware(adapter) && !options.allowSoftware) throw new Error(`Chrome draws on the CPU here (${adapter}). Pass --software to measure that anyway.`);
+  }
+  return { ...adapters, platform: process.platform, cpu: cpus()[0]!.model, browser: `Chrome ${browser.version()}` };
+}
+
 /** Whoever goes first changes from one repeat to the next. */
 function inTurn(count: number, repeat: number): number[] {
   return Array.from({ length: count }, (_, i) => (i + repeat) % count);
@@ -88,12 +119,21 @@ async function withPage<T>(browser: Browser, { width, height, scale }: View, use
 }
 
 async function visit(page: Page, site: SiteServer, name: string, { frames, delayMs }: RunOptions): Promise<Repeat> {
+  const step = await enter(page, site, name);
+  if (delayMs) await page.evaluate(slowEveryFrame, delayMs);
+  const samples = await step('measuring', page.evaluate((count) => window.m2dBench.play(count), frames));
+  const snapshot = await step('recording', page.evaluate(recordFrames, frames));
+  return repeatOf(samples, snapshot);
+}
+
+/** Opens the scene and warms it up. Answers with a way to run a step that fails with the scene's name. */
+async function enter(page: Page, site: SiteServer, name: string) {
   const { example, scene } = SCENES[name]!;
   await page.route((url) => url.protocol.startsWith('http') && url.origin !== site.url, (route) => route.abort());
   await page.addInitScript(installBench);
-  const step = async <T>(what: string, work: Promise<T>): Promise<T> => {
+  const step = async <T>(what: string, work: Promise<T>, timeoutMs = STEP_TIMEOUT_MS): Promise<T> => {
     try {
-      return await orFail(page, work);
+      return await orFail(page, work, timeoutMs);
     } catch (error) {
       refuseMissing(site);
       throw new Error(`${name}: ${what} failed. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
@@ -107,19 +147,16 @@ async function visit(page: Page, site: SiteServer, name: string, { frames, delay
     await step('loading', site.quiet());
   }
   refuseMissing(site);
-  if (delayMs) await page.evaluate(slowEveryFrame, delayMs);
-  const samples = await step('measuring', page.evaluate((count) => window.m2dBench.play(count), frames));
-  const snapshot = await step('recording', page.evaluate(recordFrames, frames));
-  return repeatOf(samples, snapshot);
+  return step;
 }
 
 /** Fails when the page throws or takes too long, which `page.evaluate` would wait out forever. */
-async function orFail<T>(page: Page, work: Promise<T>): Promise<T> {
+async function orFail<T>(page: Page, work: Promise<T>, timeoutMs: number): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   let fail: (error: Error) => void = () => {};
   const failure = new Promise<never>((_, reject) => {
     fail = reject;
-    timer = setTimeout(() => reject(new Error(`It took longer than ${STEP_TIMEOUT_MS / 1000} seconds.`)), STEP_TIMEOUT_MS);
+    timer = setTimeout(() => reject(new Error(`It took longer than ${timeoutMs / 1000} seconds.`)), timeoutMs);
   });
   page.on('pageerror', fail);
   try {

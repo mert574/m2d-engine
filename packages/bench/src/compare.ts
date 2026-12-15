@@ -23,14 +23,8 @@ export function compareResults(before: BenchResult, after: BenchResult): Differe
   });
 }
 
-/**
- * Larger than both spreads, and no repeat of one side among the other's.
- * A few repeats have a small spread by luck now and then; the second
- * condition keeps that from being news.
- */
 function isReal(before: readonly number[], after: readonly number[]): boolean {
-  const apart = Math.min(...after) > Math.max(...before) || Math.max(...after) < Math.min(...before);
-  return apart && (compareSamples(before, after)?.real ?? false);
+  return compareSamples(before, after)?.real ?? false;
 }
 
 function refuseDifferentConditions(before: BenchResult, after: BenchResult): void {

@@ -31,6 +31,8 @@ export type {
 export { summarize, compareSamples } from './core/profiler/summary.ts';
 export { averageProfile } from './core/profiler/averages.ts';
 export type { AverageRow, AverageZone, ProfileAverages } from './core/profiler/averages.ts';
+export { costReport, halfResolution, measureCosts } from './core/profiler/costs.ts';
+export type { CostOptions, CostRow, CostSubject, CostTable } from './core/profiler/costs.ts';
 export type { Comparison, Summary } from './core/profiler/summary.ts';
 export { Camera } from './core/camera.ts';
 export type { CameraBounds } from './core/camera.ts';

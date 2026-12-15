@@ -20,6 +20,7 @@
  */
 
 import { profileReport } from '../profiler/report.ts';
+import { costReport } from '../profiler/costs.ts';
 import { positionText } from '../ui/performanceStats.ts';
 import type { CVarEntry, CVarRegistry, CVarValue } from './cvars.ts';
 import type { Entity } from '../entity.ts';
@@ -228,6 +229,23 @@ export function registerBuiltins(commands: CommandRegistry, game: M2D): void {
       const lines = profileReport(profiler.snapshot());
       if (!lines.length) io.print('no frame is recorded yet');
       for (const line of lines) io.print(line);
+    }
+  });
+
+  let measuring = false;
+  commands.register('prof_costs', {
+    description: 'Measure what each rendering feature costs this scene, switching each off and on with the game paused',
+    usage: 'prof_costs [rounds]',
+    run(args, io) {
+      if (measuring) return io.error('prof_costs is already measuring');
+      const rounds = args[0] === undefined ? undefined : Number(args[0]);
+      if (rounds !== undefined && !(rounds >= 3)) return io.error('rounds must be a number of at least 3');
+      measuring = true;
+      io.print(`measuring ${game.renderSwitches.length + 1} features; the game is paused until it is done`);
+      game.measureCosts({ rounds }).then(
+        (table) => { for (const line of costReport(table)) io.print(line); },
+        (error: unknown) => io.error(`prof_costs failed: ${error instanceof Error ? error.message : String(error)}`)
+      ).finally(() => { measuring = false; });
     }
   });
 

@@ -41,7 +41,7 @@ game.cvars.register('g_difficulty', {
 
 | Method | Meaning |
 | --- | --- |
-| `get(name)`, `set(name, value)` | Writes go through parsing, clamping and choice-checking, so a console typo cannot produce a state no menu could |
+| `get(name)`, `set(name, value, { save })` | Writes go through parsing, clamping and choice-checking, so a console typo cannot produce a state no menu could. `save: false` leaves what a persisted cvar saved as it was, for a tool that changes a setting and puts it back |
 | `toggle(name)` | Booleans only |
 | `reset(name)` | Back to the default |
 | `list(filter)` | Names, sorted, filtered over name *and* description |
@@ -100,9 +100,9 @@ game.commands.register('give', {
 
 `io` has `print`, `warn`, `error` and `clear`, so a command's output lands in the scrollback it was typed into. A command that throws is reported as an error line, not a crash. Arguments are split on whitespace with double quotes honoured (`echo "two words"`).
 
-Built-ins: `help [name]`, `find <text>`, `cvars [filter]`, `set`, `toggle`, `reset`, `echo`, `clear`, `scene <name>`, `scenes`, `entities`, `noclip`, `teleport`, `net`, `prof_print`.
+Built-ins: `help [name]`, `find <text>`, `cvars [filter]`, `set`, `toggle`, `reset`, `echo`, `clear`, `scene <name>`, `scenes`, `entities`, `noclip`, `teleport`, `net`, `prof_print`, `prof_costs [rounds]`.
 
-`prof_print` prints what the [profiler](./profiler) recorded: CPU and GPU time, counts and the slowest classes.
+`prof_print` prints what the [profiler](./profiler) recorded: CPU and GPU time, counts and the slowest classes. `prof_costs` measures what each rendering feature costs the scene: see [feature costs](./profiler#feature-costs).
 
 `net` prints the connection: who, how fast, how far behind and how often corrected.
 

@@ -196,11 +196,13 @@ export class CVarRegistry {
   }
 
   /**
-   * Write a value, through parsing, clamping and validation.
+   * Write a value, through parsing, clamping and validation. `save: false`
+   * leaves what a persisted cvar has saved as it was, for a tool that
+   * changes a setting and puts it back.
    *
    * @returns The value as actually stored, post-coercion
    */
-  set(name: string, raw: unknown): CVarValue {
+  set(name: string, raw: unknown, { save = true }: { save?: boolean } = {}): CVarValue {
     const entry = this.#entry(name);
     if (entry.get && !entry.setLive) throw new Error(`${name} is read-only`);
     const previous = this.get(name);
@@ -209,7 +211,7 @@ export class CVarRegistry {
     if (entry.setLive) entry.setLive(value);
     else entry.value = value;
 
-    if (entry.persist) this.#store(name, value);
+    if (entry.persist && save) this.#store(name, value);
     if (value !== previous) entry.onChange?.(value, previous);
     return value;
   }

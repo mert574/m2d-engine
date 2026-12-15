@@ -6,9 +6,9 @@ import { parseArgs } from 'node:util';
 import { buildExamples } from './build.ts';
 import { checkOut, copyBuiltAssets } from './checkout.ts';
 import { describeDifferences } from './compare.ts';
-import { describeResult } from './results.ts';
-import type { BenchResult } from './results.ts';
-import { runBench } from './run.ts';
+import { describeCosts, describeResult } from './results.ts';
+import type { BenchResult, CostResult } from './results.ts';
+import { runBench, runCosts } from './run.ts';
 import type { Subject, View } from './run.ts';
 import { SCENES } from './scenes.ts';
 
@@ -22,6 +22,7 @@ Scenes: ${Object.keys(SCENES).join(', ')}. All of them by default.
   --to <c>         compare with this commit instead of the working folder
   --copy-assets    copy the built models and sprites into the commits' checkouts
   --diff           compare two results that are already saved
+  --costs [rounds] what each rendering feature costs each scene, switching it off and on (4 rounds)
   --repeats <n>    visits to each scene (5)
   --frames <n>     frames measured in each visit, twice: recorder off, then on (60)
   --view <w>x<h>@<scale>  the page's size and device pixel ratio (1280x720@1)
@@ -45,13 +46,15 @@ const { values, positionals } = parseArgs({
     to: { type: 'string' },
     'copy-assets': { type: 'boolean', default: false },
     diff: { type: 'boolean', default: false },
+    costs: { type: 'boolean', default: false },
+    rounds: { type: 'string', default: '4' },
     help: { type: 'boolean', default: false }
   }
 });
 
 const say = (text: string) => { process.stdout.write(`${text}\n`); };
 
-function atLeast(least: number, option: 'repeats' | 'frames' | 'delay'): number {
+function atLeast(least: number, option: 'repeats' | 'frames' | 'delay' | 'rounds'): number {
   const value = Number(values[option]);
   if (!(value >= least)) throw new Error(`--${option} must be a number of at least ${least}, got "${values[option]}"`);
   return value;
@@ -98,7 +101,7 @@ async function diffSaved(): Promise<void> {
   say(describeDifferences(before!, after!));
 }
 
-async function save(result: BenchResult, file: string): Promise<void> {
+async function save(result: BenchResult | CostResult, file: string): Promise<void> {
   await mkdir(dirname(file), { recursive: true });
   await writeFile(file, `${JSON.stringify(result, null, 2)}\n`);
   say(`Saved ${relative(process.cwd(), file)}`);
@@ -119,6 +122,12 @@ async function main(): Promise<void> {
     scenes, repeats: atLeast(1, 'repeats'), frames: atLeast(1, 'frames'), delayMs: atLeast(0, 'delay'), view: viewOf(values.view), allowSoftware: values.software, log: say
   };
   if (values.out && values.compare !== undefined) throw new Error('--out names one file, and a comparison makes two');
+  if (values.costs) {
+    if (values.compare !== undefined) throw new Error('--costs measures the working folder; it takes no --compare');
+    const result = await runCosts(await build(repo, commitOf(repo), scenes), { ...options, rounds: atLeast(3, 'rounds') });
+    say(`\n${describeCosts(result)}\n`);
+    return save(result, values.out === undefined ? join(work, 'results', `${result.date.replace(/[:.]/g, '-')}-costs-${result.commit}.json`) : resolve(values.out));
+  }
   const [first, second] = await runBench(await subjectsFor(scenes), options);
   say(`\n${second ? describeDifferences(first!, second) : describeResult(first!)}\n`);
   if (!second) return save(first!, values.out === undefined ? resultFile(first!) : resolve(values.out));

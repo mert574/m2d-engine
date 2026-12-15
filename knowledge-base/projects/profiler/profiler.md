@@ -1,13 +1,13 @@
 # Frame profiler
 
-Goal: say exactly what a slow frame spent its time on, in 2D and 3D, and use that to find why frame times have risen. Roadmap line: "Frame profiler".
+Goal: say exactly what a slow frame spent its time on, in 2D and 3D, and use it to make the examples faster. The tools are the means; the project is done when the bottlenecks they find are fixed. Roadmap line: "Frame profiler".
 
 ## Status
 
 As of 15 Dec 2026, on the branch `profiler`, not merged:
 
 - **Done:** milestones 1 to 3 (phases 1 to 10), and the fixes that came out of them: 2D batch storage, blur and label shadows, the 3D environment bake. The record has each one's numbers.
-- **Milestone 4:** phase 11, pass switches, is done (15 Dec 2026). Next is phase 12, automatic costs.
+- **Milestone 4 is done** (15 Dec 2026): pass switches and automatic costs. Next is milestone 5, phase 13, the overlay.
 - **Settled at the checkpoint after milestone 3** (owner, 15 Dec 2026): milestone 6 starts with phase 15, shader switches, since post effects were the largest costs found and only that phase prices the composite's effects. The branch merges when the project is done, fixes included; there is no rush.
 - **A second machine, 15 Dec 2026:** on Windows with an RTX 5080, `npm test` and the browser tier pass, and the benchmark has a baseline and phase 10's comparisons. The record has the numbers: the 2D fixes gain nothing there, and the 3D frame has time no timer names.
 
@@ -15,6 +15,7 @@ As of 15 Dec 2026, on the branch `profiler`, not merged:
 
 Agreed with the owner, 14 Dec 2026:
 
+- **The fixes are part of this project** (owner, 15 Dec 2026): the tools exist to find real gains, and the bottlenecks they find are fixed here, as milestone 7, not left for later. The backlog is that milestone's list.
 - **The M1 Max is the reference machine** (15 Dec 2026). The RTX 5080 is a second data point, never the reference.
 - **Games play well on the integrated Radeon** (owner, 15 Dec 2026): it is the low end a change is checked against, beside the M1 Max.
 - **Off by default, and off costs next to nothing.** No profiler check sits in a hot loop: a zone wraps a whole phase ("all entities"), never one entity. The finest check is one per batch submitted or label rasterized. Per-class timing is a second version of the entity loop, chosen once per tick.
@@ -54,16 +55,17 @@ Read on 14 Dec 2026; nothing here has been measured.
 
 ## Plan
 
-Six milestones, each a layer on the ones before it (owner, 14 Dec 2026; the rule is in [[working-style]]). A phase uses only what earlier phases or the engine already have, and never reopens an earlier phase to finish it. **Uses** lists the earlier phases it stands on. One commit per phase, with its tests and its docs page. Sizes are relative: S, M, L.
+Seven milestones, each a layer on the ones before it (owner, 14 Dec 2026; the rule is in [[working-style]]). A phase uses only what earlier phases or the engine already have, and never reopens an earlier phase to finish it. **Uses** lists the earlier phases it stands on. One commit per phase, with its tests and its docs page. Sizes are relative: S, M, L.
 
 | Milestone | Phases | What exists afterwards | Status |
 | --- | --- | --- | --- |
 | **1. Foundation** | 1 Recorder; 2 Renderer contract | Somewhere to put every measurement, and the way renderers report theirs | Done |
 | **2. Instrument the frame** | 3 CPU zones; 4 Counters; 5 3D GPU spans; 6 2D GPU spans and the HUD; 7 Class costs | Every measurement of a frame, CPU and GPU, 2D and 3D | Done |
 | **3. Measure and investigate** | 8 Benchmark; 9 Comparing commits; 10 Investigation | Repeatable numbers, a baseline, and where the slowdown came from | Done |
-| **4. Price each feature** | 11 Pass switches; 12 Automatic costs | What each rendering feature costs | Phase 11 done |
+| **4. Price each feature** | 11 Pass switches; 12 Automatic costs | What each rendering feature costs | Done |
 | **5. Everyday tools** | 13 Overlay; 14 Export and the MCP tool | A tool anyone can open when a game feels slow | Not started |
 | **6. Full coverage** | 15 Shader switches; 16 Render target switches; 17 GPU memory; 18 The server | Everything can be switched off and measured | Not started |
+| **7. Fix what was found** | One phase per backlog item, largest first | The examples faster, each fix measured on the RTX 5080 and the integrated Radeon (and the M1 Max when at hand) against the commit before it | Not started |
 
 **Checkpoint after milestone 3.** The investigation decides which fixes to make and which phase of milestone 6 comes first. It does not change the order of the layers.
 
@@ -268,10 +270,11 @@ Planned work that comes last because the rest is useful without it (owner, 14 De
 
 ## Backlog
 
-What is left to gain, largest first where there is a number (owner, 14 Dec 2026: "note this down"):
+Milestone 7's list: what is left to gain, largest first where there is a number (owner, 14 Dec 2026: "note this down"):
 
 - **The showcase's `draw hooks`: 4.9 ms of CPU a frame**, mostly its own drawing code submitting every primitive. On the RTX 5080 it is most of the frame.
-- **On Windows the 3D frame is 3 to 20 ms more than CPU and GPU together** (yard, lot; the most on the integrated Radeon, where it grows with the GPU time). Either the benchmark's wait for the GPU (`onSubmittedWorkDone`) answers late there, or the GPU works outside the timed passes. Settle which before trusting a 3D `frame` from Windows, and before phase 12 falls back on it.
+- **The lot's shadows: 31 ms of the Radeon's frame**, the largest cost measured, then its opaque meshes (25 ms) and its point and spot lights (14 ms). The integrated Radeon plays the lot at 16 frames a second; these three are where it gets playable.
+- **On Windows the 3D frame is 3 to 20 ms more than CPU and GPU together** (yard, lot; the most on the integrated Radeon, where it grows with the GPU time). Phase 12 narrows it to shadow work: turning off `r_shadows` or the point and spot lights (which takes their shadows) saves about twice the GPU time it measures, and nothing else does. So the shadow passes are likely timed short, or do work outside their spans. Settle it before trusting a 3D `frame` from Windows.
 - **Drop shadows of shapes and sprites, and of labels whose transform scales them,** still clear and blur targets the size of the screen. Targets the size of the shape would do. Thirteen label shadows cost circuit 5 ms before labels kept their own.
 - **`sort entities` in the facility: 0.37 ms of CPU**, the 2D list copied and sorted every frame.
 - Milestone 4's switches price every other feature, which says what is next.
@@ -468,5 +471,30 @@ The 7800X3D's own GPU, 2 compute units of RDNA 2, enabled in the BIOS by the own
 - **Every switch applies on the next frame**, so `whenSwitched()` resolves at once. Phase 15's compiled shaders are the first to wait.
 - Two switches broken on purpose (text, 3D particles) failed their tests.
 - **The switches cost nothing measurable while on.** `8264465` against the phase, recording off, RTX 5080, 3 repeats of 30 frames: facility, circuit and yard, nothing beyond the noise. The yard's `frame` moved most, 4.11 to 4.42 ms, within its spread; its CPU and GPU did not move.
+
+### Phase 12, automatic costs (15 Dec 2026)
+
+`core/profiler/costs.ts`, `game.measureCosts()`, `prof_costs [rounds]`, `npm run bench -- --costs`. Tested in `test/costs.test.ts` (a scripted game) and `test/gpu/engine/costs.test.ts` (a real one, with one pass slowed on purpose). Decisions a later phase meets:
+
+- **`cvars.set(name, value, { save: false })`** sets a saved setting without writing storage. The costs use it for everything they touch, and restore each in a `finally`.
+- **A difference is real only when the two sets of samples are apart**: no sample of one side among the other's, as well as beyond the spread. Three rounds without that rule called ±0.08 ms real. `compareSamples` and the benchmark's `--compare` share it.
+- **Besides the switches, two rows**: `r_resolution` at half (filling pixels) and, in 3D, `r_shadows` at `off` (the shadows at their level). A feature already off in the scene is left out and listed.
+- **Each sample is a median of frames** of CPU, each GPU clock's total, and, in the benchmark, the frame itself. The table ranks by the largest difference.
+- **The app's browser pane cannot send the console key**, so `prof_costs` was checked through the benchmark, which calls the same code.
+- Two probes failed the tests: saving through the normal path, and not pausing.
+
+Every scene, 1280x720, 4 rounds of 20 frames; the largest costs in ms of frame (GPU in brackets), * only where real:
+
+| Scene | RTX 5080 | Integrated Radeon |
+| --- | --- | --- |
+| showcase | particles 0.63 (CPU 0.41), text 0.58 (CPU 0.22) | half resolution saves 2.5 (3.3), bloom 1.4 (1.5), lights 1.5 (1.4), particles 1.1 (CPU 0.64), text 0.6 |
+| facility | HUD 0.30 (CPU 0.37, GPU 0.45) | bloom 0.9 (0.6), half resolution 0.6, HUD 0.4 (CPU 0.45) |
+| circuit | nothing above 0.12 | bloom 1.7 GPU 1.25, half resolution 0.9, drop shadows 0.34 |
+| yard | lights 0.48, shadows 0.36 | opaque meshes 3.9, shadows 3.8, half resolution 2.9, lights 2.2 |
+| lot | shadows 4.5 (0.66), lights 2.4 (0.20), opaque meshes 1.0 (0.58) | shadows 31 (18), opaque meshes 25 (22), lights 13.6 (6.6), half resolution 9.1, blended meshes 1.9, TAA 1.0 |
+
+- **The RTX 5080 has no GPU limit in any scene**; its largest costs are CPU (particles, text, the HUD) and the unexplained 3D time.
+- **On the Radeon, 2D bloom is the largest 2D cost** (circuit 1.7, showcase 1.4) and fill matters everywhere; drop shadows cost circuit 0.34 ms, so the screen-sized targets in the backlog are small at 720p.
+- **3D shadows and lights are the unexplained time**: theirs is the only frame cost well above their GPU time (backlog).
 
 Related: [[3d]], [[upscaling]], [[working-style]], [[code-style]]

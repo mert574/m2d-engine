@@ -13,6 +13,7 @@ export interface Comparison {
   difference: number;
   /** The larger spread of the two. A difference within it is noise. */
   noise: number;
+  /** Larger than the noise, with no sample of one side among the other's. A few samples have a small spread by luck now and then. */
   real: boolean;
 }
 
@@ -32,7 +33,8 @@ export function summarize(samples: readonly number[]): Summary | null {
 }
 
 /**
- * Whether two sets of samples differ by more than they vary themselves.
+ * Whether two sets of samples differ by more than they vary themselves, and
+ * stand apart.
  * Null when either has too few to tell.
  */
 export function compareSamples(before: readonly number[], after: readonly number[]): Comparison | null {
@@ -41,7 +43,8 @@ export function compareSamples(before: readonly number[], after: readonly number
   const b = summarize(after)!;
   const difference = b.median - a.median;
   const noise = Math.max(a.spread, b.spread);
-  return { difference, noise, real: Math.abs(difference) > noise };
+  const apart = Math.min(...after) > Math.max(...before) || Math.max(...after) < Math.min(...before);
+  return { difference, noise, real: apart && Math.abs(difference) > noise };
 }
 
 function quantile(sorted: readonly number[], fraction: number): number {

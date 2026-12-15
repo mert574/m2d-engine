@@ -466,6 +466,7 @@ describe('the arithmetic', () => {
     const noisy = [8, 12, 9, 13, 10];
     expect(compareSamples(noisy, noisy.map((ms) => ms + 1)), 'less than they vary').toMatchObject({ real: false });
     expect(compareSamples([10, 10], slower), 'too few to know').toBeNull();
+    expect(compareSamples([10, 10, 10, 10, 12], [10.5, 10.5, 10.5, 10.5, 10.5]), 'one of one side among the other\'s').toMatchObject({ real: false });
   });
 });
 
