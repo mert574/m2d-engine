@@ -54,7 +54,7 @@ A created body is not simulated until `add`. All three creators accept the same 
 | `bodies` | Array copy of every added body |
 | `clear()` | Remove every body |
 | `reset()` | Remove every body and rebuild the world. Collision handlers and gravity are kept and the step accumulator is cleared |
-| `destroy()` | Free the WASM world and drop the collision handlers |
+| `destroy()` | Free the WASM world and drop the collision handlers. Again, it does nothing |
 | `setGravity({ x, y })`, `gravity` | Gravity in px/s². Setting it wakes every sleeping body |
 | `advance(elapsed)` | Spend `elapsed` seconds in fixed steps. Returns the number of steps taken. Physics only; the engine loop steps physics from `game.fixedUpdate` instead, once per simulation tick |
 | `step(dt)` | Run one step of `dt` seconds. `game.fixedUpdate` calls it once per tick |

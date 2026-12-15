@@ -529,6 +529,7 @@ export class RapierPhysicsWorld3D extends PhysicsWorldBase {
   byCollider: Map<ColliderHandle, RapierBody3D>;
   /** See the 2D backend: bodies the broad phase cannot be trusted about. */
   unindexed: Set<RapierBody3D>;
+  #destroyed = false;
 
   constructor(options: RapierWorld3DOptions = {}) {
     super(options);
@@ -649,6 +650,8 @@ export class RapierPhysicsWorld3D extends PhysicsWorldBase {
   }
 
   destroy(): void {
+    if (this.#destroyed) return;
+    this.#destroyed = true;
     this.rWorld.free();
     this.eventQueue.free();
     this.added.clear();

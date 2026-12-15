@@ -313,9 +313,7 @@ Milestone 7's list: what is left to gain, largest first where there is a number 
 - **The lot holds 827 MB of GPU memory** (phase 17, RTX 5080): textures 470, render targets 139, geometry 117, buffers 101. The models' textures are KTX2 (the compiler refuses any it could not encode), but the scene's surface materials are not: 60 Poly Haven 1k JPGs (`textures/*_{diff,nor_gl,arm}_1k.jpg`, from `TEXTURES` in `fetchPolyHaven.ts`), each decoded to RGBA8 with a full mip chain, 5.3 MB apiece, about 320 MB. One uncompressed 2048 image (21 MB) is not yet traced. Encoding the surface sets to KTX2 as the models are would cut them to about a quarter, which matters most on an integrated GPU that shares system memory.
 - **3D shadow maps take 93 MB from the start, in any scene**: sun 64 MB (2048x2048x4), spot 16 MB, point cubes 9 MB, made at init whether or not a light casts. Made on demand, or sized by the quality level, the yard and every 3D scene without those lights would not pay it.
 - **The lot's `instances` buffer is 42 MB and `remap` 15 MB.** Both grow to a capacity and never shrink; how many instances need that much is not yet known.
-- **Calling `game.destroy()` twice throws** in Rapier (`rWorld.free()` on a freed world).
-- **The keep's server ticks begin 9 ms late on average on Windows** (phase 18, its own `tick late`), and run in pairs about 15.6 ms apart: likely `setTimeout` waking at the system timer's resolution. A tick that late makes input wait and state arrive in bursts. Check on macOS and Linux before fixing.
-- **The profiler overlay's GPU span read 15.8 ms in the keep** (phase 18, the app's browser pane, maybe in the background). Not yet checked in a foreground Chrome; if it holds, the panel's text and rectangles cost far more than they should.
+- **A throttled page's GPU times are not marked as such.** In a hidden pane about 20 ms lands in the last 2D span that draws, and the overlay's hint then reads the frame as GPU-bound. The overlay could say the page is throttled instead of trusting the number; `document.visibilityState` won't tell it, since the app's hidden pane reports `visible`.
 - **The lot's 4x MSAA: 4.6 ms of the Radeon's frame**, its velocity target 2.0 ms (phase 16). Neither is a millisecond on the RTX 5080. The Radeon's quality level could draw one sample.
 - **The lot's shadows: 31 ms of the Radeon's frame**, the largest cost measured, then its opaque meshes (25 ms) and its point and spot lights (14 ms). The integrated Radeon plays the lot at 16 frames a second; these three are where it gets playable.
 - **Lot on the Radeon is still 57 ms a frame, 44.7 of it GPU** (after milestone 7's draw skipping): the main pass about 25 ms and the sun's cascades about 14. The opaque meshes cost 25 ms of GPU while the whole resolution costs 9.5, so the main pass pays per triangle or per vertex more than per pixel. Next on the 3D track.
@@ -649,3 +647,26 @@ The yard did not move (146 draws). The lot on the Radeon is still under the 30 f
 
 **Tests:** `renderSwitches.test.ts` draws boxes at two levels of detail on either side of a boundary, one behind the camera and one across the frustum's edge, and asks for fewer draws and the same pixels with the switch on. Making the frustum test ignore the radius, the level of detail 20% too eager at either bound, or the casting flag inverted each fails it. The tests that count draws to see which passes are planned (cube faces cached, four cascades, a light's reach, a level of detail past the shadows) now turn the switch off, as they test the plan, not the skip.
 
+### Milestone 7: server ticks on time (15 Dec 2026)
+
+`m2d-server`'s `TickLoop` (`src/tickLoop.ts`), which the match worker runs its ticks on. Tested in `packages/server/test/tickLoop.test.ts` on a virtual clock, each case probed (no margin fails the grid and fine-timer cases, the largest overshoot as margin fails the fine timer's spin share, no catch-up limit fails the stall case).
+
+- **The cause is the timer's resolution, not the tick.** A bare copy of the old loop, with no game, was 7.7 ms late. Node's timers and `Atomics.wait` wake on Windows' 15.6 ms grid; another process raising the system resolution to 1 ms (`timeBeginPeriod`) did not change it, since Windows 11 grants it per process, and Node 24 has no way to ask for it. The grid model, lateness uniform over the quantum, predicts every variant measured: sleeping to the due time 7.8 ms late (measured 6.5 to 8.4); sleeping to `q` ms before and spinning the rest late by (15.6 − q)²/31.2 and busy q²/31.2 ms a tick: q = 2 gives 5.9 (measured 5.0 to 5.9), q = 4 gives 4.3 (3.8 to 4.1, busy 3.6 to 4.4%), q = 8 gives 1.9 (1.8 to 2.0, busy 13 to 14%). Spinning the whole tick is 0 ms late at a whole core.
+- **The loop wakes early by the overshoot four in five recent sleeps had, at most 4 ms, and yields (`setImmediate`) until the tick is due.** A fine timer's margin shrinks to its real overshoot, so Linux and macOS should begin ticks on time for well under a millisecond of spin; that is predicted by the model and the virtual-clock test, not measured, with no such machine here. The largest overshoot as the margin spun the full cap every tick wherever the timer was fine but now and then slow: 15 to 20% of a core in the real match. The 4 ms cap is the knee: 8 ms halves the lateness again for three times the spin.
+- **Measured in a running match** (arena fixture, 300-tick captures): `tick late` mean 7.5 to 8.4 ms, p90 14 to 15, max 20 to 27, before; 4.0 to 4.7, p90 about 10, max 12, after. The worker's own tick CPU is 0.1 to 0.2 ms either way. The five-tick catch-up rule is unchanged and tested.
+- **The pairs the keep showed are the same grid**: ticks due inside one quantum wake together. None ran back to back in the arena after the change.
+
+### Milestone 7: destroying twice (15 Dec 2026)
+
+A second `game.destroy()` threw in both Rapier backends: `rWorld.free()` on a freed world. `M2D.destroy` and each physics world's `destroy` now return at once the second time; `game.physics` is public, so the world guards itself rather than trusting the game to. Tested in `test/headless.test.ts` and `test/headless3d.test.ts` (2D and 3D, the game and the world) and `test/gpu/engine/resizeLifecycle.test.ts` (a drawing game releases its renderer once), each probed: without the world's guard the headless cases throw, and without the game's the renderer is released twice.
+
+### Milestone 7: the overlay's GPU span (15 Dec 2026)
+
+It does not hold; nothing in the panel needed fixing. The keep (built from this branch with the bench's build, page and GPU Chrome, 1280x720, 120 frames a reading, two rounds) with the overlay closed, then open:
+
+| GPU | `UI` | `overlays` | total | panel's CPU zone |
+| --- | --- | --- | --- | --- |
+| RTX 5080 | 0.25–0.29 → 0.77–0.93 | 0.00 → 0.28–0.32 | 2.3–2.5 → 3.1–3.2 | 0.85–0.88 |
+| Radeon (integrated) | 0.09 → 0.09 | 0.00 → 0.10–0.11 | 3.2–3.3 → 3.2 | 0.96–0.97 |
+
+- **The 15.8 ms was the hidden pane.** The same build in the app's browser pane, hidden, ran at 27 fps and read 18 to 20 ms in `overlays` with the panel open. With it closed, the same 20 ms moved to `UI` and `overlays` read 1 ms. So the time follows whichever span draws last, and it is the browser holding a throttled frame. The pane could not be brought in front from the session to compare. The reference page now says to read GPU times from a page in front, and the backlog has an entry for marking throttled readings.

@@ -123,7 +123,7 @@
 | `registerBackdropLayer(name, make)` | Register a painted layer a UI scene's `backdrop` lists in `properties.layers`. `make()` returns a fresh `{ draw(paint, frame), update?(deltaTime, frame) }` for each scene that names it (see [UI backdrops](../guide/ui)) |
 | `step(ticks)` | Run `ticks` whole ticks now (default 1) and return how many ran. Stops early when a tick requests a scene switch. Not gated on `paused`. A headless game's only way to advance |
 | `reset()` | Destroy constraints, clear entities, physics and layers, reset the camera to defaults, stop music. See [Game loop](../guide/game-loop#resetting) |
-| `destroy()` | Stop the loop and release every listener and resource |
+| `destroy()` | Stop the loop and release every listener and resource. Again, it does nothing |
 | `registerActor(name, Class)` | Make an actor available to scene prefabs |
 | `registerConstraint(name, Class)` | Make a constraint available to scene prefabs and placed objects. See [Built-in constraints](./constraints#attaching-one-from-a-scene) |
 | `loadAssets(manifest)` | Load an asset manifest, so scenes may reach for its sprite sheets and prefabs by uid. See [Asset manifest](./asset-manifest) |

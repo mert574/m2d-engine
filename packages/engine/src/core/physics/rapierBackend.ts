@@ -603,6 +603,7 @@ export interface RapierWorldOptions extends PhysicsWorldBaseOptions {
 
 export class RapierPhysicsWorld extends PhysicsWorldBase {
   currentGravity: Vector2;
+  #destroyed = false;
   rWorld: World;
   eventQueue: EventQueue;
   /** Bodies currently simulated (materialized). */
@@ -812,6 +813,8 @@ export class RapierPhysicsWorld extends PhysicsWorldBase {
   }
 
   destroy(): void {
+    if (this.#destroyed) return;
+    this.#destroyed = true;
     this.rWorld.free();
     this.eventQueue.free();
     this.added.clear();

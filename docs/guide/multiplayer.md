@@ -124,7 +124,9 @@ await writeFile('match.json', JSON.stringify(profileTrace(snapshot)));
 | `ticks` | `300` | 1 to 300 |
 | `level` | `1` | `2` also times each actor and constraint class, as in the browser |
 
-A frame holds the simulation's zones, `replicate` (building and sending the state messages), and the counter `tick late`: how many milliseconds after its time the tick began. A worker behind by more than five ticks drops the rest. Asking during a capture returns that capture. One still running when the match ends is refused.
+A frame holds the simulation's zones, `replicate` (building and sending the state messages), and the counter `tick late`: how many milliseconds after its time the tick began. A worker behind by more than five ticks drops the rest.
+
+A timer wakes late by up to its resolution, so the worker wakes as early as its recent wake-ups overshot and waits out the rest, spinning at most 4 ms. On Linux and macOS, where a timer is good to about a millisecond, ticks begin on time. Windows wakes on a 15.6 ms grid, and ticks there begin about 4 ms late on average, against 8 ms for the timer alone, for a few percent of a core per match. Asking during a capture returns that capture. One still running when the match ends is refused.
 
 ### Seeing the server from a client
 

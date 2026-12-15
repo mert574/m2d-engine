@@ -236,6 +236,8 @@ A 2D frame is up to five spans one after another, so they add up to `totalMs`. T
 
 WebGL2 times need the `EXT_disjoint_timer_query_webgl2` extension, which not every browser offers. A frame the GPU was interrupted in is `'unavailable'`.
 
+A page the browser throttles, in a hidden or background pane, reads tens of milliseconds more in the last span that draws anything: `UI`, or `overlays` while the overlay is open. That is the browser holding the frame, not drawing. Read GPU times from a page in front.
+
 ### 3D spans
 
 | Span | Covers |

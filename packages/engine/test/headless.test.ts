@@ -77,6 +77,14 @@ describe('a headless game', () => {
     }
   });
 
+  it('can be destroyed twice', async () => {
+    const game = await arena();
+    game.step(10);
+    game.destroy();
+    expect(() => game.destroy()).not.toThrow();
+    expect(() => game.physics.destroy()).not.toThrow();
+  });
+
   it('loads a level and ticks it', async () => {
     const game = await arena();
     game.input.setSnapshotSource(holding('ArrowRight', 'Space'));

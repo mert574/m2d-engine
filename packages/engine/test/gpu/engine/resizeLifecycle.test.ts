@@ -282,6 +282,14 @@ describe('resize lifecycle', () => {
       expect((game.renderer as WebGLRenderer).canvas).toBeNull();
     });
 
+    it('does nothing when destroyed again', () => {
+      const game = makeGame(displayCanvas(1280, 720));
+      const release = vi.spyOn(game.renderer, 'destroy');
+      game.destroy();
+      expect(() => game.destroy()).not.toThrow();
+      expect(release).toHaveBeenCalledTimes(1);
+    });
+
     // These listeners were bound inline with `.bind(this)`, so there was no
     // stable reference to remove and every destroyed game left a pair of
     // document listeners behind, still holding the whole engine alive.

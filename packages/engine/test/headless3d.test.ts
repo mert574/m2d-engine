@@ -84,6 +84,14 @@ async function loadYard(overrides: object = {}) {
 }
 
 describe('a 3D level, headless', () => {
+  it('can be destroyed twice', async () => {
+    const { game } = await loadYard();
+    game.step(10);
+    game.destroy();
+    expect(() => game.destroy()).not.toThrow();
+    expect(() => game.physics.destroy()).not.toThrow();
+  });
+
   it('builds every object with a body in three dimensions', async () => {
     const { game, scene } = await loadYard();
 

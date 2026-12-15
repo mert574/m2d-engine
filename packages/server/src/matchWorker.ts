@@ -19,13 +19,11 @@ import type { ServerMessage, StateMessage } from 'm2d-engine/net';
 import { CLOSE, isRecord } from './protocol.ts';
 import type { Match } from './match.ts';
 import type { FromWorker, MatchWorkerData, ToWorker } from './messages.ts';
+import { TickLoop } from './tickLoop.ts';
 
 const { module, matchId, debug } = workerData as MatchWorkerData;
 const port = parentPort!;
 const post = (message: FromWorker): void => port.postMessage(message);
-
-/** Most ticks run in one wake-up; a longer stall drops the backlog. */
-const MAX_CATCH_UP = 5;
 
 const { default: match } = await import(module) as { default: Match };
 
@@ -218,6 +216,7 @@ let stopped = false;
 function end(reason: string): void {
   if (stopped) return;
   stopped = true;
+  tickLoop.stop();
   post({ type: 'ended', reason });
 }
 
@@ -315,21 +314,7 @@ function capture(ticks: number, level: Exclude<ProfilerLevel, 0>): void {
   };
 }
 
-const step = game.time.fixedTimestep * 1000;
-let origin = performance.now();
-let done = 0;
-function loop(): void {
-  if (stopped) return;
-  const owed = Math.floor((performance.now() - origin) / step) - done;
-  const run = Math.min(owed, MAX_CATCH_UP);
-  for (let i = 0; i < run && !stopped; i++) {
-    tick(performance.now() - (origin + (done + 1) * step));
-    done++;
-  }
-  if (owed > MAX_CATCH_UP) origin = performance.now() - done * step;
-  const next = origin + (done + 1) * step - performance.now();
-  setTimeout(loop, Math.max(0, next));
-}
+const tickLoop = new TickLoop(game.time.fixedTimestep * 1000, tick);
 
 port.on('message', (message: ToWorker) => {
   switch (message.type) {
@@ -359,4 +344,4 @@ port.on('message', (message: ToWorker) => {
 });
 
 post({ type: 'ready' });
-loop();
+tickLoop.start();
