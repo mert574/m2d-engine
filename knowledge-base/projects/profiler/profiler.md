@@ -310,7 +310,9 @@ The cost hint in the settings menu stays deferred until the owner asks.
 Milestone 7's list: what is left to gain, largest first where there is a number (owner, 14 Dec 2026: "note this down"). Any other bug, bottleneck or unoptimized code met while working, in any phase, goes here too (owner, 15 Dec 2026). The entries above phase 16's were validated in earlier sessions:
 
 - **The showcase's `draw hooks`: 4.9 ms of CPU a frame**, mostly its own drawing code submitting every primitive. On the RTX 5080 it is most of the frame.
-- **The lot holds 827 MB of GPU memory** (phase 17, RTX 5080): textures 470, render targets 139, geometry 117, buffers 101. The models' textures are KTX2 (the compiler refuses any it could not encode), but the scene's surface materials are not: 60 Poly Haven 1k JPGs (`textures/*_{diff,nor_gl,arm}_1k.jpg`, from `TEXTURES` in `fetchPolyHaven.ts`), each decoded to RGBA8 with a full mip chain, 5.3 MB apiece, about 320 MB. One uncompressed 2048 image (21 MB) is not yet traced. Encoding the surface sets to KTX2 as the models are would cut them to about a quarter, which matters most on an integrated GPU that shares system memory.
+- **The lot holds 827 MB of GPU memory** (phase 17, RTX 5080): textures 470, render targets 139, geometry 117, buffers 101. The textures' share is fixed by the surface textures track (milestone 7), which expects about 197 MB of textures; what is left is below.
+- **The editor's texture import leaves a JPEG** (`packages/editor-host/src/assets.ts`, `type: 'textures'`): it fetches the colour map only, as a JPEG, so a project's imported surface is RGBA8 on the GPU and has no normal or `arm` map. It could fetch the three maps and encode them with `encodeImages`, as the yard's build does.
+- **A surface map's KTX2 file downloads larger than its JPEG**: the lot's 60 are 50 MB against 45, the UASTC normal and `arm` maps being most of it. ETC1S for `arm`, or a lower UASTC level with rate-distortion, would trade a little quality for the bytes.
 - **3D shadow maps take 93 MB from the start, in any scene**: sun 64 MB (2048x2048x4), spot 16 MB, point cubes 9 MB, made at init whether or not a light casts. Made on demand, or sized by the quality level, the yard and every 3D scene without those lights would not pay it.
 - **The lot's `instances` buffer is 42 MB and `remap` 15 MB.** Both grow to a capacity and never shrink; how many instances need that much is not yet known.
 - **A throttled page's GPU times are not marked as such.** In a hidden pane about 20 ms lands in the last 2D span that draws, and the overlay's hint then reads the frame as GPU-bound. The overlay could say the page is throttled instead of trusting the number; `document.visibilityState` won't tell it, since the app's hidden pane reports `visible`.
@@ -670,3 +672,22 @@ It does not hold; nothing in the panel needed fixing. The keep (built from this 
 | Radeon (integrated) | 0.09 → 0.09 | 0.00 → 0.10–0.11 | 3.2–3.3 → 3.2 | 0.96–0.97 |
 
 - **The 15.8 ms was the hidden pane.** The same build in the app's browser pane, hidden, ran at 27 fps and read 18 to 20 ms in `overlays` with the panel open. With it closed, the same 20 ms moved to `UI` and `overlays` read 1 ms. So the time follows whichever span draws last, and it is the browser holding a throttled frame. The pane could not be brought in front from the session to compare. The reference page now says to read GPU times from a page in front, and the backlog has an entry for marking throttled readings.
+
+### Milestone 7: surface textures as KTX2 (15 Dec 2026)
+
+The lot's surface maps as KTX2. Measured with `profile_scene`'s memory (RTX 5080, editor's GPU Chrome) on a copy of the lot without the 80 Poly Haven models, which this worktree had not built; texture bytes do not depend on them, so the drop carries over to the full lot.
+
+| | Textures | Largest texture |
+| --- | --- | --- |
+| Before | 382.8 MB | `image 2048x2048`, 22.4 MB, then 60 `image 1024x1024` at 5.6 MB |
+| Surface maps as KTX2 | 131.2 MB | the same 2048 image; the maps are `image (bc7) 1024x1024`, 1.4 MB |
+| Truck and fox as KTX2 | 110.2 MB | `image (bc7) 2048x2048`, 5.6 MB |
+
+- **The cause, with numbers that predicted the result.** A JPEG decodes to RGBA8 and is mipped on the GPU: 1024² × 4 × 4/3 = 5,592,404 bytes. BC7 with the file's own mips is 87,383 blocks of 16 bytes, 1,398,128. Sixty maps save 251,656,560 bytes, and the measured drop was exactly that, as was the truck's and fox's 20,971,464. The full lot should go from 470 to about 197 MB.
+- **The untraced 2048 image was `models/CesiumMilkTruck.glb`**, a Khronos sample whose 2048 JPEG the compiler never saw; the Fox beside it carried a 1024 PNG. Both are re-encoded in place with `ktx2Parallel` (structure checked node for node, the fox seen walking), and the notice says so.
+- **Engine:** a `mesh.texture` map named `.ktx2` loads through `modelLoader`'s `loadTexture`, transcoded in the model loader's workers as models are: on the main thread the lot's 60 maps were about a second of wasm at load (normal and `arm` maps 0.45 s each set, colour 0.13 s). sRGB or linear stays the slot's choice, as for a model. A 2D level never reaches it: the loader already refuses a `mesh` there.
+- **Pipeline:** `encodeImages` in `ktx2Pool.ts` encodes loose images on the compiler's worker pool, with the settings of the glTF slot each fills. `buildModels.ts` fetches the maps into `assets-src/polyhaven-textures/` and writes `.ktx2` beside the dev textures; 60 maps encode in 26 s on 4 threads. The encode is faithful: each map's mean is within a level of the JPEG's and the region means of before-and-after shots differ by less than their noise floor.
+- **Fixed on the way: a scene's shape materials never let go.** `Scene.unload` released its models but kept `meshMaterials`, and the next visit decoded and uploaded every surface map again, with a uniform per material: the lot left its surfaces on the GPU at each visit, 335 MB as JPEGs. The scene now gives them to `renderer.unloadMaterials` at unload; `gpuMemory.test.ts` visits a textured level three times and returns to the total it left.
+
+Related: [[3d]]
+

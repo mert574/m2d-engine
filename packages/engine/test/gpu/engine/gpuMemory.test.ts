@@ -126,6 +126,42 @@ describe('a level loaded and left', () => {
     }
   });
 
+  const SURFACES = {
+    ...CRATES,
+    prefabs: { crate: { ...CRATES.prefabs.crate, mesh: { color: '#ffffff', texture: { url: 'textures/blue.ktx2', arm: 'textures/blue-linear.ktx2' } } } }
+  };
+  const fixtures = { basePath: new URL('../../fixtures/', import.meta.url).href };
+
+  it('3D: KTX2 surface textures upload block-compressed, colour in sRGB and the other maps linear', async () => {
+    const { game, frame } = await play({ dimensions: 3, worldWidth: 20, worldHeight: 20, ...fixtures }, SURFACES, 3);
+    await game.sceneManager.switchTo('level');
+    frame();
+    const renderer = game.renderer as WebGPURenderer;
+    const material = [...game.sceneManager.currentScene!.meshMaterials.values()].find((each) => each.baseColorTexture)!;
+    const format = (image: unknown) => renderer.textures!.textures.get(image as WeakKey)!.format;
+    expect(format(material.baseColorTexture)).toMatch(/-srgb$/);
+    expect(format(material.metallicRoughnessTexture)).not.toMatch(/-srgb$/);
+    const images = renderer.memory.largest(100).filter(({ label }) => label.startsWith('image'));
+    expect(images.map(({ label }) => label)).toEqual([`image (${renderer.transcodeTarget}) 16x16`, `image (${renderer.transcodeTarget}) 16x16`]);
+  });
+
+  it('3D: its surface textures go with it, every visit', async () => {
+    const { game, frame } = await play({ dimensions: 3, worldWidth: 20, worldHeight: 20, ...fixtures }, SURFACES, 3);
+    frame();
+    const start = game.renderer.memory.totals();
+    const visits: Array<Record<MemoryKind, number>> = [];
+    for (let i = 0; i < 3; i++) {
+      await game.sceneManager.switchTo('level');
+      frame();
+      expect(game.renderer.memory.totals().textures).toBeGreaterThan(start.textures);
+      await game.sceneManager.switchTo('empty');
+      frame();
+      visits.push(game.renderer.memory.totals());
+    }
+    expect(visits.map(({ textures }) => textures)).toEqual([start.textures, start.textures, start.textures]);
+    expect(visits[2]).toEqual(visits[0]);
+  });
+
   it('3D: a destroyed game leaves nothing of its own on the shared device', async () => {
     const { game, frame } = await play({ dimensions: 3, worldWidth: 20, worldHeight: 20 }, CRATES, 3);
     await game.sceneManager.switchTo('level');

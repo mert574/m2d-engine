@@ -4,7 +4,7 @@ import { initWebGPU } from '../../src/core/renderers/webgpu/device.ts';
 import { initBasis, transcodeKTX2 } from '../../src/core/renderers/webgpu/basis.ts';
 import type { TranscodedTexture } from '../../src/core/renderers/webgpu/basis.ts';
 import { parseGLB, setKTX2Decoder } from '../../src/core/gltf.ts';
-import { loadModel, workersAvailable, destroyModelLoader } from '../../src/core/modelLoader.ts';
+import { loadModel, loadTexture, workersAvailable, destroyModelLoader } from '../../src/core/modelLoader.ts';
 import { createCanvasElement } from '../../src/testing/environment.ts';
 
 // The model loader's worker path, which needs a browser's Web Worker. The
@@ -39,5 +39,13 @@ describe('the model loader in a browser', () => {
     // Transferred, not copied: the buffers are real, detached nowhere on this side.
     expect(w.geometry.positions.buffer.byteLength).toBeGreaterThan(0);
     r.destroy();
+  });
+
+  it('transcodes a scene\'s KTX2 texture in a worker, as the main thread would', async () => {
+    const url = new URL('../fixtures/textures/blue.ktx2', import.meta.url).href;
+    const fromWorker = await loadTexture(url, { transcodeTarget: 'bc7' }) as TranscodedTexture;
+    const onMain = transcodeKTX2(await initBasis(), new Uint8Array(await (await fetch(url)).arrayBuffer()), 'bc7');
+    expect([fromWorker.base, fromWorker.width, fromWorker.mips!.length]).toEqual(['bc7', 16, onMain.mips!.length]);
+    expect(fromWorker.mips).toEqual(onMain.mips);
   });
 });

@@ -19,7 +19,8 @@ import { SceneProps } from './sceneProps.ts';
 import { Path } from './path.ts';
 import { withParticleDefaults, type ParticleField } from './particles.ts';
 import { cycleLook, advanceCycle } from './look.ts';
-import { lodFor, type Model } from './gltf.ts';
+import { lodFor, type DecodedImage, type Model } from './gltf.ts';
+import { loadTexture } from './modelLoader.ts';
 import { loadHDR, type HDRImage } from './hdr.ts';
 import { Animator3D } from './animator3d.ts';
 import { Quat, type Quaternion, type Vector3 } from './math.ts';
@@ -577,7 +578,9 @@ export class Scene {
 
   /**
    * The images named by the prefabs' `mesh.texture` blocks, decoded once
-   * each and wrapped as materials. The material object is stable for the
+   * each and wrapped as materials: a `.ktx2` file transcoded in the model
+   * loader's workers, block-compressed with its own mips, anything else as a
+   * full-size RGBA8 image. The material object is stable for the
    * scene's life — the renderer caches bind groups by its identity and
    * `Frame3D` groups instances by it.
    */
@@ -590,17 +593,17 @@ export class Scene {
       if (!wanted.has(key)) wanted.set(key, texture);
     };
     for (const prefab of Object.values(this.config.prefabs ?? {})) want(prefab.mesh?.texture);
-    // An object may texture its own instance through its overrides.
     for (const layer of this.config.layers ?? []) {
       for (const object of layer.objects ?? []) want(object.overrides?.mesh?.texture);
     }
-    // One decode per image, however many materials share it: two tile
+    // One decode per file, however many materials share it: two tile
     // sizes of the same brick read one file.
-    const images = new Map<string, Promise<ImageBitmap>>();
-    const image = (url: string): Promise<ImageBitmap> => {
+    const images = new Map<string, Promise<DecodedImage>>();
+    const image = (url: string): Promise<DecodedImage> => {
       let loading = images.get(url);
       if (!loading) {
         images.set(url, loading = (async () => {
+          if (url.endsWith('.ktx2')) return loadTexture(this.game.options.basePath + url, { transcodeTarget: this.game.renderer.transcodeTarget ?? undefined });
           const response = await fetch(this.game.options.basePath + url);
           if (!response.ok) throw new Error(`M2D: could not fetch texture ${url} (${response.status})`);
           return createImageBitmap(await response.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
@@ -1590,6 +1593,9 @@ export class Scene {
       this.game.time?.clear();
       return;
     }
+
+    this.game.renderer?.unloadMaterials?.(this.meshMaterials.values());
+    this.meshMaterials.clear();
 
     // Camera setup is scene state: the mode, bounds, zoom or rotation follow
     // this scene chose must not leak into the next one. onExit runs first so

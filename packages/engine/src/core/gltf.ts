@@ -321,6 +321,14 @@ export function setKTX2Decoder(decoder: KTX2Decoder | null): void {
   ktx2Decoder = decoder;
 }
 
+/** Fetch a `.ktx2` file outside a model (a scene's surface map) and decode it as a model's KTX2 images are. */
+export async function loadKTX2(url: string): Promise<DecodedImage> {
+  if (!ktx2Decoder) throw new Error('M2D: no KTX2 decoder; a 3D renderer sets one');
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`M2D: could not fetch texture ${url} (${response.status})`);
+  return ktx2Decoder(new Uint8Array(await response.arrayBuffer()));
+}
+
 async function defaultDecodeImage(bytes: Uint8Array, mimeType: string): Promise<DecodedImage> {
   if (mimeType === 'image/ktx2') return ktx2Decoder ? ktx2Decoder(bytes) : null;
   if (typeof createImageBitmap !== 'function') return null;

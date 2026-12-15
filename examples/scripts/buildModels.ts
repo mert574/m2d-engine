@@ -29,7 +29,8 @@ import { execFile } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { availableParallelism, totalmem } from 'node:os';
-import { ASSETS, PIECES, HDRIS, TEXTURES, TEXTURE_MAPS, fetchAsset, fetchHDRI, fetchTexture, texturePath, HDRI_DIR } from './fetchPolyHaven.ts';
+import { encodeImages } from 'm2d-editor-host/pipeline/ktx2Pool.ts';
+import { ASSETS, PIECES, HDRIS, TEXTURES, TEXTURE_MAPS, TEXTURE_DIR, fetchAsset, fetchHDRI, fetchTexture, texturePath, textureSourcePath, HDRI_DIR } from './fetchPolyHaven.ts';
 import { OUT_DIR, FORMAT, QUALITY, sourceOf, outputsOf, type QualitySet } from './compileModel.ts';
 
 const args = process.argv.slice(2);
@@ -131,17 +132,24 @@ function compile(id: string): Promise<string> {
   });
 }
 
-// Textures the lot maps onto its roads and plinths: a megabyte each,
-// never compiled, and fetched with --missing because a scene names them.
-// Each with its colour, normal and occlusion-roughness-metal maps.
+// Textures the lot maps onto its roads and buildings: each map fetched
+// as a JPEG and encoded to KTX2 with the settings of the model slot it
+// fills, so the GPU holds it block-compressed, a quarter of RGBA8.
+// Never compiled otherwise, and built with --missing because a scene names them.
 const textures = (ids.length ? ids.filter((id) => id in TEXTURES) : Object.keys(TEXTURES))
   .filter((id) => !missingOnly || TEXTURE_MAPS.some(([, suffix]) => !existsSync(texturePath(id, TEXTURES[id]!, suffix))));
-for (const id of textures) {
-  for (const map of TEXTURE_MAPS) {
-    if (missingOnly && existsSync(texturePath(id, TEXTURES[id]!, map[1]))) continue;
-    const { bytes, name, authors } = await fetchTexture(id, TEXTURES[id]!, map);
-    console.log(`${id} ${map[1]} (${name}, by ${authors.join(', ')}) at ${TEXTURES[id]}: ${(bytes / 1e6).toFixed(1)} MB`);
-  }
+const maps = textures.flatMap((id) => TEXTURE_MAPS.map((map) => ({ id, map, to: texturePath(id, TEXTURES[id]!, map[1]) })))
+  .filter(({ to }) => !missingOnly || !existsSync(to));
+for (const { id, map } of maps) {
+  const { bytes, name, authors, fetched } = await fetchTexture(id, TEXTURES[id]!, map);
+  if (fetched) console.log(`${id} ${map[1]} (${name}, by ${authors.join(', ')}) at ${TEXTURES[id]}: ${(bytes / 1e6).toFixed(1)} MB`);
+}
+if (maps.length && !downloadOnly) {
+  const t0 = Date.now();
+  const encoded = await encodeImages(maps.map(({ id, map }) => ({ image: new Uint8Array(readFileSync(textureSourcePath(id, TEXTURES[id]!, map[1]))), slot: map[2] })), { threads: ENCODE_THREADS });
+  mkdirSync(TEXTURE_DIR, { recursive: true });
+  maps.forEach(({ to }, i) => writeFileSync(to, encoded[i]!));
+  console.log(`${maps.length} texture maps encoded to KTX2 in ${seconds(Date.now() - t0)} → ${TEXTURE_DIR}`);
 }
 
 if (!wanted.length) {

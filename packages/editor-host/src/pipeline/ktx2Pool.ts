@@ -1,5 +1,6 @@
 /**
- * Encodes a document's textures to KTX2 on a pool of worker threads.
+ * Encodes a document's textures, or a scene's surface maps
+ * (`encodeImages`), to KTX2 on a pool of worker threads.
  *
  * This replaces three passes of `ktx2-encoder`'s glTF-Transform plugin.
  * The plugin starts every texture at once but hands them all to one
@@ -65,6 +66,49 @@ function encode(worker: Worker, request: EncodeRequest): Promise<Uint8Array<Arra
   });
 }
 
+/** The encoder's settings for a texture in these glTF slots, or none when no slot is one it encodes. */
+export function slotOptions(slots: string[]): EncodeOptions | undefined {
+  return SLOT_OPTIONS.find(([slot]) => slots.some((name) => slot.test(name)))?.[1];
+}
+
+/**
+ * Encode every request on `threads` workers, largest first so the long
+ * encodes start at once and the small ones fill in. `done` gets each
+ * result as it lands.
+ */
+async function encodeAll<T extends EncodeRequest>(requests: T[], threads: number, done: (request: T, out: Uint8Array<ArrayBuffer>) => void): Promise<void> {
+  const waiting = [...requests].sort((a, b) => b.image.byteLength - a.image.byteLength);
+  const workers = Array.from({ length: Math.min(threads, waiting.length) }, () => new Worker(new URL('./ktx2Worker.ts', import.meta.url)));
+  try {
+    await Promise.all(workers.map(async (worker) => {
+      for (let request = waiting.shift(); request; request = waiting.shift()) {
+        done(request, await encode(worker, { image: request.image, options: request.options }));
+      }
+    }));
+  } finally {
+    await Promise.all(workers.map((worker) => worker.terminate()));
+  }
+}
+
+/**
+ * PNG, JPEG or WebP images outside a model to KTX2, each with the settings
+ * of the glTF slot it fills (`baseColorTexture`, `normalTexture`,
+ * `metallicRoughnessTexture`...), as a model's textures are encoded:
+ * a scene's surface maps. Results in the order asked.
+ */
+export async function encodeImages(
+  images: Array<{ image: Uint8Array<ArrayBuffer>; slot: string }>, { threads = encodeThreads() }: { threads?: number } = {}
+): Promise<Array<Uint8Array<ArrayBuffer>>> {
+  const requests = images.map(({ image, slot }, index) => {
+    const options = slotOptions([slot]);
+    if (!options) throw new Error(`no KTX2 settings for the slot '${slot}'`);
+    return { image, options, index };
+  });
+  const out: Array<Uint8Array<ArrayBuffer>> = [];
+  await encodeAll(requests, threads, ({ index }, bytes) => { out[index] = bytes; });
+  return out;
+}
+
 interface EncodeJob extends EncodeRequest {
   texture: Texture;
   /** What the cache knows the encode by: the image and the settings. */
@@ -77,8 +121,7 @@ function jobsOf(document: Document): EncodeJob[] {
   for (const texture of document.getRoot().listTextures()) {
     const image = texture.getImage();
     if (!image || !/^image\/(png|jpeg|webp)$/.test(texture.getMimeType())) continue;
-    const slots = slotsOf(texture);
-    const options = SLOT_OPTIONS.find(([slot]) => slots.some((name) => slot.test(name)))?.[1];
+    const options = slotOptions(slotsOf(texture));
     if (!options) continue;
     const key = `${createHash('sha1').update(image).digest('hex')}:${JSON.stringify(options)}`;
     jobs.push({ texture, image, options, key });
@@ -107,20 +150,10 @@ export function ktx2Parallel({ threads = encodeThreads(), cache = null }: Ktx2Pa
       if (known) job.texture.setImage(known).setMimeType('image/ktx2');
       else waiting.push(job);
     }
-    // Largest first, so the long encodes start at once and the small ones fill in.
-    waiting.sort((a, b) => b.image.byteLength - a.image.byteLength);
-    const workers = Array.from({ length: Math.min(threads, waiting.length) }, () => new Worker(new URL('./ktx2Worker.ts', import.meta.url)));
-    try {
-      await Promise.all(workers.map(async (worker) => {
-        for (let job = waiting.shift(); job; job = waiting.shift()) {
-          const out = await encode(worker, { image: job.image, options: job.options });
-          job.texture.setImage(out).setMimeType('image/ktx2');
-          cache?.set(job.key, out);
-        }
-      }));
-    } finally {
-      await Promise.all(workers.map((worker) => worker.terminate()));
-    }
+    await encodeAll(waiting, threads, (job, out) => {
+      job.texture.setImage(out).setMimeType('image/ktx2');
+      cache?.set(job.key, out);
+    });
     document.createExtension(KHRTextureBasisu).setRequired(true);
   };
   Object.defineProperty(transform, 'name', { value: 'ktx2Parallel' });

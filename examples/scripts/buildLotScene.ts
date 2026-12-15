@@ -197,7 +197,7 @@ const solid = (color: string, url: Omit<Texture, 'size'>, size: number, roughnes
 /** A plain painted part: a window frame, a door, a sign. */
 const paint = (color: string, roughness = 0.6, extra: Mesh = {}): Prefab => ({ actor: 'Ground', mesh: { color, roughness, ...extra } });
 /** A fetched texture's three maps, as `mesh.texture` names them. */
-const tex = (id: string): Omit<Texture, 'size'> => ({ url: `textures/${id}_diff_1k.jpg`, normal: `textures/${id}_nor_gl_1k.jpg`, arm: `textures/${id}_arm_1k.jpg` });
+const tex = (id: string): Omit<Texture, 'size'> => ({ url: `textures/${id}_diff_1k.ktx2`, normal: `textures/${id}_nor_gl_1k.ktx2`, arm: `textures/${id}_arm_1k.ktx2` });
 
 /**
  * The sculpture terrace's materials, by what each shows. Metals: full

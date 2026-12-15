@@ -678,7 +678,7 @@ const MESH = s.object({
   checker: s.number({ min: 0, unit: 'm', description: 'A two-tone checker of this cell size; 0 for none' }),
   castShadow: s.boolean({ default: true, description: 'Off for a glowing shell around a light, which would otherwise shadow its own lamp' }),
   texture: s.object({
-    url: s.string({ required: true, nonEmpty: true, description: 'An image, relative to the game\'s basePath' }),
+    url: s.string({ required: true, nonEmpty: true, description: 'An image, relative to the game\'s basePath; a .ktx2 file stays block-compressed on the GPU' }),
     size: s.number({ positive: true, initial: 1, unit: 'm', description: 'Metres per tile, mapped planar: from the world on a static body, so a floor and a wall tile alike; in the body\'s own frame on one that moves, so the texture moves with it' }),
     normal: s.string({ nonEmpty: true, description: 'A tangent-space normal map (OpenGL convention, +Y up), tiled as the colour is' }),
     arm: s.string({ nonEmpty: true, description: 'Occlusion, roughness and metal in red, green and blue; the mesh\'s roughness and metallic scale it' })

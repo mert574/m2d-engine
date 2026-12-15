@@ -311,7 +311,7 @@ export type ResolvedOptions = M2DOptions & Required<Pick<M2DOptions, keyof typeo
  */
 export type GameRenderer = BaseRenderer & Partial<Pick<WebGPURenderer,
   'uiBackend' | 'effects' | 'shadowQuality' | 'setShadowQuality' | 'fullscreenElement' | 'transcodeTarget' |
-  'createFrame' | 'render' | 'createView' | 'resizeView' | 'removeView' | 'unloadModel'>>;
+  'createFrame' | 'render' | 'createView' | 'resizeView' | 'removeView' | 'unloadModel' | 'unloadMaterials'>>;
 
 /** A rendering feature the cvar `cvar` switches off. See `M2D.renderSwitches`. */
 export interface GameSwitch {

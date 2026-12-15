@@ -310,9 +310,9 @@ Hedgerow Court's two are also lightly colour-graded (the lawn warmed, the hedge 
 
 ## 3D sample models: Cesium Milk Truck, Box Textured
 
-- Cesium Milk Truck — © 2017 Cesium, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode), from the [Khronos glTF Sample Assets](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CesiumMilkTruck). Used as-is in `examples/src/yard/models/`. The Cesium logo on it is a trademark of Cesium and not covered by the licence.
+- Cesium Milk Truck — © 2017 Cesium, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode), from the [Khronos glTF Sample Assets](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CesiumMilkTruck). Used in `examples/src/yard/models/` with its texture re-encoded to KTX2. The Cesium logo on it is a trademark of Cesium and not covered by the licence.
 - Box Textured — © 2017 Cesium, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode), from the [Khronos glTF Sample Assets](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/BoxTextured). Used as-is as a test fixture in `packages/engine/test/fixtures/models/`.
-- Fox — © 2014 tomkranis (rigging and animation), © 2017 AsoboStudio and scurest (glTF conversion), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode), from the [Khronos glTF Sample Assets](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Fox). Used as-is in `examples/src/yard/models/`.
+- Fox — © 2014 tomkranis (rigging and animation), © 2017 AsoboStudio and scurest (glTF conversion), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode), from the [Khronos glTF Sample Assets](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Fox). Used in `examples/src/yard/models/` with its texture re-encoded to KTX2.
 - Rigged Simple — © 2017 Cesium, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode), from the [Khronos glTF Sample Assets](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/RiggedSimple). Used as-is as a test fixture in `packages/engine/test/fixtures/models/`.
 ## Poly Haven models (CC0)
 

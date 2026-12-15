@@ -1,8 +1,9 @@
 /**
- * Loading models off the main thread.
+ * Loading models, and KTX2 textures, off the main thread.
  *
  * `loadModel(url)` does what `gltf.ts`'s `loadGLB` does — fetch, parse,
- * transcode — but in a web worker, so a level streaming its props in does
+ * transcode — and `loadTexture(url)` what its `loadKTX2` does, but in a
+ * web worker, so a level streaming its props in does
  * not stall the frame it streams into. A small pool of workers shares the
  * work (half the cores, at most four: the GPU upload that follows is
  * main-thread anyway, and more workers would only queue there), and each
@@ -13,8 +14,8 @@
  * caller never has to know which it got. The pool is keyed by transcode
  * target, since a worker's KTX2 decoder is set once.
  */
-import { loadGLB } from './gltf.ts';
-import type { Model } from './gltf.ts';
+import { loadGLB, loadKTX2 } from './gltf.ts';
+import type { DecodedImage, Model } from './gltf.ts';
 import type { TranscodeTarget } from './renderers/webgpu/basis.ts';
 
 /** Workers per target: half the cores, one at least, four at most. */
@@ -23,14 +24,14 @@ const POOL_SIZE = Math.max(1, Math.min(4, Math.floor((globalThis.navigator?.hard
 /** What `gltfWorker.ts` posts back for a job. */
 interface WorkerResponse {
   id: number;
-  model?: Model;
+  result?: unknown;
   error?: string;
 }
 
 interface Pool {
   workers: Worker[];
   busy: number[];
-  pending: Map<number, { resolve: (model: Model) => void; reject: (error: Error) => void }>;
+  pending: Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>;
 }
 
 const pools = new Map<string, Pool>();
@@ -80,7 +81,7 @@ function poolFor(target: string): Pool {
       pool.pending.delete(data.id);
       pool.busy[i]!--;
       if (data.error) job.reject(new Error(data.error));
-      else job.resolve(data.model!);
+      else job.resolve(data.result);
     };
     worker.onerror = (event) => {
       // A worker that cannot even start (a bundler that did not carry the
@@ -98,34 +99,47 @@ function poolFor(target: string): Pool {
   return pool;
 }
 
+/** One job on the target's pool, or `fallback` on this thread where there are no workers. */
+async function run<T>(url: string, kind: 'model' | 'ktx2', target: TranscodeTarget, fallback: () => Promise<T>): Promise<T> {
+  if (!workersAvailable()) return fallback();
+  // The worker resolves a relative URL against its own script, not the
+  // page; make it absolute here, where the page is.
+  const absolute = new URL(url, document.baseURI).href;
+  const pool = poolFor(target);
+  let slot = 0;
+  for (let i = 1; i < pool.busy.length; i++) if (pool.busy[i]! < pool.busy[slot]!) slot = i;
+  pool.busy[slot]!++;
+  const id = nextId++;
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      pool.pending.set(id, { resolve: resolve as (result: unknown) => void, reject });
+      pool.workers[slot]!.postMessage({ id, url: absolute, kind, target });
+    });
+  } catch (error) {
+    if (!workersBroken) throw error;
+    // The workers went away under us; the main thread still can.
+    return fallback();
+  }
+}
+
 /**
  * Fetch and parse a `.glb`, off the main thread where possible.
  * @param url - Resolved against the page, as `fetch` would
  * @param options.transcodeTarget - The GPU's block format for KTX2 textures; `renderer.transcodeTarget`
  * @returns A `gltf.ts` model
  */
-export async function loadModel(
-  url: string, { transcodeTarget = 'rgba8' }: { transcodeTarget?: TranscodeTarget } = {}
-): Promise<Model> {
-  if (!workersAvailable()) return loadGLB(url);
-  // The worker resolves a relative URL against its own script, not the
-  // page; make it absolute here, where the page is.
-  const absolute = new URL(url, document.baseURI).href;
-  const pool = poolFor(transcodeTarget);
-  let slot = 0;
-  for (let i = 1; i < pool.busy.length; i++) if (pool.busy[i]! < pool.busy[slot]!) slot = i;
-  pool.busy[slot]!++;
-  const id = nextId++;
-  try {
-    return await new Promise<Model>((resolve, reject) => {
-      pool.pending.set(id, { resolve, reject });
-      pool.workers[slot]!.postMessage({ id, url: absolute, target: transcodeTarget });
-    });
-  } catch (error) {
-    if (!workersBroken) throw error;
-    // The workers went away under us; the main thread still can.
-    return loadGLB(url);
-  }
+export function loadModel(url: string, { transcodeTarget = 'rgba8' }: { transcodeTarget?: TranscodeTarget } = {}): Promise<Model> {
+  return run(url, 'model', transcodeTarget, () => loadGLB(url));
+}
+
+/**
+ * Fetch and transcode a `.ktx2` file, off the main thread where possible:
+ * a UASTC map is tens of milliseconds of wasm, and a level names dozens.
+ * @param url - Resolved against the page, as `fetch` would
+ * @param options.transcodeTarget - The GPU's block format; `renderer.transcodeTarget`
+ */
+export function loadTexture(url: string, { transcodeTarget = 'rgba8' }: { transcodeTarget?: TranscodeTarget } = {}): Promise<DecodedImage> {
+  return run(url, 'ktx2', transcodeTarget, () => loadKTX2(url));
 }
 
 /** Stop every worker; a test or a page teardown. */

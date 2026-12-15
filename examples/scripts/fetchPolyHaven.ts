@@ -109,11 +109,10 @@ export const HDRI_DIR = resolve(import.meta.dirname, '..', 'src', 'yard', 'envir
 
 /**
  * Textures the examples map onto primitive shapes (the lot's roads, kerbs,
- * walls and buildings), by id and resolution. Like a panorama, a texture
- * needs no compile step. Each comes as the three maps a shape's
- * `mesh.texture` reads (`TEXTURE_MAPS`): colour, normal, and occlusion-
- * roughness-metal; the rest Poly Haven offers (displacement, bump) draw
- * nothing here and are not fetched.
+ * walls and buildings), by id and resolution. Each comes as the three maps
+ * a shape's `mesh.texture` reads (`TEXTURE_MAPS`): colour, normal, and
+ * occlusion-roughness-metal; the rest Poly Haven offers (displacement,
+ * bump) draw nothing here and are not fetched.
  */
 export const TEXTURES: Record<string, string> = {
   asphalt_03: '1k',
@@ -147,29 +146,37 @@ export const TEXTURES: Record<string, string> = {
   painted_metal_shutter: '1k'
 };
 
-/** Where a fetched texture lands, beside the generated dev textures. */
+/** Where a texture's maps are fetched to: the encoder's input, ignored by git like the models' sources. */
+export const TEXTURE_SOURCE_DIR = resolve(import.meta.dirname, '..', 'assets-src', 'polyhaven-textures');
+
+/** Where an encoded texture lands, beside the generated dev textures. */
 export const TEXTURE_DIR = resolve(import.meta.dirname, '..', 'src', 'yard', 'textures');
 
-/** The file a texture's colour map is saved as, which a scene's `url` names. */
-export const texturePath = (id: string, resolution: string, map = 'diff'): string => resolve(TEXTURE_DIR, `${id}_${map}_${resolution}.jpg`);
-
-type TextureMap = [map: string, suffix: string];
-
 /**
- * The maps fetched for each texture, by the API's name and the file's
- * suffix: the colour, the normal map and the occlusion-roughness-metal
- * map a shape's `mesh.texture` reads as `url`, `normal` and `arm`.
+ * A map as Poly Haven's API names it, the file's suffix, and the glTF
+ * slot whose KTX2 settings encode it: colour in sRGB, the others linear.
  */
-export const TEXTURE_MAPS: [TextureMap, TextureMap, TextureMap] = [['Diffuse', 'diff'], ['nor_gl', 'nor_gl'], ['arm', 'arm']];
+type TextureMap = [map: string, suffix: string, slot: string];
+
+/** The maps of each texture, which a shape's `mesh.texture` reads as `url`, `normal` and `arm`. */
+export const TEXTURE_MAPS: [TextureMap, TextureMap, TextureMap] = [
+  ['Diffuse', 'diff', 'baseColorTexture'], ['nor_gl', 'nor_gl', 'normalTexture'], ['arm', 'arm', 'metallicRoughnessTexture']
+];
+
+/** The KTX2 file a texture's map is encoded to, which a scene's `url`, `normal` or `arm` names. */
+export const texturePath = (id: string, resolution: string, suffix = 'diff'): string => resolve(TEXTURE_DIR, `${id}_${suffix}_${resolution}.ktx2`);
+
+/** The JPEG a texture's map is fetched as. */
+export const textureSourcePath = (id: string, resolution: string, suffix = 'diff'): string => resolve(TEXTURE_SOURCE_DIR, `${id}_${suffix}_${resolution}.jpg`);
 
 /** One HDR panorama into `HDRI_DIR`; a 2k sky is about 5 MB and needs no compile step. */
 export function fetchHDRI(id: string, resolution: string): Promise<polyhaven.FetchedFile> {
   return polyhaven.fetchHDRI(id, resolution, resolve(HDRI_DIR, `${id}_${resolution}.hdr`));
 }
 
-/** One texture's colour map into `TEXTURE_DIR`, about a megabyte at 1k. */
+/** One map of a texture into `TEXTURE_SOURCE_DIR`, about a megabyte at 1k. */
 export function fetchTexture(id: string, resolution: string, [map, suffix]: TextureMap = TEXTURE_MAPS[0]): Promise<polyhaven.FetchedFile> {
-  return polyhaven.fetchTexture(id, resolution, texturePath(id, resolution, suffix), map);
+  return polyhaven.fetchTexture(id, resolution, textureSourcePath(id, resolution, suffix), map);
 }
 
 /** One model's source into `SOURCE_DIR/<id>/`, for `compileModel.ts`. */

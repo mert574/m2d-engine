@@ -1,6 +1,7 @@
 /**
  * The model loader's worker: fetch a `.glb`, parse it, transcode its KTX2
- * textures, and hand the finished model back.
+ * textures, and hand the finished model back; or fetch and transcode one
+ * `.ktx2` file, a scene's surface map.
  *
  * Everything `loadGLB` does is CPU work the main thread can feel —
  * reading accessors, making tangents, and above all transcoding a
@@ -14,7 +15,7 @@
  * One worker transcodes for one target: the first message's `target`
  * sets the decoder, and the loader keeps a pool per target.
  */
-import { parseGLB, setKTX2Decoder } from './gltf.ts';
+import { loadKTX2, parseGLB, setKTX2Decoder } from './gltf.ts';
 import { initBasis, transcodeKTX2 } from './renderers/webgpu/basis.ts';
 import type { TranscodeTarget } from './renderers/webgpu/basis.ts';
 import { transferablesOf } from './modelLoader.ts';
@@ -23,6 +24,7 @@ import { transferablesOf } from './modelLoader.ts';
 interface WorkerJob {
   id: number;
   url: string;
+  kind: 'model' | 'ktx2';
   target: TranscodeTarget;
 }
 
@@ -36,16 +38,21 @@ const scope = self as unknown as WorkerScope;
 
 let decoderFor: TranscodeTarget | null = null;
 
-scope.onmessage = async ({ data: { id, url, target } }) => {
+async function load(url: string, kind: WorkerJob['kind']): Promise<unknown> {
+  if (kind === 'ktx2') return loadKTX2(url);
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`M2D: could not fetch model ${url} (${response.status})`);
+  return parseGLB(await response.arrayBuffer(), { name: url });
+}
+
+scope.onmessage = async ({ data: { id, url, kind, target } }) => {
   try {
     if (decoderFor !== target) {
       decoderFor = target;
       setKTX2Decoder(async (bytes) => transcodeKTX2(await initBasis(), bytes, target));
     }
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`M2D: could not fetch model ${url} (${response.status})`);
-    const model = await parseGLB(await response.arrayBuffer(), { name: url });
-    scope.postMessage({ id, model }, [...transferablesOf(model)]);
+    const result = await load(url, kind);
+    scope.postMessage({ id, result }, [...transferablesOf(result)]);
   } catch (error) {
     scope.postMessage({ id, error: (error as { message?: string } | null)?.message ?? String(error) });
   }

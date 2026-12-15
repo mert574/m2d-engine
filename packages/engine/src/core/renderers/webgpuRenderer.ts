@@ -2089,19 +2089,34 @@ export class WebGPURenderer extends BaseRenderer {
         const material = part.material;
         if (!material || seen.has(material)) continue;
         seen.add(material);
-        this.materialUniforms.get(material)?.destroy();
-        this.materialUniforms.delete(material);
-        this.materialCache.delete(material);
-        for (const slot of ['baseColorTexture', 'metallicRoughnessTexture', 'normalTexture',
-          'occlusionTexture', 'emissiveTexture'] as const) {
-          // `gltf.js` puts the decoded image straight on the slot; it is
-          // what `TextureCache3D` is keyed by.
-          const image = material[slot];
-          if (image) this.textures?.release(image);
-        }
+        this.#releaseMaterial(material);
       }
     }
     return before - (this.textures?.bytes ?? 0);
+  }
+
+  /**
+   * Let go of materials made outside a model (a scene's surface
+   * materials): their uniforms, bind groups and the textures they name.
+   * Returns bytes of texture memory released.
+   */
+  unloadMaterials(materials: Iterable<Material3D>): number {
+    if (!this.device) return 0;
+    const before = this.textures?.bytes ?? 0;
+    for (const material of materials) this.#releaseMaterial(material);
+    return before - (this.textures?.bytes ?? 0);
+  }
+
+  #releaseMaterial(material: Material3D): void {
+    this.materialUniforms.get(material)?.destroy();
+    this.materialUniforms.delete(material);
+    this.materialCache.delete(material);
+    for (const slot of ['baseColorTexture', 'metallicRoughnessTexture', 'normalTexture',
+      'occlusionTexture', 'emissiveTexture'] as const) {
+      // The decoded image on the slot is what `TextureCache3D` is keyed by.
+      const image = material[slot];
+      if (image) this.textures?.release(image);
+    }
   }
 
   /** Bytes of GPU texture memory the loaded models currently hold. */

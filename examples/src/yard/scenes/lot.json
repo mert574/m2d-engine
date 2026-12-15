@@ -197,10 +197,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/leafy_grass_diff_1k.jpg",
+          "url": "textures/leafy_grass_diff_1k.ktx2",
           "size": 3,
-          "normal": "textures/leafy_grass_nor_gl_1k.jpg",
-          "arm": "textures/leafy_grass_arm_1k.jpg"
+          "normal": "textures/leafy_grass_nor_gl_1k.ktx2",
+          "arm": "textures/leafy_grass_arm_1k.ktx2"
         }
       }
     },
@@ -211,10 +211,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/brick_wall_006_diff_1k.jpg",
+          "url": "textures/brick_wall_006_diff_1k.ktx2",
           "size": 2,
-          "normal": "textures/brick_wall_006_nor_gl_1k.jpg",
-          "arm": "textures/brick_wall_006_arm_1k.jpg"
+          "normal": "textures/brick_wall_006_nor_gl_1k.ktx2",
+          "arm": "textures/brick_wall_006_arm_1k.ktx2"
         }
       }
     },
@@ -226,10 +226,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/brown_planks_09_diff_1k.jpg",
+          "url": "textures/brown_planks_09_diff_1k.ktx2",
           "size": 1,
-          "normal": "textures/brown_planks_09_nor_gl_1k.jpg",
-          "arm": "textures/brown_planks_09_arm_1k.jpg"
+          "normal": "textures/brown_planks_09_nor_gl_1k.ktx2",
+          "arm": "textures/brown_planks_09_arm_1k.ktx2"
         }
       }
     },
@@ -530,10 +530,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/asphalt_03_diff_1k.jpg",
+          "url": "textures/asphalt_03_diff_1k.ktx2",
           "size": 4,
-          "normal": "textures/asphalt_03_nor_gl_1k.jpg",
-          "arm": "textures/asphalt_03_arm_1k.jpg"
+          "normal": "textures/asphalt_03_nor_gl_1k.ktx2",
+          "arm": "textures/asphalt_03_arm_1k.ktx2"
         }
       }
     },
@@ -545,10 +545,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/concrete_floor_02_diff_1k.jpg",
+          "url": "textures/concrete_floor_02_diff_1k.ktx2",
           "size": 1,
-          "normal": "textures/concrete_floor_02_nor_gl_1k.jpg",
-          "arm": "textures/concrete_floor_02_arm_1k.jpg"
+          "normal": "textures/concrete_floor_02_nor_gl_1k.ktx2",
+          "arm": "textures/concrete_floor_02_arm_1k.ktx2"
         }
       },
       "properties": { "width": 0.3, "height": 0.1 }
@@ -560,10 +560,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/concrete_pavement_03_diff_1k.jpg",
+          "url": "textures/concrete_pavement_03_diff_1k.ktx2",
           "size": 2,
-          "normal": "textures/concrete_pavement_03_nor_gl_1k.jpg",
-          "arm": "textures/concrete_pavement_03_arm_1k.jpg"
+          "normal": "textures/concrete_pavement_03_nor_gl_1k.ktx2",
+          "arm": "textures/concrete_pavement_03_arm_1k.ktx2"
         }
       }
     },
@@ -574,10 +574,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/concrete_floor_02_diff_1k.jpg",
+          "url": "textures/concrete_floor_02_diff_1k.ktx2",
           "size": 2,
-          "normal": "textures/concrete_floor_02_nor_gl_1k.jpg",
-          "arm": "textures/concrete_floor_02_arm_1k.jpg"
+          "normal": "textures/concrete_floor_02_nor_gl_1k.ktx2",
+          "arm": "textures/concrete_floor_02_arm_1k.ktx2"
         }
       }
     },
@@ -588,10 +588,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/gravel_floor_02_diff_1k.jpg",
+          "url": "textures/gravel_floor_02_diff_1k.ktx2",
           "size": 2.5,
-          "normal": "textures/gravel_floor_02_nor_gl_1k.jpg",
-          "arm": "textures/gravel_floor_02_arm_1k.jpg"
+          "normal": "textures/gravel_floor_02_nor_gl_1k.ktx2",
+          "arm": "textures/gravel_floor_02_arm_1k.ktx2"
         }
       }
     },
@@ -602,10 +602,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/forest_leaves_03_diff_1k.jpg",
+          "url": "textures/forest_leaves_03_diff_1k.ktx2",
           "size": 3,
-          "normal": "textures/forest_leaves_03_nor_gl_1k.jpg",
-          "arm": "textures/forest_leaves_03_arm_1k.jpg"
+          "normal": "textures/forest_leaves_03_nor_gl_1k.ktx2",
+          "arm": "textures/forest_leaves_03_arm_1k.ktx2"
         }
       }
     },
@@ -616,10 +616,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/dirt_floor_diff_1k.jpg",
+          "url": "textures/dirt_floor_diff_1k.ktx2",
           "size": 3,
-          "normal": "textures/dirt_floor_nor_gl_1k.jpg",
-          "arm": "textures/dirt_floor_arm_1k.jpg"
+          "normal": "textures/dirt_floor_nor_gl_1k.ktx2",
+          "arm": "textures/dirt_floor_arm_1k.ktx2"
         }
       }
     },
@@ -630,10 +630,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/herringbone_pavement_diff_1k.jpg",
+          "url": "textures/herringbone_pavement_diff_1k.ktx2",
           "size": 2,
-          "normal": "textures/herringbone_pavement_nor_gl_1k.jpg",
-          "arm": "textures/herringbone_pavement_arm_1k.jpg"
+          "normal": "textures/herringbone_pavement_nor_gl_1k.ktx2",
+          "arm": "textures/herringbone_pavement_arm_1k.ktx2"
         }
       }
     },
@@ -645,10 +645,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/cobblestone_floor_04_diff_1k.jpg",
+          "url": "textures/cobblestone_floor_04_diff_1k.ktx2",
           "size": 2.5,
-          "normal": "textures/cobblestone_floor_04_nor_gl_1k.jpg",
-          "arm": "textures/cobblestone_floor_04_arm_1k.jpg"
+          "normal": "textures/cobblestone_floor_04_nor_gl_1k.ktx2",
+          "arm": "textures/cobblestone_floor_04_arm_1k.ktx2"
         }
       }
     },
@@ -660,10 +660,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/concrete_floor_02_diff_1k.jpg",
+          "url": "textures/concrete_floor_02_diff_1k.ktx2",
           "size": 1,
-          "normal": "textures/concrete_floor_02_nor_gl_1k.jpg",
-          "arm": "textures/concrete_floor_02_arm_1k.jpg"
+          "normal": "textures/concrete_floor_02_nor_gl_1k.ktx2",
+          "arm": "textures/concrete_floor_02_arm_1k.ktx2"
         }
       }
     },
@@ -674,10 +674,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/factory_brick_diff_1k.jpg",
+          "url": "textures/factory_brick_diff_1k.ktx2",
           "size": 2.4,
-          "normal": "textures/factory_brick_nor_gl_1k.jpg",
-          "arm": "textures/factory_brick_arm_1k.jpg"
+          "normal": "textures/factory_brick_nor_gl_1k.ktx2",
+          "arm": "textures/factory_brick_arm_1k.ktx2"
         }
       }
     },
@@ -688,10 +688,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/red_brick_03_diff_1k.jpg",
+          "url": "textures/red_brick_03_diff_1k.ktx2",
           "size": 1.8,
-          "normal": "textures/red_brick_03_nor_gl_1k.jpg",
-          "arm": "textures/red_brick_03_arm_1k.jpg"
+          "normal": "textures/red_brick_03_nor_gl_1k.ktx2",
+          "arm": "textures/red_brick_03_arm_1k.ktx2"
         }
       }
     },
@@ -702,10 +702,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/white_stucco_diff_1k.jpg",
+          "url": "textures/white_stucco_diff_1k.ktx2",
           "size": 3,
-          "normal": "textures/white_stucco_nor_gl_1k.jpg",
-          "arm": "textures/white_stucco_arm_1k.jpg"
+          "normal": "textures/white_stucco_nor_gl_1k.ktx2",
+          "arm": "textures/white_stucco_arm_1k.ktx2"
         }
       }
     },
@@ -716,10 +716,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/white_stucco_diff_1k.jpg",
+          "url": "textures/white_stucco_diff_1k.ktx2",
           "size": 3,
-          "normal": "textures/white_stucco_nor_gl_1k.jpg",
-          "arm": "textures/white_stucco_arm_1k.jpg"
+          "normal": "textures/white_stucco_nor_gl_1k.ktx2",
+          "arm": "textures/white_stucco_arm_1k.ktx2"
         }
       }
     },
@@ -730,10 +730,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/white_stucco_diff_1k.jpg",
+          "url": "textures/white_stucco_diff_1k.ktx2",
           "size": 3,
-          "normal": "textures/white_stucco_nor_gl_1k.jpg",
-          "arm": "textures/white_stucco_arm_1k.jpg"
+          "normal": "textures/white_stucco_nor_gl_1k.ktx2",
+          "arm": "textures/white_stucco_arm_1k.ktx2"
         }
       }
     },
@@ -744,10 +744,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/white_stucco_diff_1k.jpg",
+          "url": "textures/white_stucco_diff_1k.ktx2",
           "size": 3,
-          "normal": "textures/white_stucco_nor_gl_1k.jpg",
-          "arm": "textures/white_stucco_arm_1k.jpg"
+          "normal": "textures/white_stucco_nor_gl_1k.ktx2",
+          "arm": "textures/white_stucco_arm_1k.ktx2"
         }
       }
     },
@@ -758,10 +758,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/white_stucco_diff_1k.jpg",
+          "url": "textures/white_stucco_diff_1k.ktx2",
           "size": 3,
-          "normal": "textures/white_stucco_nor_gl_1k.jpg",
-          "arm": "textures/white_stucco_arm_1k.jpg"
+          "normal": "textures/white_stucco_nor_gl_1k.ktx2",
+          "arm": "textures/white_stucco_arm_1k.ktx2"
         }
       }
     },
@@ -772,10 +772,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/yellow_plaster_diff_1k.jpg",
+          "url": "textures/yellow_plaster_diff_1k.ktx2",
           "size": 3,
-          "normal": "textures/yellow_plaster_nor_gl_1k.jpg",
-          "arm": "textures/yellow_plaster_arm_1k.jpg"
+          "normal": "textures/yellow_plaster_nor_gl_1k.ktx2",
+          "arm": "textures/yellow_plaster_arm_1k.ktx2"
         }
       }
     },
@@ -786,10 +786,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/exterior_wall_cladding_diff_1k.jpg",
+          "url": "textures/exterior_wall_cladding_diff_1k.ktx2",
           "size": 2.5,
-          "normal": "textures/exterior_wall_cladding_nor_gl_1k.jpg",
-          "arm": "textures/exterior_wall_cladding_arm_1k.jpg"
+          "normal": "textures/exterior_wall_cladding_nor_gl_1k.ktx2",
+          "arm": "textures/exterior_wall_cladding_arm_1k.ktx2"
         }
       }
     },
@@ -800,10 +800,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/corrugated_iron_02_diff_1k.jpg",
+          "url": "textures/corrugated_iron_02_diff_1k.ktx2",
           "size": 2,
-          "normal": "textures/corrugated_iron_02_nor_gl_1k.jpg",
-          "arm": "textures/corrugated_iron_02_arm_1k.jpg"
+          "normal": "textures/corrugated_iron_02_nor_gl_1k.ktx2",
+          "arm": "textures/corrugated_iron_02_arm_1k.ktx2"
         }
       }
     },
@@ -814,10 +814,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/painted_metal_shutter_diff_1k.jpg",
+          "url": "textures/painted_metal_shutter_diff_1k.ktx2",
           "size": 2.5,
-          "normal": "textures/painted_metal_shutter_nor_gl_1k.jpg",
-          "arm": "textures/painted_metal_shutter_arm_1k.jpg"
+          "normal": "textures/painted_metal_shutter_nor_gl_1k.ktx2",
+          "arm": "textures/painted_metal_shutter_arm_1k.ktx2"
         }
       }
     },
@@ -828,10 +828,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/corrugated_iron_02_diff_1k.jpg",
+          "url": "textures/corrugated_iron_02_diff_1k.ktx2",
           "size": 2,
-          "normal": "textures/corrugated_iron_02_nor_gl_1k.jpg",
-          "arm": "textures/corrugated_iron_02_arm_1k.jpg"
+          "normal": "textures/corrugated_iron_02_nor_gl_1k.ktx2",
+          "arm": "textures/corrugated_iron_02_arm_1k.ktx2"
         }
       }
     },
@@ -842,10 +842,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/corrugated_iron_02_diff_1k.jpg",
+          "url": "textures/corrugated_iron_02_diff_1k.ktx2",
           "size": 2,
-          "normal": "textures/corrugated_iron_02_nor_gl_1k.jpg",
-          "arm": "textures/corrugated_iron_02_arm_1k.jpg"
+          "normal": "textures/corrugated_iron_02_nor_gl_1k.ktx2",
+          "arm": "textures/corrugated_iron_02_arm_1k.ktx2"
         }
       }
     },
@@ -856,10 +856,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/corrugated_iron_02_diff_1k.jpg",
+          "url": "textures/corrugated_iron_02_diff_1k.ktx2",
           "size": 2,
-          "normal": "textures/corrugated_iron_02_nor_gl_1k.jpg",
-          "arm": "textures/corrugated_iron_02_arm_1k.jpg"
+          "normal": "textures/corrugated_iron_02_nor_gl_1k.ktx2",
+          "arm": "textures/corrugated_iron_02_arm_1k.ktx2"
         }
       }
     },
@@ -870,10 +870,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/concrete_floor_02_diff_1k.jpg",
+          "url": "textures/concrete_floor_02_diff_1k.ktx2",
           "size": 1,
-          "normal": "textures/concrete_floor_02_nor_gl_1k.jpg",
-          "arm": "textures/concrete_floor_02_arm_1k.jpg"
+          "normal": "textures/concrete_floor_02_nor_gl_1k.ktx2",
+          "arm": "textures/concrete_floor_02_arm_1k.ktx2"
         }
       }
     },
@@ -884,10 +884,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/brown_planks_09_diff_1k.jpg",
+          "url": "textures/brown_planks_09_diff_1k.ktx2",
           "size": 1.5,
-          "normal": "textures/brown_planks_09_nor_gl_1k.jpg",
-          "arm": "textures/brown_planks_09_arm_1k.jpg"
+          "normal": "textures/brown_planks_09_nor_gl_1k.ktx2",
+          "arm": "textures/brown_planks_09_arm_1k.ktx2"
         }
       }
     },
@@ -899,10 +899,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/clay_roof_tiles_diff_1k.jpg",
+          "url": "textures/clay_roof_tiles_diff_1k.ktx2",
           "size": 2,
-          "normal": "textures/clay_roof_tiles_nor_gl_1k.jpg",
-          "arm": "textures/clay_roof_tiles_arm_1k.jpg"
+          "normal": "textures/clay_roof_tiles_nor_gl_1k.ktx2",
+          "arm": "textures/clay_roof_tiles_arm_1k.ktx2"
         }
       }
     },
@@ -914,10 +914,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/grey_roof_tiles_diff_1k.jpg",
+          "url": "textures/grey_roof_tiles_diff_1k.ktx2",
           "size": 2,
-          "normal": "textures/grey_roof_tiles_nor_gl_1k.jpg",
-          "arm": "textures/grey_roof_tiles_arm_1k.jpg"
+          "normal": "textures/grey_roof_tiles_nor_gl_1k.ktx2",
+          "arm": "textures/grey_roof_tiles_arm_1k.ktx2"
         }
       }
     },
@@ -929,10 +929,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/red_brick_03_diff_1k.jpg",
+          "url": "textures/red_brick_03_diff_1k.ktx2",
           "size": 1.8,
-          "normal": "textures/red_brick_03_nor_gl_1k.jpg",
-          "arm": "textures/red_brick_03_arm_1k.jpg"
+          "normal": "textures/red_brick_03_nor_gl_1k.ktx2",
+          "arm": "textures/red_brick_03_arm_1k.ktx2"
         }
       }
     },
@@ -944,10 +944,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/white_stucco_diff_1k.jpg",
+          "url": "textures/white_stucco_diff_1k.ktx2",
           "size": 3,
-          "normal": "textures/white_stucco_nor_gl_1k.jpg",
-          "arm": "textures/white_stucco_arm_1k.jpg"
+          "normal": "textures/white_stucco_nor_gl_1k.ktx2",
+          "arm": "textures/white_stucco_arm_1k.ktx2"
         }
       }
     },
@@ -959,10 +959,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/white_stucco_diff_1k.jpg",
+          "url": "textures/white_stucco_diff_1k.ktx2",
           "size": 3,
-          "normal": "textures/white_stucco_nor_gl_1k.jpg",
-          "arm": "textures/white_stucco_arm_1k.jpg"
+          "normal": "textures/white_stucco_nor_gl_1k.ktx2",
+          "arm": "textures/white_stucco_arm_1k.ktx2"
         }
       }
     },
@@ -974,10 +974,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/white_stucco_diff_1k.jpg",
+          "url": "textures/white_stucco_diff_1k.ktx2",
           "size": 3,
-          "normal": "textures/white_stucco_nor_gl_1k.jpg",
-          "arm": "textures/white_stucco_arm_1k.jpg"
+          "normal": "textures/white_stucco_nor_gl_1k.ktx2",
+          "arm": "textures/white_stucco_arm_1k.ktx2"
         }
       }
     },
@@ -989,10 +989,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/white_stucco_diff_1k.jpg",
+          "url": "textures/white_stucco_diff_1k.ktx2",
           "size": 3,
-          "normal": "textures/white_stucco_nor_gl_1k.jpg",
-          "arm": "textures/white_stucco_arm_1k.jpg"
+          "normal": "textures/white_stucco_nor_gl_1k.ktx2",
+          "arm": "textures/white_stucco_arm_1k.ktx2"
         }
       }
     },
@@ -1004,10 +1004,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/white_stucco_diff_1k.jpg",
+          "url": "textures/white_stucco_diff_1k.ktx2",
           "size": 3,
-          "normal": "textures/white_stucco_nor_gl_1k.jpg",
-          "arm": "textures/white_stucco_arm_1k.jpg"
+          "normal": "textures/white_stucco_nor_gl_1k.ktx2",
+          "arm": "textures/white_stucco_arm_1k.ktx2"
         }
       }
     },
@@ -1019,10 +1019,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/yellow_plaster_diff_1k.jpg",
+          "url": "textures/yellow_plaster_diff_1k.ktx2",
           "size": 3,
-          "normal": "textures/yellow_plaster_nor_gl_1k.jpg",
-          "arm": "textures/yellow_plaster_arm_1k.jpg"
+          "normal": "textures/yellow_plaster_nor_gl_1k.ktx2",
+          "arm": "textures/yellow_plaster_arm_1k.ktx2"
         }
       }
     },
@@ -1034,10 +1034,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/corrugated_iron_02_diff_1k.jpg",
+          "url": "textures/corrugated_iron_02_diff_1k.ktx2",
           "size": 2,
-          "normal": "textures/corrugated_iron_02_nor_gl_1k.jpg",
-          "arm": "textures/corrugated_iron_02_arm_1k.jpg"
+          "normal": "textures/corrugated_iron_02_nor_gl_1k.ktx2",
+          "arm": "textures/corrugated_iron_02_arm_1k.ktx2"
         }
       }
     },
@@ -1064,10 +1064,10 @@
         "metallic": 1,
         "roughness": 1,
         "texture": {
-          "url": "textures/brown_planks_09_diff_1k.jpg",
+          "url": "textures/brown_planks_09_diff_1k.ktx2",
           "size": 1,
-          "normal": "textures/brown_planks_09_nor_gl_1k.jpg",
-          "arm": "textures/brown_planks_09_arm_1k.jpg"
+          "normal": "textures/brown_planks_09_nor_gl_1k.ktx2",
+          "arm": "textures/brown_planks_09_arm_1k.ktx2"
         }
       }
     },
