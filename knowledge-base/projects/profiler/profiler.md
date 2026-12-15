@@ -15,6 +15,7 @@ As of 15 Dec 2026, on the branch `profiler`, not merged:
 
 Agreed with the owner, 14 Dec 2026:
 
+- **The M1 Max is the reference machine** (15 Dec 2026). The RTX 5080 is a second data point, never the reference.
 - **Off by default, and off costs next to nothing.** No profiler check sits in a hot loop: a zone wraps a whole phase ("all entities"), never one entity. The finest check is one per batch submitted or label rasterized. Per-class timing is a second version of the entity loop, chosen once per tick.
 - **It ships in production builds.** A slowdown is often only seen there. Revisit a separate debug build when the engine is mature and has many active developers.
 - **Every rendering feature can be switched off to see its cost**, the hard ones included: those come last, in milestone 6, and are part of the plan. A switch skips the work; setting a strength to zero is not a switch (`r_film` does that today, and its shader pass still runs).
@@ -61,7 +62,7 @@ Six milestones, each a layer on the ones before it (owner, 14 Dec 2026; the rule
 | **3. Measure and investigate** | 8 Benchmark; 9 Comparing commits; 10 Investigation | Repeatable numbers, a baseline, and where the slowdown came from | Done |
 | **4. Price each feature** | 11 Pass switches; 12 Automatic costs | What each rendering feature costs | Phase 11 done |
 | **5. Everyday tools** | 13 Overlay; 14 Export and the MCP tool | A tool anyone can open when a game feels slow | Not started |
-| **6. Full coverage** | 15 Shader switches; 16 Render target switches; 17 GPU memory; 18 The server; 19 The CI workflow, disabled | Everything can be switched off and measured, and CI is ready once it has a machine | Not started |
+| **6. Full coverage** | 15 Shader switches; 16 Render target switches; 17 GPU memory; 18 The server | Everything can be switched off and measured | Not started |
 
 **Checkpoint after milestone 3.** The investigation decides which fixes to make and which phase of milestone 6 comes first. It does not change the order of the layers.
 
@@ -225,7 +226,7 @@ Readers only. Neither phase adds a measurement.
 
 ### Milestone 6: full coverage
 
-Planned work that comes last because the rest is useful without it (owner, 14 Dec 2026). Phases 15 to 19 do not depend on each other, so the investigation can reorder them. Each adds a source or a switch to a list that readers already show, so none changes an earlier phase.
+Planned work that comes last because the rest is useful without it (owner, 14 Dec 2026). Phases 15 to 18 do not depend on each other, so the investigation can reorder them. Each adds a source or a switch to a list that readers already show, so none changes an earlier phase.
 
 **Phase 15. Shader switches (L).** Features that are part of a larger shader:
 - 3D: normal maps, reflections, fog, film effects.
@@ -256,22 +257,14 @@ Planned work that comes last because the rest is useful without it (owner, 14 De
 
 *Done when:* a slow constraint planted in a running match is named from the server's own capture, and a match with recording off ticks as before.
 
-**Phase 19. The CI workflow, disabled (S).** A GitHub Actions workflow that runs the benchmark against a stored baseline from the same machine and reports only what is above the noise floor.
-- It ships disabled (owner, 14 Dec 2026). It needs a runner with a GPU, since GitHub's standard runners have none, and the owner will choose one later. It never runs on the owner's computer.
-- Disabled means no push, pull request or schedule trigger, and a job that is skipped until a repository variable names the runner. Enabling it is setting that variable and adding the triggers, both written down in the workflow's docs page.
-- The repository is public, so a self-hosted runner must never run a pull request from a fork.
-
-*Uses:* 8, 9.
-
-*Done when:* the workflow is valid and a manual start skips the job while no runner is named, and the command it would run reports a planted slowdown when run by hand. Seeing it pass on a real runner waits for the runner.
+**A CI workflow was phase 19, and is dropped** (owner, 15 Dec 2026). Comparing on every push costs more than it catches here. The benchmark and `--compare` are run by hand when a milestone closes.
 
 ### Open questions
 
 | Question | Settled in |
 | --- | --- |
 | Whether the Node GPU tests offer WebGL timer queries on Linux too. macOS and Windows do (Windows, 15 Dec 2026) | The first run there |
-| Which GPUs and browsers we treat as the reference. The M1 Max and the RTX 5080 (15 Dec 2026) disagree on every 2D fix, and neither is a typical player's GPU: an integrated laptop GPU or a phone would show what a player pays | The owner |
-| Which GPU runner CI uses, and when the workflow is enabled | The owner, after phase 19 |
+| A low-end GPU beside the baseline. The 7800X3D's integrated Radeon (2 compute units) is enabled since 15 Dec 2026; the benchmark has yet to run on it | The first run there |
 
 ## Backlog
 
@@ -282,6 +275,7 @@ What is left to gain, largest first where there is a number (owner, 14 Dec 2026:
 - **Drop shadows of shapes and sprites, and of labels whose transform scales them,** still clear and blur targets the size of the screen. Targets the size of the shape would do. Thirteen label shadows cost circuit 5 ms before labels kept their own.
 - **`sort entities` in the facility: 0.37 ms of CPU**, the 2D list copied and sorted every frame.
 - Milestone 4's switches price every other feature, which says what is next.
+- **A cost hint in the settings menu**, as modern games show beside each graphics option (owner, 15 Dec 2026: later). `prof_costs` measures what it would show.
 
 ## Record
 
