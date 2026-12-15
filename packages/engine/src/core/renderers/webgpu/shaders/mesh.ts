@@ -107,7 +107,9 @@ fn fs(in: VertexOut, @builtin(front_facing) frontFacing: bool) -> MeshFragment {
   // temporal filter averages away, as every TAA renderer does.
   let mipBias = frame.post[6].y;
   let baseSample = textureSampleBias(baseColorTexture, materialSampler, uv, mipBias);
+//#if alpha_test
   alphaTest(baseSample.a * material.baseColor.a, uv);
+//#endif
   let v = normalize(frame.camera.xyz - in.worldPosition);
   // A double-sided surface faces the viewer from either side.
   var geometricNormal = normalize(in.normal);

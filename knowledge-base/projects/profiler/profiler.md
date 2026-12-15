@@ -269,7 +269,7 @@ The [backlog](#backlog) is the list. Each item is a phase: its own commit, with 
 **How each phase runs.**
 
 1. **Reproduce.** Measure the item on the scene and GPU where it is largest, with `npm run bench -- <scene> --out` (and `--costs` where a switch prices it). That run is the "before".
-2. **Name the cause.** Write the hypotheses down first, each with the number it predicts. Then narrow with what the profiler gives: switches and `prof_costs`, a picked frame in the overlay, a capture opened in Perfetto, `prof_memory`, and the server's `tick late`. Where the recorder cannot see (the driver, the compositor, a timer), record Chrome's own trace with its GPU categories over CDP. A cause is named when a change made only to test it moves the number by about what it predicted. Lining up with the number is not enough.
+2. **Name the cause.** Write the hypotheses down first, each with the number it predicts. Then narrow with what the profiler gives: switches and `prof_costs`, a picked frame in the overlay, a capture opened in Perfetto, `prof_memory`, and the server's `tick late`. Where the recorder cannot see (the driver, the compositor, a timer), record Chrome's own trace with its GPU categories over CDP. Where a count is in doubt, read the GPU's own numbers back: the indirect arguments say exactly what the cull put in each pass and group. A temporary probe in a scratch copy of `bench/src/run.ts` or the renderer, restored after the run, is how both were done in milestone 7. A cause is named when a change made only to test it moves the number by about what it predicted. Lining up with the number is not enough.
 3. **Fix at the right level.** The engine fixes what any game would meet; the example fixes only what is its own. Add a test that fails without the fix, and update the docs page that covers it.
 4. **Measure the fix.** `npm run bench -- --compare <before> <after>` on the RTX 5080 and the integrated Radeon (and the M1 Max when at hand). A gain counts only beyond the noise. Record the numbers, and record a failed attempt with why, so nobody tries it again.
 5. **New findings join the backlog**, and the order is checked again.
@@ -318,7 +318,7 @@ Milestone 7's list: what is left to gain, largest first where there is a number 
 - **A throttled page's GPU times are not marked as such.** In a hidden pane about 20 ms lands in the last 2D span that draws, and the overlay's hint then reads the frame as GPU-bound. The overlay could say the page is throttled instead of trusting the number; `document.visibilityState` won't tell it, since the app's hidden pane reports `visible`.
 - **The lot's 4x MSAA: 4.6 ms of the Radeon's frame**, its velocity target 2.0 ms (phase 16). Neither is a millisecond on the RTX 5080. The Radeon's quality level could draw one sample.
 - **The lot's shadows: 31 ms of the Radeon's frame**, the largest cost measured, then its opaque meshes (25 ms) and its point and spot lights (14 ms). The integrated Radeon plays the lot at 16 frames a second; these three are where it gets playable.
-- **Lot on the Radeon is still 57 ms a frame, 44.7 of it GPU** (after milestone 7's draw skipping): the main pass about 25 ms and the sun's cascades about 14. The opaque meshes cost 25 ms of GPU while the whole resolution costs 9.5, so the main pass pays per triangle or per vertex more than per pixel. Next on the 3D track.
+- **Lot on the Radeon is still 52 ms a frame, 39.4 of it GPU** (after milestone 7's draw skipping and early depth): the main pass 22.3 ms and the sun's cascades 11.5. The far cascade draws 2.7M triangles at the camera's level of detail (casters it alone sees, such as the shrubs, 765k); a coarser level for shadows, or the far cascades redrawn on alternate frames, would cut it. The main pass is mostly per pixel: 4x MSAA 4.2 ms and the velocity target 1.8 on this GPU (the entry below).
 - **The lot redraws four point shadow faces every frame**, though its lamps and props stand still: something in range counts as moved or skinned (`castersNear`'s `dirty`). About 2 ms of the Radeon's GPU.
 - **Skipping empty draws costs the lot 1.1 ms of CPU a frame** (`#hideEmptyGroups`, about 8,000 blocks and 7,000 cells). Caching the blocks' verdicts while the camera and lights hold still, or a coarser first level, would take most of it back.
 - **Yard's frame on Windows is 3.4 ms more than CPU and GPU together** with only 146 draws, about the same at 320x180: a floor that is neither draws nor pixels. Chrome's trace over CDP (`gpu`, `gpu.dawn`) would say where.
@@ -648,6 +648,28 @@ Related: [[networking]]
 The yard did not move (146 draws). The lot on the Radeon is still under the 30 fps floor: its GPU time is the main pass and the cascades themselves (backlog).
 
 **Tests:** `renderSwitches.test.ts` draws boxes at two levels of detail on either side of a boundary, one behind the camera and one across the frustum's edge, and asks for fewer draws and the same pixels with the switch on. Making the frustum test ignore the radius, the level of detail 20% too eager at either bound, or the casting flag inverted each fails it. The tests that count draws to see which passes are planned (cube faces cached, four cascades, a light's reach, a level of detail past the shadows) now turn the switch off, as they test the plan, not the skip.
+
+### Milestone 7: depth tested early (15 Dec 2026)
+
+**Before** (`c99b64e`): the lot on the Radeon 57.2 ms a frame, 44.7 ms GPU: the main pass 26.7 ms, the sun's cascades 13.5.
+
+**The cause, narrowed:**
+
+- **Triangles:** the lot draws 2.7M a frame in the view and 4.0M in its shadow maps. Per pass on the Radeon, the cascades cost about 2 ms each plus about 2.2 ms per million triangles (0.1M, 0.6M and 2.7M took 2.2, 3.4 and 7.9 ms). At that rate the main pass's 2.7M would be about 6 ms, so most of its 26.7 ms is per pixel.
+- **The shader:** every opaque mesh and every caster was drawn with the one shader whose alpha test may `discard`, chosen by a material flag at run time. A shader that may discard has its depth tested after it runs, so every hidden surface was shaded in full, four samples deep. Compiling it without the `discard` (foliage drawn wrong, for the timing only) took the main pass to 21.0 ms and the cascades to 9.0.
+
+**The fix:** the alpha test is a shader feature (`//#if alpha_test`). Opaque and blended meshes compile without it; a `mask` material draws with its own cut-out pipelines, which keep it. An opaque caster draws its shadow with no fragment stage at all, a cut-out caster with the alpha test.
+
+**After:**
+
+| | Lot frame | Lot GPU | Main | Cascades | Yard GPU |
+| --- | --- | --- | --- | --- | --- |
+| Radeon | 57.2 → 52.1 ms | 44.7 → 39.4 ms | 26.7 → 22.3 ms | 13.5 → 11.5 ms | 7.1 → 6.3 ms |
+| RTX 5080 | 9.1 → 9.1 ms | 1.4 → 1.2 ms | | | 0.26 → 0.24 ms |
+
+The cut-outs still pay what they paid before; the gain is everything else.
+
+**Tests:** a GPU test captures the shader and pipeline descriptors and checks that only the cut-out pipelines' shaders contain a `discard` and that only cut-out shadow pipelines have a fragment stage. A new test casts a cut-out's shadow through its cut. The existing cut-out test now compares the floor through the cut with the floor beside it: before, a cut drawn black passed it, since it only asked that the colour be grey. Drawing a cut-out with the opaque pipeline, casting it with the depth-only one, or keeping the alpha test in every pipeline each fails one of them.
 
 ### Milestone 7: server ticks on time (15 Dec 2026)
 

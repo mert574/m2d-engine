@@ -1,8 +1,8 @@
-import { describe, it, expect, beforeAll, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
 import { M2D } from '../../src/core/m2d.ts';
 import { initPhysics } from '../../src/core/physics/index.ts';
 import { createRenderer, WebGPURenderer, WebGLRenderer } from '../../src/core/renderers/index.ts';
-import { initWebGPU, webgpuSupported } from '../../src/core/renderers/webgpu/device.ts';
+import { initWebGPU, webgpuDevice, webgpuSupported } from '../../src/core/renderers/webgpu/device.ts';
 import { WebGPUSources } from '../../src/core/renderers/webgpu/sources.ts';
 import { GpuMemory } from '../../src/core/renderers/gpuMemory.ts';
 import { Profiler } from '../../src/core/profiler/profiler.ts';
@@ -281,6 +281,66 @@ describe('the 3D renderer', () => {
     const cut = under(1.5, 0);
     expect(red[0], `red where the texture is opaque: ${red}`).toBeGreaterThan(red[1] + 60);
     expect(Math.max(...cut.slice(0, 3)) - Math.min(...cut.slice(0, 3)), `grey floor through the cut-out: ${cut}`).toBeLessThan(30);
+    const floor = under(4, 0);
+    expect(Math.abs(luma(cut) - luma(floor)), `the floor through the cut-out, ${cut}, as bright as the floor beside it, ${floor}`).toBeLessThan(luma(floor) * 0.1);
+  });
+
+  it('compiles a shader that may discard only for a cut-out, and draws a shadow without a fragment stage otherwise', () => {
+    const device = webgpuDevice();
+    const code = new Map<GPUShaderModule, string>();
+    const createModule = device.createShaderModule.bind(device);
+    vi.spyOn(device, 'createShaderModule').mockImplementation((descriptor) => {
+      const module = createModule(descriptor);
+      code.set(module, descriptor.code);
+      return module;
+    });
+    const pipelines: GPURenderPipelineDescriptor[] = [];
+    const createPipeline = device.createRenderPipeline.bind(device);
+    vi.spyOn(device, 'createRenderPipeline').mockImplementation((descriptor) => {
+      pipelines.push(descriptor);
+      return createPipeline(descriptor);
+    });
+    make(32, 24);
+    vi.restoreAllMocks();
+    const meshes = pipelines.filter(({ label }) => /^(mesh|shadow)/.test(label ?? ''));
+    expect(meshes.filter(({ label }) => /cut-out/.test(label!)).length).toBe(6);
+    for (const { label, fragment } of meshes) {
+      const discards = !!fragment && /\bdiscard\b/.test(code.get(fragment.module)!);
+      expect(discards, label).toBe(/cut-out/.test(label!));
+      if (/^shadow/.test(label!)) expect(!!fragment, label).toBe(/cut-out/.test(label!));
+    }
+  });
+
+  it('casts a cut-out\'s shadow through its cut', async () => {
+    const W = 96, H = 72;
+    const renderer = make(W, H);
+    const camera = cameraAt(W, H, { x: 0, y: 6, z: 6 });
+    const sheet = new OffscreenCanvas(64, 64);
+    const ctx = sheet.getContext('2d')!;
+    ctx.fillStyle = 'rgb(255, 255, 255)';
+    ctx.fillRect(0, 0, 32, 64);
+    const image = await createImageBitmap(sheet, { premultiplyAlpha: 'none' });
+    const material = {
+      name: 'cutout', baseColor: [1, 1, 1, 1], metallic: 0, roughness: 1, emissive: [0, 0, 0],
+      baseColorTexture: image, metallicRoughnessTexture: null, emissiveTexture: null,
+      normalTexture: null, normalScale: 1, occlusionTexture: null, occlusionStrength: 1,
+      alphaMode: 'mask', alphaCutoff: 0.5, doubleSided: true, uvTransform: null
+    };
+    const frame = renderer.createFrame();
+    frame.setCamera(camera);
+    // Straight down, so the canopy's shadow falls right under it.
+    frame.sun = { direction: [0.001, -1, 0], color: [1, 1, 1], intensity: 3 };
+    frame.fog.density = 0;
+    frame.bloom.intensity = 0;
+    frame.add(plane(), { position: { x: 0, y: 0, z: 0 }, scale: { x: 20, y: 1, z: 20 }, color: [0.6, 0.6, 0.6], roughness: 1 });
+    // A canopy a metre up: solid at negative x, cut away at positive x.
+    frame.add(plane(), { position: { x: 0, y: 1, z: 0 }, scale: { x: 4, y: 1, z: 4 }, material, color: [1, 1, 1] });
+    renderer.render(frame);
+    const pixels = await readPixels(renderer);
+    const floor = (x: number) => { const p = camera.worldToScreen(x, 0, 2.5); return pixels.at(Math.round(p.x), Math.round(p.y)); };
+    const under = (x: number) => { const p = camera.worldToScreen(x, 0, 1.6); return pixels.at(Math.round(p.x), Math.round(p.y)); };
+    expect(luma(under(-1)), `under the solid half ${under(-1)} vs open floor ${floor(-1)}`).toBeLessThan(luma(floor(-1)) * 0.9);
+    expect(luma(under(1)), `under the cut ${under(1)} vs open floor ${floor(1)}`).toBeGreaterThan(luma(floor(1)) * 0.97);
   });
 
   it('counts shadow casters per cascade, and leaves out what casts none', async () => {

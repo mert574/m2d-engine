@@ -93,6 +93,8 @@ interface LayoutGroup {
   material: GPUBindGroup;
   doubleSided: boolean;
   transparent: boolean;
+  /** A `mask` material, drawn with the pipelines that cut its edge. */
+  cutout: boolean;
   centroid: number[] | null;
   start: number;
   count: number;
@@ -306,6 +308,10 @@ export class WebGPURenderer extends BaseRenderer {
   skyPipeline: GPURenderPipeline | null;
   shadowPipeline: GPURenderPipeline | null;
   meshPipelines: GPURenderPipeline[][] | null;
+  /** The mesh pipelines that cut a `mask` material's edge; `meshPipelines` never discard, and so test depth early. */
+  cutoutPipelines: GPURenderPipeline[][] | null = null;
+  /** The shadow pipelines for a `mask` caster, by skinned; the others are depth only. */
+  shadowCutoutPipelines: GPURenderPipeline[] | null = null;
   transparentPipelines: GPURenderPipeline[][] | null = null;
   transparentBackPipelines: GPURenderPipeline[] | null = null;
   shadowSkinnedPipeline: GPURenderPipeline | null = null;
@@ -840,13 +846,14 @@ export class WebGPURenderer extends BaseRenderer {
 
     const sky = device.createShaderModule({ code: SKY_SHADER, label: 'sky' });
 
-    const shadowPipeline = (code: string, label: string, buffers: GPUVertexBufferLayout[]) => {
+    const shadowPipeline = (code: string, label: string, buffers: GPUVertexBufferLayout[], cutout = false) => {
       const module = device.createShaderModule({ code, label });
       return device.createRenderPipeline({
         label,
         layout: shadowLayout,
         vertex: { module, entryPoint: 'vs', buffers },
-        fragment: { module, entryPoint: 'fs', targets: [] },
+        // Only a cut-out edge needs a fragment stage; without one the depth is tested early.
+        ...(cutout ? { fragment: { module, entryPoint: 'fs', targets: [] } } : {}),
         primitive: { topology: 'triangle-list', cullMode: 'none' },
         depthStencil: {
           format: 'depth32float', depthWriteEnabled: true, depthCompare: 'less',
@@ -856,6 +863,10 @@ export class WebGPURenderer extends BaseRenderer {
     };
     this.shadowPipeline = shadowPipeline(SHADOW_SHADER, 'shadow', vertexBuffers.slice(0, 3));
     this.shadowSkinnedPipeline = shadowPipeline(SHADOW_SKINNED_SHADER, 'shadow skinned', [...vertexBuffers.slice(0, 3), ...skinBuffers(3)]);
+    this.shadowCutoutPipelines = [
+      shadowPipeline(SHADOW_SHADER, 'shadow cut-out', vertexBuffers.slice(0, 3), true),
+      shadowPipeline(SHADOW_SKINNED_SHADER, 'shadow skinned cut-out', [...vertexBuffers.slice(0, 3), ...skinBuffers(3)], true)
+    ];
 
     const meshLayout = device.createPipelineLayout({
       bindGroupLayouts: [this.sceneBindGroupLayout, lightingBindGroupLayout, this.materialBindGroupLayout, this.morphBindGroupLayout]
@@ -885,20 +896,23 @@ export class WebGPURenderer extends BaseRenderer {
      */
     const meshPipelines = <P>(off: readonly string[], create: (descriptor: GPURenderPipelineDescriptor) => P) => {
       const suffix = off.length ? ` without ${off.join(', ')}` : '';
-      const [plain, skinned] = [MESH_SHADER, MESH_SKINNED_SHADER].map((code) => withoutFeatures(code, off));
+      // Only a cut-out keeps the alpha test: a shader that may discard has its depth tested late.
+      const [plain, skinned] = [MESH_SHADER, MESH_SKINNED_SHADER].map((code) => withoutFeatures(code, [...off, 'alpha_test']));
+      const [plainCut, skinnedCut] = [MESH_SHADER, MESH_SKINNED_SHADER].map((code) => withoutFeatures(code, off));
       const mesh = (code: string, label: string, buffers: GPUVertexBufferLayout[], cullMode: GPUCullMode, transparent = false) =>
         create(describeMesh(code, `${label}${suffix}`, buffers, cullMode, transparent));
       const skinnedBuffers = [...vertexBuffers, ...skinBuffers(4)];
       // Indexed by skinned (0/1) then double-sided (0/1).
-      const meshSet = (transparent: boolean) => [
-        [mesh(plain!, `mesh${transparent ? ' blend' : ''}`, vertexBuffers, 'back', transparent),
-          mesh(plain!, `mesh two-sided${transparent ? ' blend' : ''}`, vertexBuffers, 'none', transparent)],
-        [mesh(skinned!, `mesh skinned${transparent ? ' blend' : ''}`, skinnedBuffers, 'back', transparent),
-          mesh(skinned!, `mesh skinned two-sided${transparent ? ' blend' : ''}`, skinnedBuffers, 'none', transparent)]
+      const meshSet = (kind: '' | ' blend' | ' cut-out', [flat, skin]: string[]) => [
+        [mesh(flat!, `mesh${kind}`, vertexBuffers, 'back', kind === ' blend'),
+          mesh(flat!, `mesh two-sided${kind}`, vertexBuffers, 'none', kind === ' blend')],
+        [mesh(skin!, `mesh skinned${kind}`, skinnedBuffers, 'back', kind === ' blend'),
+          mesh(skin!, `mesh skinned two-sided${kind}`, skinnedBuffers, 'none', kind === ' blend')]
       ];
       return {
-        opaque: meshSet(false),
-        transparent: meshSet(true),
+        opaque: meshSet('', [plain!, skinned!]),
+        cutout: meshSet(' cut-out', [plainCut!, skinnedCut!]),
+        transparent: meshSet(' blend', [plain!, skinned!]),
         // A two-sided blended surface draws its back faces, then its front
         // faces: in one draw with culling off they blend in triangle order, and
         // a sphere's rings put the far side over the near one on some rows and
@@ -913,6 +927,7 @@ export class WebGPURenderer extends BaseRenderer {
         const all = (list: Array<Promise<GPURenderPipeline>>) => Promise.all(list);
         return {
           opaque: await Promise.all(pending.opaque.map(all)),
+          cutout: await Promise.all(pending.cutout.map(all)),
           transparent: await Promise.all(pending.transparent.map(all)),
           back: await all(pending.back)
         };
@@ -1119,7 +1134,8 @@ export class WebGPURenderer extends BaseRenderer {
     this.morphCapacity = 0;
     this.emptyMorphGroup = null;
     this.instanceCapacity = 0;
-    this.skyPipeline = this.shadowPipeline = this.meshPipelines = null;
+    this.skyPipeline = this.shadowPipeline = this.meshPipelines = this.cutoutPipelines = null;
+    this.shadowCutoutPipelines = null;
     this.geometryCache = new WeakMap();
     // The caches above were dropped, not emptied; what they held goes here.
     this.memory.destroyMade();
@@ -1204,8 +1220,9 @@ export class WebGPURenderer extends BaseRenderer {
     this.postPipelines?.useFeatures(off);
   }
 
-  #useMeshPipelines({ opaque, transparent, back }: MeshPipelineSet): void {
+  #useMeshPipelines({ opaque, cutout, transparent, back }: MeshPipelineSet): void {
     this.meshPipelines = opaque;
+    this.cutoutPipelines = cutout;
     this.transparentPipelines = transparent;
     this.transparentBackPipelines = back;
   }
@@ -1544,6 +1561,7 @@ export class WebGPURenderer extends BaseRenderer {
         material: this.#material(entry.material),
         doubleSided: !!entry.material?.doubleSided,
         transparent,
+        cutout: entry.material?.alphaMode === 'mask',
         // Only a transparent group needs a place in space: the pass
         // draws them back to front and nothing else sorts.
         centroid: transparent ? groupCentroid(entry) : null,
@@ -1961,7 +1979,7 @@ export class WebGPURenderer extends BaseRenderer {
     const out: unknown[] = [this.argsBuffer, this.whiteColorBuffer, this.emptyMorphGroup, layout.groups.length];
     // Each group's nearest draw distance depends on it, and so does what a pass skips.
     for (const group of layout.groups) out.push(group.near);
-    for (const group of layout.groups) out.push(group.gpu!, group.gpu.morphGroup, group.material, group.transparent, group.doubleSided);
+    for (const group of layout.groups) out.push(group.gpu!, group.gpu.morphGroup, group.material, group.transparent, group.doubleSided, group.cutout);
     return out;
   }
 
@@ -2020,11 +2038,12 @@ export class WebGPURenderer extends BaseRenderer {
       // material the uncull one; switch only on change. A two-sided blended
       // group is drawn twice, back faces then front faces (see
       // `transparentBackPipelines`).
+      const skin = gpu.skinned ? 1 : 0;
       const pipelines = which === 'shadow'
-        ? [gpu.skinned ? this.shadowSkinnedPipeline! : this.shadowPipeline!]
+        ? [group.cutout ? this.shadowCutoutPipelines![skin]! : gpu.skinned ? this.shadowSkinnedPipeline! : this.shadowPipeline!]
         : which === 'transparent' && group.doubleSided
-          ? [this.transparentBackPipelines![gpu.skinned ? 1 : 0]!, this.transparentPipelines![gpu.skinned ? 1 : 0]![0]!]
-          : [(which === 'transparent' ? this.transparentPipelines : this.meshPipelines)![gpu.skinned ? 1 : 0]![group.doubleSided ? 1 : 0]!];
+          ? [this.transparentBackPipelines![skin]!, this.transparentPipelines![skin]![0]!]
+          : [(which === 'transparent' ? this.transparentPipelines : group.cutout ? this.cutoutPipelines : this.meshPipelines)![skin]![group.doubleSided ? 1 : 0]!];
       for (const pipeline of pipelines) {
         if (pipeline !== boundPipeline) {
           pass.setPipeline(pipeline);
@@ -3051,6 +3070,8 @@ const meshFeatures = (off: readonly string[]) => off.filter((name) => MESH_FEATU
 interface MeshPipelineSet {
   /** Indexed by skinned (0/1) then double-sided (0/1). */
   opaque: GPURenderPipeline[][];
+  /** The same for `mask` materials, with the alpha test. */
+  cutout: GPURenderPipeline[][];
   transparent: GPURenderPipeline[][];
   /** The back faces of two-sided blended meshes, by skinned. */
   back: GPURenderPipeline[];

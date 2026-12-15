@@ -87,8 +87,10 @@ fn alphaMip(uv: vec2f) -> f32 {
   return max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
 }
 
+//#if alpha_test
 fn alphaTest(alpha: f32, uv: vec2f) {
   let covered = alpha * (1.0 + alphaMip(uv) * 0.25 * material.specular.z);
   if (material.flags.y > 0.5 && material.flags.y < 1.5 && covered < material.factors.w) { discard; }
 }
+//#endif
 `;
