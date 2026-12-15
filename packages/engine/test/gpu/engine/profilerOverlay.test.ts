@@ -10,7 +10,7 @@ import type { M2DOptions } from '../../../src/core/m2d.ts';
 import type { RoutedEvent } from '../../../src/core/input/router.ts';
 import type { SceneHooks } from '../../../src/core/scene.ts';
 
-/** The profiler's overlay and the F3 readout's frame times, on a real game. The clock moves only where a test moves it. */
+/** The profiler's overlay, its capture and export commands, and the F3 readout's frame times, on a real game. The clock moves only where a test moves it. */
 
 const ONE_TICK = 1000 / 60;
 let now = 0;
@@ -175,5 +175,63 @@ describe('the F3 readout', () => {
 
     const worst = stats.rows.find(([label]) => label === 'worst')!;
     expect(worst[1](game.renderer.getStats())).toBe('90.0 ms');
+  });
+});
+
+describe('prof_capture and prof_export', () => {
+  function io() {
+    const lines: string[] = [];
+    return { lines, io: { print: (text: string) => lines.push(text), warn: (text: string) => lines.push(text), error: (text: string) => lines.push(`error: ${text}`) } };
+  }
+
+  it('records the next frames from empty and freezes', async () => {
+    const game = await play({}, LEVEL_2D);
+    game.profiler.level = 2;
+    for (let i = 0; i < 4; i++) drawFrame(game);
+    const { lines, io: out } = io();
+    game.commands.execute('prof_capture 5', out);
+    expect(game.profiler.snapshot().frames).toHaveLength(0);
+    for (let i = 0; i < 8; i++) {
+      drawFrame(game);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    await vi.waitFor(() => expect(game.profiler.frozen).toBe('manual'));
+    const frames = game.profiler.snapshot().frames;
+    expect(frames.length).toBe(5);
+    expect(frames.every((frame) => frame.frameMs !== null)).toBe(true);
+    expect(game.profiler.level).toBe(2);
+    expect(lines.at(-1)).toMatch(/^captured \d+ frames/);
+  });
+
+  it('refuses a count the ring cannot hold', async () => {
+    const game = await play({}, LEVEL_2D);
+    const { lines, io: out } = io();
+    game.commands.execute(`prof_capture ${game.profiler.capacity + 1}`, out);
+    expect(lines).toEqual([`error: frames must be a whole number from 1 to ${game.profiler.capacity}`]);
+    expect(game.profiler.level).toBe(0);
+  });
+
+  it('saves the recorded frames as a trace', async () => {
+    const game = await play({}, LEVEL_2D);
+    const { lines, io: out } = io();
+    game.commands.execute('prof_export', out);
+    expect(lines).toEqual(["error: nothing is recorded; type 'prof_capture' first"]);
+
+    game.profiler.level = 1;
+    for (let i = 0; i < 3; i++) drawFrame(game);
+    const saved: Blob[] = [];
+    const click = vi.fn();
+    vi.stubGlobal('document', { ...globalThis.document, createElement: () => ({ click }) });
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => { saved.push(blob as Blob); return 'blob:trace'; });
+    try {
+      game.commands.execute('prof_export run.json', out);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
+    expect(click).toHaveBeenCalled();
+    expect(lines.at(-1)).toBe('saved 3 frames as run.json; open it at ui.perfetto.dev');
+    const trace = JSON.parse(await saved[0]!.text());
+    expect(trace.traceEvents.filter((event: { name: string }) => event.name.startsWith('frame '))).toHaveLength(3);
   });
 });

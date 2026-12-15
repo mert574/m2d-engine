@@ -33,6 +33,7 @@ import {
   type Variant, type OutlineNode, type PathSegment, type Op, type Edit, type ValidationIssue, type Quaternion
 } from 'm2d-editor-core';
 import { M2D, combineSceneHooks } from 'm2d-engine';
+import { profilePlaying } from './profileScene.ts';
 import { initPhysics } from 'm2d-engine/physics';
 import { ANCHOR_ORIGINS } from 'm2d-engine/ui';
 import {
@@ -2375,6 +2376,11 @@ Object.assign(window, {
       await idle();
       enqueue(() => startPlay(variant.from || variant.prefab ? variant : null));
       await idle();
+    },
+    /** Profile the game being played; see `profileScene.ts`. */
+    async profile(options: Parameters<typeof profilePlaying>[1]) {
+      if (!playing || !viewport.game) throw new Error('nothing is playing');
+      return profilePlaying(viewport.game, options);
     },
     /** Open a scene by path; resolves once it is shown (or failed: see `loadError`). */
     async openScene(path: string) {

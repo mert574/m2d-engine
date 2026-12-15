@@ -201,7 +201,7 @@ With Power saving on (the default), the viewport draws when something changes an
 
 ## Agents
 
-The running editor serves MCP at `/mcp` on its port. An agent there edits the same documents as the window, and its edits appear in the history marked as an agent's. `npm run editor:mcp <folder>` serves the same tools over stdio when no editor is running. `run_scene`, `settle_scene`, `bake_navmesh`, `screenshot_scene` and `build_project` need the running editor.
+The running editor serves MCP at `/mcp` on its port. An agent there edits the same documents as the window, and its edits appear in the history marked as an agent's. `npm run editor:mcp <folder>` serves the same tools over stdio when no editor is running. `run_scene`, `settle_scene`, `bake_navmesh`, `screenshot_scene`, `profile_scene` and `build_project` need the running editor.
 
 | Tool | Does |
 | --- | --- |
@@ -223,9 +223,10 @@ The running editor serves MCP at `/mcp` on its port. An agent there edits the sa
 | `settle_scene` | The editor's Settle physics: write where dynamic bodies came to rest, as one step of undo, optionally only some `ids` |
 | `bake_navmesh` | The editor's Bake navmesh: bake the scene's [navmesh](../reference/navigation) from its static colliders and nav volumes, one mesh per project nav agent, written beside the scene and recorded in its assets as one step of undo |
 | `screenshot_scene` | A picture of the scene as the editor holds it, unsaved edits included: the viewport alone or the whole window, optionally framed on one object or after some seconds of play. Takes `from` and `prefab` as `run_scene` does, and `phase` for the edit view at a phase of the cycle |
+| `profile_scene` | Play the scene for some `seconds` (default 3) with the [profiler](../reference/profiler) on, and return what limits the frame, the breakdown `prof_print` prints and the slowest actor and constraint classes. `level` 1 leaves the classes out for leaner frames. `trace` also saves a [trace](../reference/profiler#traces) and returns its path. Takes `from` and `prefab` as `run_scene` does |
 | `build_project` | Build the game into `dist/` |
 
-The host has no GPU, so `screenshot_scene` opens the editor in a Chrome that has one, started on the first call and closed after five idle minutes or with the editor. It uses the Chrome named by `M2D_CHROME`; on Windows, the installed Chrome; under WSL, the Windows Chrome, which needs mirrored networking so both sides share `localhost`; otherwise Playwright's Chromium, which may draw without a GPU. Each launch gets a debugging port from the OS and a profile folder of its own, so several editors can share one machine and one Chrome install.
+The host has no GPU, so `screenshot_scene` and `profile_scene` open the editor in a Chrome that has one, started on the first call and closed after five idle minutes or with the editor. It uses the Chrome named by `M2D_CHROME`; on Windows, the installed Chrome; under WSL, the Windows Chrome, which needs mirrored networking so both sides share `localhost`; otherwise Playwright's Chromium, which may draw without a GPU. Each launch gets a debugging port from the OS and a profile folder of its own, so several editors can share one machine and one Chrome install.
 
 ## Keyboard
 

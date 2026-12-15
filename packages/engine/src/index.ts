@@ -30,11 +30,14 @@ export type {
 } from './core/profiler/profiler.ts';
 export { summarize, compareSamples } from './core/profiler/summary.ts';
 export { averageProfile } from './core/profiler/averages.ts';
+export { profileReport } from './core/profiler/report.ts';
 export type { AverageRow, AverageZone, ProfileAverages } from './core/profiler/averages.ts';
 export { costReport, halfResolution, measureCosts } from './core/profiler/costs.ts';
 export type { CostOptions, CostRow, CostSubject, CostTable } from './core/profiler/costs.ts';
 export type { Comparison, Summary } from './core/profiler/summary.ts';
 export { frameHint, hintText } from './core/profiler/hint.ts';
+export { profileTrace } from './core/profiler/trace.ts';
+export type { ProfileTrace, TraceEvent } from './core/profiler/trace.ts';
 export type { FrameHint, FrameLimit } from './core/profiler/hint.ts';
 export { Camera } from './core/camera.ts';
 export type { CameraBounds } from './core/camera.ts';

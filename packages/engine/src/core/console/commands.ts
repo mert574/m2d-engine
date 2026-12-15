@@ -21,10 +21,13 @@
 
 import { profileReport } from '../profiler/report.ts';
 import { costReport } from '../profiler/costs.ts';
+import { profileTrace } from '../profiler/trace.ts';
+import { downloadText } from '../download.ts';
 import { positionText } from '../ui/performanceStats.ts';
 import type { CVarEntry, CVarRegistry, CVarValue } from './cvars.ts';
 import type { Entity } from '../entity.ts';
 import type { M2D } from '../m2d.ts';
+import type { ProfilerLevel } from '../profiler/profiler.ts';
 
 /** Where a command's output goes. */
 export interface CommandIO {
@@ -229,6 +232,41 @@ export function registerBuiltins(commands: CommandRegistry, game: M2D): void {
       const lines = profileReport(profiler.snapshot());
       if (!lines.length) io.print('no frame is recorded yet');
       for (const line of lines) io.print(line);
+    }
+  });
+
+  let capturing = false;
+  commands.register('prof_capture', {
+    description: 'Record the next frames from empty and freeze, ready for prof_print or prof_export',
+    usage: 'prof_capture [frames]',
+    run(args, io) {
+      const { profiler } = game;
+      if (capturing) return io.error('prof_capture is already recording');
+      const frames = args[0] === undefined ? profiler.capacity : Number(args[0]);
+      if (!(Number.isInteger(frames) && frames >= 1 && frames <= profiler.capacity)) return io.error(`frames must be a whole number from 1 to ${profiler.capacity}`);
+      const level = Math.max(1, profiler.level) as ProfilerLevel;
+      profiler.unfreeze();
+      profiler.level = 0;
+      profiler.level = level;
+      capturing = true;
+      io.print(`recording ${frames} frames at level ${profiler.level}`);
+      game.framesDrawn(frames).then(() => {
+        capturing = false;
+        profiler.freeze();
+        io.print(`captured ${profiler.snapshot().frames.length} frames; prof_print reads them, prof_export saves a trace, prof_freeze 0 records again`);
+      });
+    }
+  });
+
+  commands.register('prof_export', {
+    description: 'Save the recorded frames as a trace that Perfetto (ui.perfetto.dev) or Chrome DevTools opens',
+    usage: 'prof_export [file name]',
+    run(args, io) {
+      const snapshot = game.profiler.snapshot();
+      if (!snapshot.frames.length) return io.error("nothing is recorded; type 'prof_capture' first");
+      const name = args[0] ?? `m2d-profile-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+      if (!downloadText(name, JSON.stringify(profileTrace(snapshot)))) return io.error('prof_export needs a page to save from');
+      io.print(`saved ${snapshot.frames.length} frames as ${name}; open it at ui.perfetto.dev`);
     }
   });
 

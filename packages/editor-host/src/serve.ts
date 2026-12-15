@@ -252,6 +252,7 @@ function hostPlugin(companion: Companion, config: ProjectConfig, appRoot: string
     runScene,
     build: () => buildProject(companion.project, companion.assets),
     screenshot: (shot) => camera.shoot(shot),
+    profile: (options) => camera.profile(options),
     bakeNav: bakeNavScene
   });
 

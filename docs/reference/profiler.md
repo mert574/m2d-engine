@@ -70,6 +70,19 @@ The [console variables](./console#engine-cvars) `prof`, `prof_freeze` and `prof_
 
 A frame lasts until the next one begins, so it includes the wait for the display. A page that was hidden leaves the frame before it without a length.
 
+## Traces
+
+`prof_capture` records the next 300 frames from empty, at the current level or 1, and freezes. `prof_capture 60` records 60. `prof_export` then saves the recorded frames as a JSON trace, `m2d-profile-<time>.json` unless given a name. Open it at [ui.perfetto.dev](https://ui.perfetto.dev), or in Chrome DevTools' Performance panel with *Load profile*.
+
+| Track | Holds |
+| --- | --- |
+| `Frames` | One slice a frame, as long as the frame. Its arguments have the CPU time and, at level 2, the slowest classes |
+| `CPU` | The zones, nested as they ran |
+| `GPU (<clock>)` | Each clock's passes, from the frame's start. A WebGL pass has a length and no start, so its passes follow each other; WebGPU passes keep their overlap. The GPU's own clock is not the page's, so a pass is placed in its frame, not at the moment it ran |
+| Counters | Each counter and gauge, named with its unit: `bytes uploaded bytes` |
+
+`profileTrace(snapshot)` returns the same trace as data. The editor's MCP tool [`profile_scene`](../guide/editor#agents) can save one too.
+
 ## Zones
 
 A zone is a named stretch of the frame. Register it once and wrap the work.

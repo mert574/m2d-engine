@@ -66,7 +66,7 @@ describe('the MCP server', () => {
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       'audit_project', 'bake_navmesh', 'build_project', 'create_scene', 'delete_scene', 'edit_look', 'edit_project', 'edit_scene', 'find_uses', 'import_asset', 'inspect_node', 'list_assets',
-      'list_components', 'list_scenes', 'look_at', 'outline_scene', 'read_project', 'read_scene', 'redo', 'rename_entry', 'rename_scene', 'run_scene', 'save_scene',
+      'list_components', 'list_scenes', 'look_at', 'outline_scene', 'profile_scene', 'read_project', 'read_scene', 'redo', 'rename_entry', 'rename_scene', 'run_scene', 'save_scene',
       'screenshot_scene', 'search_library', 'settle_scene', 'undo', 'validate_scene'
     ]);
     // Every tool says what it is for: the description is the agent's
@@ -464,6 +464,36 @@ describe('what only the serving host can do', () => {
     const shot = await client.callTool({ name: 'screenshot_scene', arguments: { path: 'scenes/room.json' } });
     expect(shot.isError).toBe(true);
     expect(textOf(shot)).toMatch(/running editor/);
+    const profiled = await client.callTool({ name: 'profile_scene', arguments: { path: 'scenes/room.json' } });
+    expect(profiled.isError).toBe(true);
+    expect(textOf(profiled)).toMatch(/running editor/);
+  });
+
+  it('profile_scene passes its defaults to the browser and saves the trace it is given', async () => {
+    const { createServer } = await import('../src/server.ts');
+    const asked: unknown[] = [];
+    const mcp = createServer(companion.session, {
+      profile: async (options) => {
+        asked.push(options);
+        const profile = { level: 2, frames: 3, hint: null, report: ['3 frames'], slowest: [], ...(options.trace && { trace: { traceEvents: [] } }) };
+        return { profile, notes: ['a GPU'] };
+      }
+    });
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    const agent = new Client({ name: 'agent', version: '0' });
+    await Promise.all([mcp.connect(serverSide), agent.connect(clientSide)]);
+    try {
+      const plain = JSON.parse(textOf(await agent.callTool({ name: 'profile_scene', arguments: { path: 'scenes/room.json' } })));
+      expect(asked[0]).toMatchObject({ path: 'scenes/room.json', seconds: 3, level: 2 });
+      expect(plain).toEqual({ level: 2, frames: 3, hint: null, report: ['3 frames'], slowest: [], notes: ['a GPU'] });
+
+      const traced = JSON.parse(textOf(await agent.callTool({ name: 'profile_scene', arguments: { path: 'scenes/room.json', trace: true, level: 1 } })));
+      expect(asked[1]).toMatchObject({ level: 1, trace: true });
+      expect(JSON.parse(await readFile(traced.trace, 'utf8'))).toEqual({ traceEvents: [] });
+      await rm(traced.trace);
+    } finally {
+      await agent.close();
+    }
   });
 });
 

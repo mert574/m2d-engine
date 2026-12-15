@@ -7,7 +7,7 @@ Goal: say exactly what a slow frame spent its time on, in 2D and 3D, and use it 
 As of 15 Dec 2026, on the branch `profiler`, not merged:
 
 - **Done:** milestones 1 to 3 (phases 1 to 10), and the fixes that came out of them: 2D batch storage, blur and label shadows, the 3D environment bake. The record has each one's numbers.
-- **Milestone 4 is done** (15 Dec 2026): pass switches and automatic costs. Milestone 5: phase 13, the overlay, is done (15 Dec 2026). Next is phase 14, export and the MCP tool.
+- **Milestone 4 is done** (15 Dec 2026): pass switches and automatic costs. Milestone 5 is done (15 Dec 2026): the overlay, and traces with the MCP tool. Next is milestone 6, phase 15, shader switches.
 - **Settled at the checkpoint after milestone 3** (owner, 15 Dec 2026): milestone 6 starts with phase 15, shader switches, since post effects were the largest costs found and only that phase prices the composite's effects. The branch merges when the project is done, fixes included; there is no rush.
 - **A second machine, 15 Dec 2026:** on Windows with an RTX 5080, `npm test` and the browser tier pass, and the benchmark has a baseline and phase 10's comparisons. The record has the numbers: the 2D fixes gain nothing there, and the 3D frame has time no timer names.
 
@@ -63,7 +63,7 @@ Seven milestones, each a layer on the ones before it (owner, 14 Dec 2026; the ru
 | **2. Instrument the frame** | 3 CPU zones; 4 Counters; 5 3D GPU spans; 6 2D GPU spans and the HUD; 7 Class costs | Every measurement of a frame, CPU and GPU, 2D and 3D | Done |
 | **3. Measure and investigate** | 8 Benchmark; 9 Comparing commits; 10 Investigation | Repeatable numbers, a baseline, and where the slowdown came from | Done |
 | **4. Price each feature** | 11 Pass switches; 12 Automatic costs | What each rendering feature costs | Done |
-| **5. Everyday tools** | 13 Overlay; 14 Export and the MCP tool | A tool anyone can open when a game feels slow | Phase 13 done |
+| **5. Everyday tools** | 13 Overlay; 14 Export and the MCP tool | A tool anyone can open when a game feels slow | Done |
 | **6. Full coverage** | 15 Shader switches; 16 Render target switches; 17 GPU memory; 18 The server | Everything can be switched off and measured | Not started |
 | **7. Fix what was found** | One phase per backlog item, largest first | The examples faster, each fix measured on the RTX 5080 and the integrated Radeon (and the M1 Max when at hand) against the commit before it | Not started |
 
@@ -508,5 +508,16 @@ Every scene, 1280x720, 4 rounds of 20 frames; the largest costs in ms of frame (
 - **Gauges joined the report** (`Levels`), so `prof_print` shows them too.
 - **The pane's key tool sends no code**, so the browser check opened it with a synthetic Shift+F3 on the canvas. Checked on the showcase (GPU-bound, uncapped), the lot (waiting for the display at 120 Hz) and the lot in a phone-sized view; a real click picked a frame and the arrow keys stepped. CPU-bound and catching up are forced in the GPU tests.
 - Two probes failed the tests: the median shown as the worst, and the panel drawn outside its zone.
+
+### Phase 14, traces and `profile_scene` (15 Dec 2026)
+
+`core/profiler/trace.ts` (`profileTrace`), `prof_capture` and `prof_export`; the editor's `profilePlaying` on its automation hook, `SceneCamera.profile` and the MCP tool `profile_scene`. Tested in `test/profileTrace.test.ts`, the capture and export cases of `test/gpu/engine/profilerOverlay.test.ts`, and `packages/editor-host/test/server.test.ts`. Decisions a later phase meets:
+
+- **Chrome's JSON trace format**, which Perfetto and DevTools both open: a track of frames, one of CPU zones, one per GPU clock, and counter tracks. GPU passes are placed in their frame from its start, since the GPU's clock is not the page's.
+- **Perfetto names a counter track after the event and its argument's key**, so the key is the unit (`uploads bytes`).
+- **A capture freezes after exactly the frames asked**; the last one still gets its length from the next frame, which the recorder accepts while frozen.
+- **`profile_scene` runs in the GPU Chrome that `screenshot_scene` uses**, playing the scene as the editor holds it. The breakdown is computed in the page, which has the engine, and the trace file goes to the OS temp folder.
+- **No DevTools zones of their own**: `performance.measure` on every zone would cost in the hot path, and DevTools opens the exported trace anyway.
+- **Checked end to end**: a `Chase` slowed on purpose in the platformer's definition was the top class `profile_scene` returned, over MCP alone, with the hint `catching up: 6.0 ticks a frame`. Perfetto's trace processor (v59.1) loaded the saved trace: frames, nested zones (six `tick`s inside `simulation` in a frame), the WebGL track and counters, and every GPU pass inside its own frame. The planted slowness was five times the 2 ms planted, since the editor's page registers the game definition once per game it makes. Reverted after.
 
 Related: [[3d]], [[upscaling]], [[working-style]], [[code-style]]

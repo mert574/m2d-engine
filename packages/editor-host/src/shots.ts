@@ -36,6 +36,30 @@ export interface Shot {
   notes: string[];
 }
 
+export interface ProfileOptions {
+  path: string;
+  /** Seconds recorded, after half a second of play to settle. */
+  seconds: number;
+  /** 1: zones, counters and GPU times; 2: also each actor and constraint class. */
+  level: 1 | 2;
+  width?: number;
+  height?: number;
+  from?: { x: number; y: number; z?: number };
+  prefab?: string;
+  /** Also return the frames as a trace. */
+  trace?: boolean;
+}
+
+/** What `profilePlaying` in the editor returns; see `packages/editor/src/profileScene.ts`. */
+export interface SceneProfile {
+  level: number;
+  frames: number;
+  hint: { limit: string; text: string; frameMs: number; cpuMs: number; gpuMs: number | null; ticksPerFrame: number } | null;
+  report: string[];
+  slowest: Array<{ name: string; table: string; ms: number; calls: number }>;
+  trace?: unknown;
+}
+
 const IDLE_MS = 5 * 60 * 1000;
 
 interface EditorHook {
@@ -43,6 +67,7 @@ interface EditorHook {
   idle(): Promise<void>;
   togglePlay(): void;
   play(variant: { from?: ShotOptions['from']; prefab?: string }): Promise<void>;
+  profile(options: { seconds: number; level: 1 | 2; trace?: boolean }): Promise<SceneProfile>;
   readonly playing: boolean;
   readonly loadError: string | null;
   readonly scenePath: string | null;
@@ -66,6 +91,13 @@ export class SceneCamera {
 
   shoot(options: ShotOptions): Promise<Shot> {
     const run = this.#turn.then(() => this.#shoot(options));
+    this.#turn = run.catch(() => {});
+    return run;
+  }
+
+  /** Play the scene in the GPU tab and profile it. */
+  profile(options: ProfileOptions): Promise<{ profile: SceneProfile; notes: string[] }> {
+    const run = this.#turn.then(() => this.#profile(options));
     this.#turn = run.catch(() => {});
     return run;
   }
@@ -106,24 +138,54 @@ export class SceneCamera {
     return page;
   }
 
+  async #profile(options: ProfileOptions): Promise<{ profile: SceneProfile; notes: string[] }> {
+    if (this.#idle) clearTimeout(this.#idle);
+    try {
+      const page = await this.#open(options);
+      await page.evaluate(async (variant) => {
+        await (globalThis as unknown as Hooked).m2dEditor!.play(variant);
+      }, { from: options.from, prefab: options.prefab });
+      const profile = await page.evaluate(async ({ seconds, level, trace }) => {
+        const editor = (globalThis as unknown as Hooked).m2dEditor!;
+        if (!editor.playing) throw new Error('play did not start; the game probably threw on load (see errors)');
+        try {
+          return await editor.profile({ seconds, level, trace });
+        } finally {
+          if (editor.playing) { editor.togglePlay(); await editor.idle(); }
+        }
+      }, { seconds: options.seconds, level: options.level, trace: options.trace });
+      const notes = [this.#adapter, `${options.path}${options.prefab ? `, prefab ${options.prefab} on its stage` : ''}${options.from ? ', from the given point' : ''}, ${options.width ?? 1280}x${options.height ?? 800}`];
+      if (this.#errors.length) notes.push(`errors: ${[...new Set(this.#errors)].slice(0, 5).join(' | ')}`);
+      return { profile, notes };
+    } finally {
+      this.#idle = setTimeout(() => { void this.close(); }, IDLE_MS);
+      this.#idle.unref?.();
+    }
+  }
+
+  /** The tab, sized, with nothing playing and the scene at `path` open. */
+  async #open(options: { path: string; width?: number; height?: number }): Promise<Page> {
+    const page = await this.#tab();
+    this.#errors = [];
+    await page.setViewportSize({ width: options.width ?? 1280, height: options.height ?? 800 });
+    await page.evaluate(async () => {
+      const editor = (globalThis as unknown as Hooked).m2dEditor!;
+      await editor.idle();
+      if (editor.playing) { editor.togglePlay(); await editor.idle(); }
+    });
+    const failed = await page.evaluate(async (path) => {
+      const editor = (globalThis as unknown as Hooked).m2dEditor!;
+      await editor.openScene(path);
+      return editor.loadError;
+    }, options.path);
+    if (failed) throw new Error(`${options.path} did not load: ${failed}`);
+    return page;
+  }
+
   async #shoot(options: ShotOptions): Promise<Shot> {
     if (this.#idle) clearTimeout(this.#idle);
     try {
-      const page = await this.#tab();
-      this.#errors = [];
-      await page.setViewportSize({ width: options.width ?? 1280, height: options.height ?? 800 });
-      // Whatever the last shot left playing stops first.
-      await page.evaluate(async () => {
-        const editor = (globalThis as unknown as Hooked).m2dEditor!;
-        await editor.idle();
-        if (editor.playing) { editor.togglePlay(); await editor.idle(); }
-      });
-      const failed = await page.evaluate(async (path) => {
-        const editor = (globalThis as unknown as Hooked).m2dEditor!;
-        await editor.openScene(path);
-        return editor.loadError;
-      }, options.path);
-      if (failed) throw new Error(`${options.path} did not load: ${failed}`);
+      const page = await this.#open(options);
       const notes = [this.#adapter, options.path];
       if (options.focus) {
         const found = await page.evaluate((id) => {

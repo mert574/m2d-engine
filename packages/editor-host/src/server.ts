@@ -8,11 +8,6 @@
  * person's undo list with a label on it. Served by the running editor on
  * its own port (`/mcp`), or as a one-off stdio command when no editor is
  * open (`mcp.ts`).
- *
- * Still absent, deliberately: asset tools (E3) and `run_scene` — stepping
- * a headless game so an agent can play-test what it just edited (E4). A
- * tool that exists and does nothing is worse than one that is absent,
- * because an agent will call it.
  */
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -21,7 +16,10 @@ import { sceneOutline, inspectNode, validateScene, structure, SCENE_VERSION, typ
 import type { Session, ChangeEvent } from './session.ts';
 import type { Assets } from './assets.ts';
 // Type-only: the stdio server never loads shots.ts (or playwright) at runtime.
-import type { Shot, ShotOptions } from './shots.ts';
+import type { ProfileOptions, SceneProfile, Shot, ShotOptions } from './shots.ts';
+import { writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { stage, look, project as projectFile } from 'm2d-editor-core';
 import { settle } from './playtest.ts';
 import { runAudit, findUses } from './search.ts';
@@ -53,6 +51,8 @@ export interface ServerOptions {
    * only, and only where it can start a Chrome (`shots.ts`).
    */
   screenshot?: (options: ShotOptions) => Promise<Shot>;
+  /** Play a scene in that Chrome and profile it; the serving host only. */
+  profile?: (options: ProfileOptions) => Promise<{ profile: SceneProfile; notes: string[] }>;
   /**
    * Bake a scene's navmeshes (one per project nav agent) and record them
    * as scene assets, one undo step. Needs the game's code, so only the
@@ -656,6 +656,41 @@ export function createServer(session: Session, options: ServerOptions = {}, asse
           { type: 'text' as const, text: shot.notes.join('\n') }
         ]
       };
+    } catch (error) {
+      return failure(error);
+    }
+  });
+
+  server.registerTool('profile_scene', {
+    title: 'Profile a scene',
+    description:
+      'Find what makes a scene slow: play it, as the editor holds it, in a Chrome with the GPU, ' +
+      'record its frames with the frame profiler, and return what limits the frame (CPU, GPU, ' +
+      'ticks catching up, or waiting for the display), the breakdown prof_print prints (CPU zones ' +
+      'nested, GPU passes, counts) averaged over the recorded frames, and at level 2 the slowest ' +
+      'actor and constraint classes. Times are this machine\'s: compare runs, not machines. ' +
+      'trace writes the frames as a trace file Perfetto opens and returns its path.',
+    inputSchema: {
+      path: scenePath,
+      seconds: z.number().min(0.5).max(10).optional().describe('Seconds recorded after half a second of play, default 3. At most the last 300 frames are kept'),
+      level: z.union([z.literal(1), z.literal(2)]).optional().describe('2 (default) also times each actor and constraint class, which slows the frame a little; 1 for the leanest frame times'),
+      width: z.number().int().min(320).max(2560).optional().describe('Window width in px, default 1280'),
+      height: z.number().int().min(240).max(1600).optional().describe('Window height in px, default 800'),
+      trace: z.boolean().optional().describe('Also save a Perfetto trace and return its path'),
+      ...VARIANT
+    }
+  }, async ({ path: file, seconds, level, width, height, trace, from, prefab }) => {
+    if (!options.profile) return text('profile_scene needs the running editor (npm run editor <project>)', true);
+    try {
+      stage.variantOf((await session.document(file)).data, { from, prefab });
+      const { profile, notes } = await options.profile({ path: file, seconds: seconds ?? 3, level: level ?? 2, width, height, from, prefab, trace });
+      const { trace: frames, ...rest } = profile;
+      let tracePath: string | undefined;
+      if (frames) {
+        tracePath = join(tmpdir(), `m2d-profile-${file.replace(/[^\w.-]+/g, '_')}-${Date.now()}.json`);
+        await writeFile(tracePath, JSON.stringify(frames));
+      }
+      return json({ ...rest, ...(tracePath && { trace: tracePath }), notes });
     } catch (error) {
       return failure(error);
     }
