@@ -166,7 +166,8 @@ export interface ParticleField {
  * fraction of the view's height the instance's sphere spans) at which the
  * cull draws the group's instances. A model with three levels is three
  * groups holding the same instances with ranges that tile 0..infinity,
- * and the cull picks one per instance per frame.
+ * and the cull picks one per instance per frame, or two for a moment after
+ * an instance crosses a boundary, which a camera view cross-fades.
  *
  * Units are the world's: metres, y up. Colours are linear 0..1.
  */

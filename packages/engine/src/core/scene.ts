@@ -1912,13 +1912,14 @@ export class Scene {
     // An entity picks its level here, by the same coverage the cull uses
     // for props: there are few entities and this keeps one record each.
     let parts = model.parts;
-    if (model.lods.length > 1 && !animator) {
+    if ((model.lods.length > 1 || (model.lods[0]?.coverage ?? 0) > 0) && !animator) {
       const camera = frame.camera;
       const p = body.renderPosition;
       const distance = Math.hypot(p.x - camera.position.x, p.y - camera.position.y, p.z - camera.position.z);
       const b = model.bounds;
       const radius = Math.hypot(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z) * 0.5 * s;
-      parts = model.lods[lodFor(model, radius / (Math.max(distance, 1e-3) * Math.tan(camera.fov / 2)))]!.parts;
+      const level = lodFor(model, radius / (Math.max(distance, 1e-3) * Math.tan(camera.fov / 2)));
+      parts = level === null ? [] : model.lods[level]!.parts;
     }
     const previous = entity?.lastModels ?? [];
     const current: Float32Array[] = [];

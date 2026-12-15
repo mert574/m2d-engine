@@ -88,6 +88,8 @@ interface LayoutGroup {
   bounds: Bounds;
   /** Its instances binned by place; see `binCells`. */
   cells: Float32Array[];
+  /** Whether it has instances of its own this frame, which may have moved since the last; a batch's stay put. */
+  moving: boolean;
   /** Lower and upper screen coverage its instances draw at. */
   lod: [number, number];
   material: GPUBindGroup;
@@ -108,7 +110,11 @@ interface Layout {
   total: number;
   copies: { buffer: GPUBuffer; offset: number; count: number }[];
   passCount: number;
-  /** Per pass and group, 1 where the cull can find nothing to draw. */
+  /** The passes' slots, then each camera view's fading slots (see `fadingSlot`). */
+  slotCount: number;
+  /** Whether any group has a neighbouring level to fade with. */
+  fades: boolean;
+  /** Per slot and group, 1 where the cull can find nothing to draw. */
   hidden: Uint8Array;
 }
 
@@ -123,6 +129,8 @@ interface ShadowPass3D extends PassLimits {
   kind: ShadowKind;
   view: GPUTextureView;
   matrix: Float32Array;
+  /** A sun cascade's half-width: a caster there is drawn at no finer a level than its share of it asks. */
+  halfWidth?: number;
 }
 
 /** What `#planShadows` returns for a frame. */
@@ -231,7 +239,7 @@ const sameShape = (a: MainPassShape, b: MainPassShape) => a.samples === b.sample
  */
 export const SHADOW_QUALITY = Object.freeze({
   off: { cascades: 0, sunSize: 1, spots: 0, spotSize: 1, points: 0, pointSize: 1 },
-  low: { cascades: 2, sunSize: 1024, spots: 1, spotSize: 512, points: 0, pointSize: 128 },
+  low: { cascades: 2, sunSize: 1024, spots: 1, spotSize: 512, points: 2, pointSize: 128 },
   // A shadow cube's faces track the spot maps at half their size on
   // high and a quarter below, as the owner asked: six faces a light is
   // where the memory and the fill go — but the fill is paid only when a
@@ -239,9 +247,14 @@ export const SHADOW_QUALITY = Object.freeze({
   // several. One cube in a yard of lamps meant only the single nearest
   // lamp ever cast, popping from lamp to lamp as the camera moved; a lot
   // lit on an 18 m lamp grid has half a dozen lamps in any view.
-  medium: { cascades: 3, sunSize: 2048, spots: 2, spotSize: 1024, points: 3, pointSize: 256 },
-  high: { cascades: 4, sunSize: 2048, spots: 4, spotSize: 1024, points: 6, pointSize: 512 }
+  medium: { cascades: 3, sunSize: 2048, spots: 2, spotSize: 1024, points: 6, pointSize: 256 },
+  high: { cascades: 4, sunSize: 2048, spots: 4, spotSize: 1024, points: 8, pointSize: 512 }
 });
+
+/** A lamp's shadow is full once it puts this many times the light on the camera of the strongest lamp without one. */
+const POINT_SHADOW_FADE = 2;
+/** How long a lamp's shadow takes to fade fully in or out. */
+const POINT_SHADOW_EASE_SECONDS = 0.25;
 
 /** Where the cascade splits fall between linear and logarithmic spacing. */
 const CASCADE_LAMBDA = 0.6;
@@ -253,10 +266,24 @@ export interface Stats3D extends RendererStats {
   drawn: number | null;
   casters: number | null;
   triangles: number | null;
+  /** Triangles drawn into every shadow map. */
+  casterTriangles: number | null;
 }
 
 export class WebGPURenderer extends BaseRenderer {
   #sources = new WebGPUSources(this.profiler, this.memory);
+  /**
+   * The cull's memory of each camera view's instances: whether each was
+   * in its level's range and since when (fadeState in the cull). It
+   * names instances by index, so it is forgotten whenever the instances'
+   * order may have changed: the groups' starts or level ranges, the views
+   * or the switch.
+   */
+  #fadeState: { buffer: GPUBuffer | null; capacity: number; key: Uint32Array; clear: number } = { buffer: null, capacity: 0, key: new Uint32Array(0), clear: 0 };
+  /** Per group, until when (seconds) draw skipping keeps its fading draws: see #hideEmptyGroups. */
+  #fadeOpen = new Float64Array(0);
+  /** Where the camera was, and its tanY, when draw skipping last looked: how far an instance's coverage can have moved since. */
+  #fadeCamera = { x: 0, y: 0, z: 0, tanY: 0 };
   #switch = {
     sky: renderSwitch('sky', 'The sky behind the meshes'),
     opaque: renderSwitch('opaque meshes', 'Opaque meshes in the main pass; their shadows stay'),
@@ -271,7 +298,9 @@ export class WebGPURenderer extends BaseRenderer {
     msaa: renderSwitch('msaa', '4x multisampling of the main pass: off draws one sample a pixel'),
     normalDepth: renderSwitch('normal depth', 'The main pass\'s normal and depth target; ambient occlusion, depth of field and fog go with it', ['fog']),
     velocity: renderSwitch('velocity', 'The main pass\'s velocity target; temporal anti-aliasing and motion blur go with it'),
-    drawSkipping: renderSwitch('draw skipping', 'Leaving out the draws the cull will leave empty: off issues every group in every pass')
+    drawSkipping: renderSwitch('draw skipping', 'Leaving out the draws the cull will leave empty: off issues every group in every pass'),
+    shadowDetail: renderSwitch('shadow detail', 'A caster\'s level of detail in a sun cascade from how much of that map it covers: off casts at the camera\'s level'),
+    levelFade: renderSwitch('level fade', 'Cross-fading an instance that crosses between two levels of detail, with a dither over 0.4 s: off switches at once')
   };
   #switches = Object.values(this.#switch);
   /** The switches that cut code from a shader, compiled without it on first use. */
@@ -283,9 +312,11 @@ export class WebGPURenderer extends BaseRenderer {
   #buildMainPipelines: (() => void) | null = null;
   #mainBundle = mainBundle(SAMPLES);
   /** The post stages that run: the player's choices, less those whose target a switch took away. */
-  #effectsInUse: WebGPURenderer['effects'] = { taa: true, ao: true, dof: true, motionBlur: true, autoExposure: true, bloom: true, film: true };
+  #effectsInUse: WebGPURenderer['effects'] = { taa: true, ao: true, dof: true, motionBlur: true, autoExposure: true, bloom: true, film: true, msaa: true };
   /** Set by the base constructor and widened by this one's `Object.assign`. */
   declare stats: Stats3D;
+  /** Settles when the GPU has finished every frame submitted so far; null once it has. The game loop waits on it (`r_framepacing`). */
+  framesDone: Promise<void> | null = null;
   canvas: HTMLCanvasElement | null;
   device: GPUDevice | null;
   context: GPUCanvasContext | null;
@@ -310,6 +341,7 @@ export class WebGPURenderer extends BaseRenderer {
   meshPipelines: GPURenderPipeline[][] | null;
   /** The mesh pipelines that cut a `mask` material's edge; `meshPipelines` never discard, and so test depth early. */
   cutoutPipelines: GPURenderPipeline[][] | null = null;
+  fadingPipelines: GPURenderPipeline[][] | null = null;
   /** The shadow pipelines for a `mask` caster, by skinned; the others are depth only. */
   shadowCutoutPipelines: GPURenderPipeline[] | null = null;
   transparentPipelines: GPURenderPipeline[][] | null = null;
@@ -336,7 +368,10 @@ export class WebGPURenderer extends BaseRenderer {
   lightingBindGroupLayout: GPUBindGroupLayout | null;
   shadowSampler: GPUSampler | null;
   shadowQuality: keyof typeof SHADOW_QUALITY;
-  effects: { taa: boolean; ao: boolean; dof: boolean; motionBlur: boolean; autoExposure: boolean; bloom: boolean; film: boolean };
+  /** A debug scale on every level-of-detail switch distance: 0.2 brings each to a fifth. */
+  lodDistance = 1;
+  /** The player's graphics toggles. */
+  effects: { taa: boolean; ao: boolean; dof: boolean; motionBlur: boolean; autoExposure: boolean; bloom: boolean; film: boolean; msaa: boolean };
   jitteredViewProjection: Float32Array;
   frameCounter: number;
   lastFrameTime: number;
@@ -468,7 +503,7 @@ export class WebGPURenderer extends BaseRenderer {
     this.shadowSampler = null;
     this.shadowQuality = 'medium';
     /** Which post stages run; the frame's `post` block holds their strengths. */
-    this.effects = { taa: true, ao: true, dof: true, motionBlur: true, autoExposure: true, bloom: true, film: true };
+    this.effects = { taa: true, ao: true, dof: true, motionBlur: true, autoExposure: true, bloom: true, film: true, msaa: true };
     this.jitteredViewProjection = mat4.create();
     this.frameCounter = 0;
     this.lastFrameTime = 0;
@@ -491,7 +526,7 @@ export class WebGPURenderer extends BaseRenderer {
     this.cullBindGroupLayout = null;
     this.cullBindGroup = null;
     this.cullParams = null;
-    this.cullData = new Float32Array(4 + MAX_CULL_PASSES * 6 * 4);
+    this.cullData = new Float32Array(CULL_FADE + 4);
     /** The light cluster pass: its pipeline; each view owns the grid it fills. */
     this.clusterPipeline = null;
     this.clusterSceneLayout = null;
@@ -508,7 +543,7 @@ export class WebGPURenderer extends BaseRenderer {
     this.remapCapacity = 0;
     /** Staging buffers the statistics read back through; a few, so a frame never waits on a map. */
     this.staging = [];
-    Object.assign(this.stats, { instances: 0, drawn: null, casters: null, triangles: null });
+    Object.assign(this.stats, { instances: 0, drawn: null, casters: null, triangles: null, casterTriangles: null });
     /** @type {WeakMap<object, {positions: GPUBuffer, normals: GPUBuffer, uvs: GPUBuffer, index: GPUBuffer, count: number, format: GPUIndexFormat}>} */
     this.geometryCache = new WeakMap();
     /**
@@ -743,7 +778,8 @@ export class WebGPURenderer extends BaseRenderer {
         { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
         { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
         { binding: 3, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
-        { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } }
+        { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+        { binding: 5, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } }
       ]
     });
     this.cullParams = this.memory.buffer(device, 'buffers', {
@@ -757,6 +793,7 @@ export class WebGPURenderer extends BaseRenderer {
     if (!device.features.has('indirect-first-instance')) {
       throw new Error('M2D: the WebGPU adapter lacks indirect-first-instance, which the 3D renderer draws with');
     }
+    this.#ensureFadeBuffer(256);
     this.#ensureRemapBuffer(256);
     this.#ensureGroupBuffers(1, 16);
     this.#ensureJointBuffer(64);
@@ -896,14 +933,16 @@ export class WebGPURenderer extends BaseRenderer {
      */
     const meshPipelines = <P>(off: readonly string[], create: (descriptor: GPURenderPipelineDescriptor) => P) => {
       const suffix = off.length ? ` without ${off.join(', ')}` : '';
-      // Only a cut-out keeps the alpha test: a shader that may discard has its depth tested late.
-      const [plain, skinned] = [MESH_SHADER, MESH_SKINNED_SHADER].map((code) => withoutFeatures(code, [...off, 'alpha_test']));
+      // Only a cut-out keeps the alpha test, and only the draws that may fade
+      // keep the dither: a shader that may discard has its depth tested late.
+      const [plain, skinned] = [MESH_SHADER, MESH_SKINNED_SHADER].map((code) => withoutFeatures(code, [...off, 'alpha_test', 'dither']));
+      const [plainFade, skinnedFade] = [MESH_SHADER, MESH_SKINNED_SHADER].map((code) => withoutFeatures(code, [...off, 'alpha_test']));
       const [plainCut, skinnedCut] = [MESH_SHADER, MESH_SKINNED_SHADER].map((code) => withoutFeatures(code, off));
       const mesh = (code: string, label: string, buffers: GPUVertexBufferLayout[], cullMode: GPUCullMode, transparent = false) =>
         create(describeMesh(code, `${label}${suffix}`, buffers, cullMode, transparent));
       const skinnedBuffers = [...vertexBuffers, ...skinBuffers(4)];
       // Indexed by skinned (0/1) then double-sided (0/1).
-      const meshSet = (kind: '' | ' blend' | ' cut-out', [flat, skin]: string[]) => [
+      const meshSet = (kind: '' | ' fading' | ' blend' | ' cut-out', [flat, skin]: string[]) => [
         [mesh(flat!, `mesh${kind}`, vertexBuffers, 'back', kind === ' blend'),
           mesh(flat!, `mesh two-sided${kind}`, vertexBuffers, 'none', kind === ' blend')],
         [mesh(skin!, `mesh skinned${kind}`, skinnedBuffers, 'back', kind === ' blend'),
@@ -911,13 +950,14 @@ export class WebGPURenderer extends BaseRenderer {
       ];
       return {
         opaque: meshSet('', [plain!, skinned!]),
+        fading: meshSet(' fading', [plainFade!, skinnedFade!]),
         cutout: meshSet(' cut-out', [plainCut!, skinnedCut!]),
-        transparent: meshSet(' blend', [plain!, skinned!]),
+        transparent: meshSet(' blend', [plainFade!, skinnedFade!]),
         // A two-sided blended surface draws its back faces, then its front
         // faces: in one draw with culling off they blend in triangle order, and
         // a sphere's rings put the far side over the near one on some rows and
         // under it on others, which reads as horizontal bands.
-        back: [mesh(plain!, 'mesh blend back faces', vertexBuffers, 'front', true), mesh(skinned!, 'mesh skinned blend back faces', skinnedBuffers, 'front', true)]
+        back: [mesh(plainFade!, 'mesh blend back faces', vertexBuffers, 'front', true), mesh(skinnedFade!, 'mesh skinned blend back faces', skinnedBuffers, 'front', true)]
       };
     };
     const createMeshPipelines = () => {
@@ -927,6 +967,7 @@ export class WebGPURenderer extends BaseRenderer {
         const all = (list: Array<Promise<GPURenderPipeline>>) => Promise.all(list);
         return {
           opaque: await Promise.all(pending.opaque.map(all)),
+          fading: await Promise.all(pending.fading.map(all)),
           cutout: await Promise.all(pending.cutout.map(all)),
           transparent: await Promise.all(pending.transparent.map(all)),
           back: await all(pending.back)
@@ -1112,7 +1153,8 @@ export class WebGPURenderer extends BaseRenderer {
     this.jointBuffer?.destroy();
     this.jointBuffer = null;
     this.jointCapacity = 0;
-    for (const buffer of [this.cullParams, this.groupStartsBuffer, this.groupLodBuffer, this.argsBuffer, this.remapBuffer, this.particleUniform]) buffer?.destroy();
+    for (const buffer of [this.cullParams, this.groupStartsBuffer, this.groupLodBuffer, this.argsBuffer, this.remapBuffer, this.particleUniform, this.#fadeState.buffer]) buffer?.destroy();
+    this.#fadeState = { buffer: null, capacity: 0, key: new Uint32Array(0), clear: 0 };
     for (const slot of this.staging) slot.buffer?.destroy();
     this.staging = [];
     this.#sources.gpu.release();
@@ -1134,7 +1176,7 @@ export class WebGPURenderer extends BaseRenderer {
     this.morphCapacity = 0;
     this.emptyMorphGroup = null;
     this.instanceCapacity = 0;
-    this.skyPipeline = this.shadowPipeline = this.meshPipelines = this.cutoutPipelines = null;
+    this.skyPipeline = this.shadowPipeline = this.meshPipelines = this.fadingPipelines = this.cutoutPipelines = null;
     this.shadowCutoutPipelines = null;
     this.geometryCache = new WeakMap();
     // The caches above were dropped, not emptied; what they held goes here.
@@ -1190,18 +1232,20 @@ export class WebGPURenderer extends BaseRenderer {
   }
 
   /**
-   * Rebuild the main pass when a switch changed its sample count or targets:
-   * its pipelines, every view's targets and the recorded draw lists. The
-   * post stages that read a target it no longer writes are left out too.
+   * Rebuild the main pass when a switch or the player's toggles changed its
+   * sample count or targets: its pipelines, every view's targets and the
+   * recorded draw lists. Velocity is written only while TAA or motion blur
+   * reads it. The post stages that read a target it no longer writes are
+   * left out too.
    */
   #reshapeMainPass(): void {
+    const e = this.effects;
     const wanted: MainPassShape = {
-      samples: this.#switch.msaa.on ? SAMPLES : 1,
+      samples: this.#switch.msaa.on && e.msaa ? SAMPLES : 1,
       normalDepth: this.#switch.normalDepth.on,
-      velocity: this.#switch.velocity.on
+      velocity: this.#switch.velocity.on && (e.taa || e.motionBlur)
     };
     const { normalDepth, velocity } = wanted;
-    const e = this.effects;
     this.#effectsInUse = { ...e, ao: e.ao && normalDepth, dof: e.dof && normalDepth, taa: e.taa && velocity, motionBlur: e.motionBlur && velocity };
     if (sameShape(wanted, this.#mainPass) || !this.#buildMainPipelines) return;
     this.#mainPass = wanted;
@@ -1220,8 +1264,9 @@ export class WebGPURenderer extends BaseRenderer {
     this.postPipelines?.useFeatures(off);
   }
 
-  #useMeshPipelines({ opaque, cutout, transparent, back }: MeshPipelineSet): void {
+  #useMeshPipelines({ opaque, fading, cutout, transparent, back }: MeshPipelineSet): void {
     this.meshPipelines = opaque;
+    this.fadingPipelines = fading;
     this.cutoutPipelines = cutout;
     this.transparentPipelines = transparent;
     this.transparentBackPipelines = back;
@@ -1298,6 +1343,9 @@ export class WebGPURenderer extends BaseRenderer {
       profiler.measure(zones.submit, () => device.queue.submit([viewCommands]));
     }
     this.#healIfDiscarded(device);
+    const done = device.queue.onSubmittedWorkDone().catch(() => {});
+    this.framesDone = done;
+    void done.then(() => { if (this.framesDone === done) this.framesDone = null; });
 
     if (stats) this.#readStats(stats);
     this.stats.primitives = this.stats.instances;
@@ -1364,6 +1412,10 @@ export class WebGPURenderer extends BaseRenderer {
   }
 
   #encodeCull(encoder: GPUCommandEncoder, primary: View3D, layout: Layout): void {
+    if (this.#fadeState.clear) {
+      encoder.clearBuffer(this.#fadeState.buffer!, 0, this.#fadeState.clear);
+      this.#fadeState.clear = 0;
+    }
     const pass = encoder.beginComputePass({ label: 'cull', ...this.#sources.gpu.pass('cull') });
     pass.setPipeline(this.cullPipeline!);
     pass.setBindGroup(0, this.cullSceneBindGroup);
@@ -1468,7 +1520,10 @@ export class WebGPURenderer extends BaseRenderer {
     }
 
     this.stats.stateChanges += 2;
-    if (this.#switch.opaque.on) this.#drawGroupsBundled(pass, layout, 'main', passIndex, this.#mainBundle, [view.sceneBindGroup!, this.lightingBindGroup!]);
+    if (this.#switch.opaque.on) {
+      this.#drawGroupsBundled(pass, layout, 'main', passIndex, this.#mainBundle, [view.sceneBindGroup!, this.lightingBindGroup!]);
+      if (this.#switch.levelFade.on && layout.fades) this.#drawGroupsBundled(pass, layout, 'main', fadingSlot(layout, passIndex), this.#mainBundle, [view.sceneBindGroup!, this.lightingBindGroup!]);
+    }
     // A bundle leaves the pass with no state; the blended groups and the
     // particles, drawn directly since their order changes every frame,
     // need the frame's groups again.
@@ -1478,7 +1533,10 @@ export class WebGPURenderer extends BaseRenderer {
     // first. They share the view's cull and its indirect arguments, so
     // all this costs is a second walk of its groups.
     const transparent = this.#switch.transparent.on ? this.#transparentOrder(layout, camera) : [];
-    if (transparent.length) this.#drawGroups(pass, layout, 'transparent', passIndex, transparent);
+    if (transparent.length) {
+      this.#drawGroups(pass, layout, 'transparent', passIndex, transparent);
+      if (this.#switch.levelFade.on && layout.fades) this.#drawGroups(pass, layout, 'transparent', fadingSlot(layout, passIndex), transparent);
+    }
     // Particles over everything, blended, tested against the opaque depth.
     const particleCount = this.#switch.particles.on ? this.#writeParticles(frame, camera) : 0;
     if (particleCount) {
@@ -1517,15 +1575,17 @@ export class WebGPURenderer extends BaseRenderer {
    */
   #assemble(frame: Frame3D, passCount: number): Layout {
     const entries = [...frame.entries()];
-    const tanY = Math.tan((frame.camera?.fov ?? Math.PI / 3) / 2);
+    const tanY = this.#lodTanY(frame);
     let total = 0;
     for (const entry of entries) {
       total += entry.instances.length;
       for (const batch of entry.batches) total += batch.count;
     }
+    if (total > REMAP_INDEX) throw new Error(`WebGPURenderer: ${total} instances exceed the ${REMAP_INDEX + 1} a remap entry can name`);
+    const slotCount = passCount + this.views.length;
     this.#ensureInstanceBuffer(total);
-    this.#ensureRemapBuffer(Math.max(1, total * passCount));
-    this.#ensureGroupBuffers(entries.length, Math.max(1, entries.length * passCount));
+    this.#ensureRemapBuffer(Math.max(1, total * slotCount));
+    this.#ensureGroupBuffers(entries.length, Math.max(1, entries.length * slotCount));
 
     const data = this.instanceData;
     const groups: LayoutGroup[] = [];
@@ -1557,6 +1617,7 @@ export class WebGPURenderer extends BaseRenderer {
         near: nearestDraw(entry, tanY),
         bounds: groupBounds(entry),
         cells: groupCells(entry),
+        moving: entry.instances.length > 0,
         lod: [entry.lod[0]!, Number.isFinite(entry.lod[1]) ? entry.lod[1]! : Infinity],
         material: this.#material(entry.material),
         doubleSided: !!entry.material?.doubleSided,
@@ -1572,28 +1633,64 @@ export class WebGPURenderer extends BaseRenderer {
       lodRanges[g * 2 + 1] = Number.isFinite(entry.lod[1]) ? entry.lod[1]! : 3.4e38;
     });
     starts[entries.length] = total;
+    this.#keepFadeState(starts, lodRanges, entries.length, total);
     this.#write(this.groupStartsBuffer!, 0, starts);
     this.#write(this.groupLodBuffer!, 0, lodRanges);
 
     // Indirect arguments: index count and where in the remap list the
     // pass's slots for this group begin; the cull fills the instance counts.
     const args = this.argsTemplate;
-    const count = passCount * groups.length;
-    for (let p = 0; p < passCount; p++) {
+    const count = slotCount * groups.length;
+    for (let s = 0; s < slotCount; s++) {
       for (let g = 0; g < groups.length; g++) {
-        const o = (p * groups.length + g) * 5;
+        const o = (s * groups.length + g) * 5;
         args[o] = groups[g]!.gpu.count;
         args[o + 1] = 0;
         args[o + 2] = 0;
         args[o + 3] = 0;
-        args[o + 4] = p * total + groups[g]!.start;
+        args[o + 4] = s * total + groups[g]!.start;
       }
     }
     if (count) this.#write(this.argsBuffer!, 0, args, 0, count * 5);
-    return { groups, total, copies, passCount, hidden: new Uint8Array(passCount * groups.length) };
+    const fades = groups.some(({ lod }) => lod[0]! > 0 || lod[1] !== Infinity);
+    return { groups, total, copies, passCount, slotCount, fades, hidden: new Uint8Array(count) };
   }
 
-  /** The cull's planes: each view's frustum first, each shadow map's after them. */
+  /**
+   * Room for each camera view's fade memory, which is cleared before the
+   * cull when the instances it names may no longer be the same ones.
+   */
+  #keepFadeState(starts: Uint32Array, lodRanges: Float32Array, groups: number, total: number): void {
+    const views = this.views.length;
+    const fading = this.#switch.levelFade.on ? 1 : 0;
+    const key = new Uint32Array(groups * 3 + 3);
+    key.set(starts.subarray(0, groups + 1));
+    key.set(new Uint32Array(lodRanges.buffer, lodRanges.byteOffset, groups * 2), groups + 1);
+    key[groups * 3 + 1] = views;
+    key[groups * 3 + 2] = fading;
+    const state = this.#fadeState;
+    const count = Math.max(1, views * total);
+    const grown = this.#ensureFadeBuffer(count);
+    if (!grown && key.length === state.key.length && key.every((v, i) => v === state.key[i])) return;
+    state.key = key;
+    state.clear = count * 8;
+    this.#fadeOpen = new Float64Array(groups);
+  }
+
+  /** Room for count instances' fade memory; true when the buffer is new, and so holds nothing yet. */
+  #ensureFadeBuffer(count: number): boolean {
+    const state = this.#fadeState;
+    if (state.buffer && state.capacity >= count) return false;
+    state.buffer?.destroy();
+    state.capacity = Math.max(count, 256, state.capacity * 2);
+    state.buffer = this.memory.buffer(this.device!, 'buffers', {
+      label: 'fade state', size: state.capacity * 8, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
+    });
+    if (this.argsBuffer) this.#cullBindGroup();
+    return true;
+  }
+
+  /** The cull's planes, each view's frustum first and each shadow map's after them, and each pass's detail. */
   #writeCullParams(frame: Frame3D, shadows: ShadowPlan, layout: Layout) {
     if (layout.passCount > MAX_CULL_PASSES) {
       throw new Error(`WebGPURenderer: ${layout.passCount} cull passes (views + shadow maps) exceed the compiled bound of ${MAX_CULL_PASSES}`);
@@ -1608,10 +1705,17 @@ export class WebGPURenderer extends BaseRenderer {
       const camera = (i === 0 ? frame.camera : view.camera) ?? frame.camera;
       mat4.frustumPlanes(camera.viewProjection ?? IDENTITY, data.subarray(4 + i * 24, 4 + (i + 1) * 24));
     });
+    const detail = data.subarray(CULL_DETAIL);
+    detail.fill(0);
+    const shadowDetail = this.#switch.shadowDetail.on;
     shadows.passes.forEach((pass, i) => {
       const o = 4 + (views.length + i) * 24;
       mat4.frustumPlanes(pass.matrix, data.subarray(o, o + 24));
+      if (shadowDetail && pass.halfWidth) detail[views.length + i] = 1 / pass.halfWidth;
     });
+    data[CULL_FADE] = this.#switch.levelFade.on ? LEVEL_FADE_SECONDS : 0;
+    data[CULL_FADE + 1] = this.lodDistance;
+    data[CULL_FADE + 2] = this.frameNow / 1000;
     this.#write(this.cullParams!, 0, data);
     this.#hideEmptyGroups(frame, layout);
   }
@@ -1622,39 +1726,56 @@ export class WebGPURenderer extends BaseRenderer {
    * for a shadow pass. A draw costs Dawn and the driver work even with no
    * instances, and in a large place most groups are empty in most passes.
    */
+  /** The view's tan(fov/2) as the levels of detail see it: `lodDistance` scales every coverage. */
+  #lodTanY(frame: Frame3D): number {
+    return Math.tan((frame.camera?.fov ?? Math.PI / 3) / 2) / this.lodDistance;
+  }
+
   #hideEmptyGroups(frame: Frame3D, layout: Layout): void {
     if (!this.#switch.drawSkipping.on) return;
-    const { groups, passCount, hidden } = layout;
+    const { groups, passCount, slotCount, hidden } = layout;
     const { x, y, z } = frame.camera.position ?? ZERO;
-    const tanY = Math.tan((frame.camera.fov ?? Math.PI / 3) / 2);
+    const tanY = this.#lodTanY(frame);
     const planes = this.cullData.subarray(4);
-    const firstShadow = this.views.length;
+    const detail = this.cullData.subarray(CULL_DETAIL);
+    const fadeSeconds = this.cullData[CULL_FADE]!;
+    const views = this.views.length;
     const G = groups.length;
-    // The passes that still see nothing of the group and could see the block.
-    const open = new Int32Array(passCount);
+    // Each slot's pass, and whether it holds a view's fading instances.
+    const passOf = (s: number) => (s < passCount ? s : s - passCount);
+    const slots = fadeSeconds > 0 ? slotCount : passCount;
+    if (fadeSeconds > 0) this.#openFades(layout, x, y, z, tanY, fadeSeconds);
+    const now = this.frameNow / 1000;
+    // The slots that still see nothing of the group and could see the block.
+    const open = new Int32Array(slots);
+    const coverage = CELL_COVERAGE;
     hidden.fill(1);
     for (let g = 0; g < G; g++) {
       const group = groups[g]!;
       const low = group.lod[0], high = group.lod[1];
+      // A group of one level is at it everywhere: in every steady slot and never fading.
       const everyLevel = low <= 0 && high === Infinity;
+      const fading = this.#fadeOpen[g]! > now;
+      const atLevel = (s: number, p: number) => s >= passCount ? fading : everyLevel || cellAtLevel(coverage, detail[p]!, low, high);
       for (const cells of group.cells) {
         for (let o = 0; o < cells.length;) {
           const children = o + CELL_FLOATS + 1;
           const next = children + cells[o + CELL_FLOATS]! * CELL_FLOATS;
           let opened = 0;
-          if (everyLevel || !cellOutsideLod(cells, o, low, high, x, y, z, tanY)) {
-            const casts = cells[o + 8]! >= 0.5;
-            for (let p = 0; p < passCount; p++) {
-              if (hidden[p * G + g] && (casts || p < firstShadow) && !cellOutside(cells, o, planes, p * 24)) open[opened++] = p;
-            }
+          const casts = cells[o + 8]! >= 0.5;
+          if (!everyLevel) cellCoverage(cells, o, x, y, z, tanY, coverage);
+          for (let s = 0; s < slots; s++) {
+            const p = passOf(s);
+            if (hidden[s * G + g] && (casts || p < views) && atLevel(s, p) && !cellOutside(cells, o, planes, p * 24)) open[opened++] = s;
           }
           for (let c = children; c < next && opened; c += CELL_FLOATS) {
-            if (!everyLevel && cellOutsideLod(cells, c, low, high, x, y, z, tanY)) continue;
             const casts = cells[c + 8]! >= 0.5;
+            if (!everyLevel) cellCoverage(cells, c, x, y, z, tanY, coverage);
             for (let i = opened - 1; i >= 0; i--) {
-              const p = open[i]!;
-              if ((!casts && p >= firstShadow) || cellOutside(cells, c, planes, p * 24)) continue;
-              hidden[p * G + g] = 0;
+              const s = open[i]!;
+              const p = passOf(s);
+              if ((!casts && p >= views) || !atLevel(s, p) || cellOutside(cells, c, planes, p * 24)) continue;
+              hidden[s * G + g] = 0;
               open[i] = open[--opened]!;
             }
           }
@@ -1662,6 +1783,44 @@ export class WebGPURenderer extends BaseRenderer {
         }
       }
     }
+  }
+
+  /**
+   * Keeps each group's fading draws for as long as the cull may be fading
+   * one of its instances: the fade's length from any frame in which one may
+   * have crossed a boundary of the group's range. An instance crosses when
+   * the boundary lies between its coverage last frame and now, and the
+   * camera has moved step since, so each distance was within step of
+   * today's. A change of lens or lodDistance may cross any, and so may
+   * instances that move themselves.
+   */
+  #openFades(layout: Layout, x: number, y: number, z: number, tanY: number, seconds: number): void {
+    const last = this.#fadeCamera;
+    const step = Math.hypot(x - last.x, y - last.y, z - last.z);
+    const zoomed = tanY !== last.tanY;
+    Object.assign(last, { x, y, z, tanY });
+    const until = this.frameNow / 1000 + seconds + FADE_MARGIN_SECONDS;
+    const coverage = CELL_COVERAGE;
+    const straddles = (low: number, high: number) => crosses(coverage, low) || crosses(coverage, high);
+    layout.groups.forEach((group, g) => {
+      const [low, high] = group.lod;
+      if (low <= 0 && high === Infinity) return;
+      if (zoomed || group.moving) { this.#fadeOpen[g] = until; return; }
+      for (const cells of group.cells) {
+        for (let o = 0; o < cells.length;) {
+          const children = o + CELL_FLOATS + 1;
+          const next = children + cells[o + CELL_FLOATS]! * CELL_FLOATS;
+          cellCoverage(cells, o, x, y, z, tanY, coverage, step);
+          if (straddles(low, high)) {
+            for (let c = children; c < next; c += CELL_FLOATS) {
+              cellCoverage(cells, c, x, y, z, tanY, coverage, step);
+              if (straddles(low, high)) { this.#fadeOpen[g] = until; return; }
+            }
+          }
+          o = next;
+        }
+      }
+    });
   }
 
   /** A resident batch's GPU copy, uploaded on first sight and again when it has grown. */
@@ -1683,13 +1842,13 @@ export class WebGPURenderer extends BaseRenderer {
   }
 
   #forgetStats(): null {
-    this.stats.drawn = this.stats.casters = this.stats.triangles = null;
+    this.stats.drawn = this.stats.casters = this.stats.triangles = this.stats.casterTriangles = null;
     return null;
   }
 
   /** Copy the cull's indirect arguments into a free staging buffer, to be read once the GPU is done with them. */
   #stageStats(encoder: GPUCommandEncoder, layout: Layout): StagingSlot | null {
-    const argsBytes = layout.passCount * layout.groups.length * ARGS_BYTES;
+    const argsBytes = layout.slotCount * layout.groups.length * ARGS_BYTES;
     const size = Math.max(4, argsBytes);
     let slot = this.staging.find((s) => !s.pending && s.size >= size);
     if (!slot) {
@@ -1719,7 +1878,7 @@ export class WebGPURenderer extends BaseRenderer {
       // The renderer may have been destroyed while the map was pending.
       if (!this.device || buffer !== slot.buffer) return;
       const view = new DataView(buffer.getMappedRange());
-      let drawn = 0, casters = 0, triangles = 0;
+      let drawn = 0, casters = 0, triangles = 0, casterTriangles = 0;
       const groups = indexCounts.length;
       for (let p = 0; p < passCount; p++) {
         for (let g = 0; g < groups; g++) {
@@ -1727,14 +1886,20 @@ export class WebGPURenderer extends BaseRenderer {
           // The readout reports the primary view; the other views' passes
           // are neither its draws nor shadow casters.
           if (p === 0) { drawn += count; triangles += count * indexCounts[g]! / 3; }
-          else if (p >= viewCount) casters += count;
+          else if (p >= viewCount) { casters += count; casterTriangles += count * indexCounts[g]! / 3; }
         }
+      }
+      // The primary view's fading slot: instances drawn at both levels count at each.
+      for (let g = 0; g < groups; g++) {
+        const count = view.getUint32((passCount * groups + g) * ARGS_BYTES + 4, true);
+        drawn += count; triangles += count * indexCounts[g]! / 3;
       }
       buffer.unmap();
       if (!this.gpuTiming) return;
       this.stats.drawn = drawn;
       this.stats.casters = casters;
       this.stats.triangles = Math.round(triangles);
+      this.stats.casterTriangles = Math.round(casterTriangles);
     }).catch(() => {}).finally(() => { slot.pending = false; });
     this.statsPending = promise;
   }
@@ -1866,7 +2031,8 @@ export class WebGPURenderer extends BaseRenderer {
         { binding: 1, resource: { buffer: this.groupStartsBuffer! } },
         { binding: 2, resource: { buffer: this.argsBuffer! } },
         { binding: 3, resource: { buffer: this.remapBuffer! } },
-        { binding: 4, resource: { buffer: this.groupLodBuffer! } }
+        { binding: 4, resource: { buffer: this.groupLodBuffer! } },
+        { binding: 5, resource: { buffer: this.#fadeState.buffer! } }
       ]
     });
   }
@@ -1993,6 +2159,8 @@ export class WebGPURenderer extends BaseRenderer {
    * indirect buffer like the direct draws did.
    */
   #drawGroupsBundled(pass: GPURenderPassEncoder, layout: Layout, which: 'main' | 'shadow', passIndex: number, formats: GPURenderBundleEncoderDescriptor, binds: GPUBindGroup[], limits: PassLimits = NO_LIMITS) {
+    // By slot, not by view: a view's fading slot moves with the number of
+    // shadow passes, and a list replayed at another slot's offsets draws that slot.
     const key = `${which}:${passIndex}`;
     // Which groups this pass can skip, as a hash: a pass that skips a
     // different set records again.
@@ -2023,6 +2191,8 @@ export class WebGPURenderer extends BaseRenderer {
 
   #drawGroups(pass: PassEncoder, layout: Layout, which: 'main' | 'shadow' | 'transparent', passIndex: number, order: number[] | null = null, limits: PassLimits = NO_LIMITS) {
     const { groups } = layout;
+    // A view's fading slot draws its opaque groups with the dither, which may discard.
+    const fading = passIndex >= layout.passCount;
     let boundMaterial: GPUBindGroup | null = null;
     let boundPipeline: GPURenderPipeline | null = null;
     const indices = order ?? groups.keys();
@@ -2033,6 +2203,8 @@ export class WebGPURenderer extends BaseRenderer {
       if (which === 'main' && group.transparent) continue;
       // The cull would give it no instances, but the draw would still be issued.
       if (layout.hidden[passIndex * groups.length + g] || outOfReach(group, limits)) continue;
+      // A group of one level never fades.
+      if (fading && group.lod[0]! <= 0 && group.lod[1] === Infinity) continue;
       const gpu = group.gpu;
       // Skinned geometry takes the skinning pipeline and a two-sided
       // material the uncull one; switch only on change. A two-sided blended
@@ -2043,7 +2215,7 @@ export class WebGPURenderer extends BaseRenderer {
         ? [group.cutout ? this.shadowCutoutPipelines![skin]! : gpu.skinned ? this.shadowSkinnedPipeline! : this.shadowPipeline!]
         : which === 'transparent' && group.doubleSided
           ? [this.transparentBackPipelines![skin]!, this.transparentPipelines![skin]![0]!]
-          : [(which === 'transparent' ? this.transparentPipelines : group.cutout ? this.cutoutPipelines : this.meshPipelines)![skin]![group.doubleSided ? 1 : 0]!];
+          : [(which === 'transparent' ? this.transparentPipelines : group.cutout ? this.cutoutPipelines : fading ? this.fadingPipelines : this.meshPipelines)![skin]![group.doubleSided ? 1 : 0]!];
       for (const pipeline of pipelines) {
         if (pipeline !== boundPipeline) {
           pass.setPipeline(pipeline);
@@ -2421,6 +2593,9 @@ export class WebGPURenderer extends BaseRenderer {
     data[p + 28] = (wx! / wl) * (wind.strength ?? 0);
     data[p + 29] = (wz! / wl) * (wind.strength ?? 0);
     data[p + 30] = wind.gust ?? 0.5;
+    // The level fade's dither moves each frame under TAA, which averages it
+    // into a blend; without TAA a moving pattern would only flicker.
+    data[p + 31] = this.#effectsInUse.taa ? ((this.frameCounter % 8) * 0.618034) % 1 : 0;
     data[p + 8] = post.motionBlur?.strength ?? 0;
     data[p + 9] = this.#effectsInUse.film ? (post.vignette ?? 0) : 0;
     data[p + 10] = this.#effectsInUse.film ? (post.grain ?? 0) : 0;
@@ -2503,7 +2678,7 @@ export class WebGPURenderer extends BaseRenderer {
         const matrix = mat4.multiply(projection, view);
         cascades.push({ matrix, split: end, radius });
         // A caster reaches a cascade from up to the shadow distance beyond it, toward the sun.
-        passes.push({ kind: 'sun', view: this.sunShadowLayers[i]!, matrix, reach: far * 2 });
+        passes.push({ kind: 'sun', view: this.sunShadowLayers[i]!, matrix, reach: far * 2, halfWidth: radius });
         start = end;
       }
     }
@@ -2597,8 +2772,11 @@ export class WebGPURenderer extends BaseRenderer {
         }
       }
 
-      // This frame's wall-clock step, for the fade below; computed once
-      // at the top of `render`.
+      // A shadow fades as its lamp nears the strongest one left without a
+      // cube, and is gone by the time that one could take its cube: a lamp
+      // that lost its shadow at once lit straight through walls from then on.
+      const outside = candidates.find((c) => !taken.has(c))?.w ?? 0;
+      const fadeFor = (w: number) => (outside > 0 ? smoothstep(outside, outside * POINT_SHADOW_FADE, w) : 1);
       const dt = this.frameDt;
       const candidateKeys = new Set(candidates.map((c) => c.key));
       slots.forEach((candidate, cube) => {
@@ -2609,13 +2787,14 @@ export class WebGPURenderer extends BaseRenderer {
         const casters = castersNear(frame, p, range);
         const previous = this.pointShadowCache[cube];
         const cached = previous?.key === key ? previous : null;
-        // A cube evicted from a lamp that is still here fades in for its
-        // new one over a quarter second, so the swap does not pop. A slot
-        // that held nothing, or whose old lamp is gone, starts at full
-        // strength: there is no visible shadow being traded away.
+        // Every change eases over a quarter second. A cube taken from a lamp
+        // that is still here starts at nothing for its new one; a slot that
+        // held nothing, or whose old lamp is gone, starts where it should be.
         const evicted = !cached && previous && candidateKeys.has(previous.key);
-        const strength = cached ? Math.min(1, (cached.strength ?? 1) + dt / 0.25)
-          : evicted ? Math.min(1, dt / 0.25) : 1;
+        const target = fadeFor(candidate.w);
+        const from = cached ? cached.strength ?? 1 : evicted ? 0 : target;
+        const step = dt / POINT_SHADOW_EASE_SECONDS;
+        const strength = from + Math.max(-step, Math.min(step, target - from));
         let projection = null;
         CUBE_FACES.forEach((face, i) => {
           const stale = !cached || cached.hashes[i] !== casters.hashes[i] || (casters.dirty & (1 << i));
@@ -2894,6 +3073,22 @@ function minRadius(entry: Group): number {
   return radius;
 }
 
+/**
+ * Where each pass's detail starts in the cull's parameters, after the
+ * counts and the planes: one over a sun cascade's half-width, so an
+ * instance's radius times it is its coverage of that map, or 0 for a pass
+ * that takes the camera's level.
+ */
+const CULL_DETAIL = 4 + MAX_CULL_PASSES * 6 * 4;
+/** Where the cull's fade is: its length, the switch distances' scale and the frame's time, after each pass's detail. */
+const CULL_FADE = CULL_DETAIL + Math.ceil(MAX_CULL_PASSES / 4) * 4;
+/** How long a camera view draws both levels of an instance that has crossed between them, dithering from one to the other. */
+const LEVEL_FADE_SECONDS = 0.4;
+/** The largest instance index a remap entry holds; its top byte is the fade. */
+const REMAP_INDEX = 0xFFFFFF;
+/** A camera view's slot for the instances that fade between two levels of detail. */
+const fadingSlot = (layout: Layout, view: number) => layout.passCount + view;
+
 /** The sides of the two grids a group's instances are binned into for `#hideEmptyGroups`, in metres: blocks of cells. */
 const CELL_SIZE = 32;
 const BLOCK_SIZE = 128;
@@ -2949,22 +3144,49 @@ function groupCells(entry: Group): Float32Array[] {
   return out;
 }
 
+/** A frame and a little more, which an instance may cross in before draw skipping looks: a fade's draws are kept that much longer. */
+const FADE_MARGIN_SECONDS = 0.1;
+
+/** A cell's coverage bounds and its radii, as `cellCoverage` leaves them: most, least, largest radius, smallest. */
+const CELL_COVERAGE = new Float64Array(4);
+
 /**
- * Whether no instance in a cell can be at the group's level of detail.
- * The cull draws an instance whose sphere covers `radius / (distance *
- * tanY)` of the view within the range; distance is to the centre, which
- * lies in the cell's box. Kept a little loose, so rounding never hides a draw.
+ * The most and the least of the view any instance in a cell covers: the
+ * cull's `radius / (distance * tanY)`, with distance to the centre, which
+ * lies in the cell's box, give or take `reach`.
  */
-function cellOutsideLod(cells: Float32Array, o: number, low: number, high: number, x: number, y: number, z: number, tanY: number): boolean {
+function cellCoverage(cells: Float32Array, o: number, x: number, y: number, z: number, tanY: number, out: Float64Array, reach = 0): void {
   const gx = Math.max(cells[o]! - x, 0, x - cells[o + 3]!);
   const gy = Math.max(cells[o + 1]! - y, 0, y - cells[o + 4]!);
   const gz = Math.max(cells[o + 2]! - z, 0, z - cells[o + 5]!);
   const fx = Math.max(x - cells[o]!, cells[o + 3]! - x);
   const fy = Math.max(y - cells[o + 1]!, cells[o + 4]! - y);
   const fz = Math.max(z - cells[o + 2]!, cells[o + 5]! - z);
-  const most = cells[o + 7]! / (Math.max(Math.sqrt(gx * gx + gy * gy + gz * gz), 1e-3) * tanY);
-  const least = cells[o + 6]! / (Math.max(Math.sqrt(fx * fx + fy * fy + fz * fz), 1e-3) * tanY);
-  return most * 1.01 < low || least * 0.99 >= high;
+  out[0] = cells[o + 7]! / (Math.max(Math.sqrt(gx * gx + gy * gy + gz * gz) - reach, 1e-3) * tanY);
+  out[1] = cells[o + 6]! / (Math.max(Math.sqrt(fx * fx + fy * fy + fz * fz) + reach, 1e-3) * tanY);
+  out[2] = cells[o + 7]!;
+  out[3] = cells[o + 6]!;
+}
+
+/**
+ * Whether an instance in a cell can be at a group's level of detail in a
+ * pass, from `cellCoverage`, by the cull's rule: `detail` caps a sun
+ * cascade's coverage. Kept a little loose, so rounding never hides a draw.
+ */
+function cellAtLevel(coverage: Float64Array, detail: number, low: number, high: number): boolean {
+  const most = (detail > 0 ? Math.min(coverage[0]!, coverage[2]! * detail) : coverage[0]!) * 1.01;
+  const least = (detail > 0 ? Math.min(coverage[1]!, coverage[3]! * detail) : coverage[1]!) * 0.99;
+  return overlaps(most, least, low, high);
+}
+
+/** Whether a cell's coverages, from `cellCoverage`, reach either side of a boundary between two levels. */
+function crosses(coverage: Float64Array, boundary: number): boolean {
+  return boundary > 0 && boundary < Infinity && coverage[0]! * 1.01 >= boundary && coverage[1]! * 0.99 < boundary;
+}
+
+/** Whether coverages from `least` to `most` meet the range `from` to `to`. */
+function overlaps(most: number, least: number, from: number, to: number): boolean {
+  return from < to && most >= from && least < to;
 }
 
 /**
@@ -3058,6 +3280,11 @@ const ARGS_BYTES = 20;
 const ZERO = { x: 0, y: 0, z: 0 };
 const WHITE = [1, 1, 1] as const;
 
+function smoothstep(from: number, to: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - from) / (to - from)));
+  return t * t * (3 - 2 * t);
+}
+
 function normalized([x, y, z]: readonly number[] | number[]): number[] {
   const len = Math.hypot(x!, y!, z!) || 1;
   return [x! / len, y! / len, z! / len];
@@ -3070,7 +3297,9 @@ const meshFeatures = (off: readonly string[]) => off.filter((name) => MESH_FEATU
 interface MeshPipelineSet {
   /** Indexed by skinned (0/1) then double-sided (0/1). */
   opaque: GPURenderPipeline[][];
-  /** The same for `mask` materials, with the alpha test. */
+  /** The same with the dither, for the instances fading between two levels of detail. */
+  fading: GPURenderPipeline[][];
+  /** The same for `mask` materials, with the alpha test and the dither. */
   cutout: GPURenderPipeline[][];
   transparent: GPURenderPipeline[][];
   /** The back faces of two-sided blended meshes, by skinned. */

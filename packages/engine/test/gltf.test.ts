@@ -311,6 +311,25 @@ describe('materials and levels of detail', () => {
     expect(lodFor(model, 0)).toBe(2);
   });
 
+  it('draws nothing past the draw distance the compiler declared, with one level or several', async () => {
+    const single = await parseGLB(makeGLB({
+      asset: { version: '2.0', extras: { m2d: { lods: [{ coverage: 0 }], drawnTo: 0.02 } } },
+      ...quad, materials: [{}], meshes: [{ primitives: [primitive] }], nodes: [{ mesh: 0 }], scenes: [{ nodes: [0] }]
+    }, quad.bin));
+    expect(single.lods.map((l) => l.coverage)).toEqual([0.02]);
+    expect(lodFor(single, 0.05)).toBe(0);
+    expect(lodFor(single, 0.01)).toBeNull();
+    const two = await parseGLB(makeGLB({
+      asset: { version: '2.0', extras: { m2d: { lods: [{ coverage: 0 }, { coverage: 0.3 }], drawnTo: 0.02 } } },
+      ...quad, materials: [{}], meshes: [{ primitives: [primitive] }],
+      nodes: [{ name: 'LOD0', children: [2] }, { name: 'LOD1', children: [3] }, { mesh: 0 }, { mesh: 0 }],
+      scenes: [{ nodes: [0, 1] }]
+    }, quad.bin));
+    expect(two.lods.map((l) => l.coverage)).toEqual([0.3, 0.02]);
+    expect(lodFor(two, 0.05)).toBe(1);
+    expect(lodFor(two, 0.01)).toBeNull();
+  });
+
   it('defaults the thresholds to a geometric series and refuses a gap in the chain', async () => {
     const two = await parseGLB(makeGLB({
       asset: { version: '2.0' }, ...quad, materials: [{}],
@@ -748,6 +767,40 @@ describe('props', () => {
     const { min, max } = tree.bounds;
     expect(spheres[0]![3]).toBeCloseTo(Math.hypot(max.x - min.x, max.y - min.y, max.z - min.z), 4);
     expect(spheres[0]![0]).toBeGreaterThan(5);
+  });
+
+  it('draws a part two levels share once at every coverage either covers', async () => {
+    const quad = quadBin();
+    const primitive = { attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2 }, indices: 3, material: 0 };
+    // The potted plant: its pot could not be thinned, so level 1 keeps level
+    // 0's mesh. It drew twice up close and not at all at level 1's distances.
+    const plant = await parseGLB(makeGLB({
+      asset: { version: '2.0', extras: { m2d: { lods: [{ coverage: 0 }, { coverage: 0.3 }, { coverage: 0.1 }] } } }, ...quad,
+      materials: [{}],
+      meshes: [{ primitives: [primitive] }, { primitives: [primitive] }],
+      nodes: [
+        { name: 'LOD0', children: [3] }, { name: 'LOD1', children: [4, 5] }, { name: 'LOD2', children: [6] },
+        { mesh: 0 }, { mesh: 0 }, { mesh: 1 }, { mesh: 1 }
+      ],
+      scenes: [{ nodes: [0, 1, 2] }]
+    }, quad.bin));
+    const config = loader().load(level({
+      assets: { models: { plant: { url: 'models/plant.glb' } } },
+      prefabs: { plant: { actor: 'Ground', mesh: { model: 'plant' } } },
+      layers: [{ name: 'main', objects: [], props: [{ id: 'one', prefab: 'plant', collider: 'none', instances: [[0, 0, 0, 0, 1]] }] }]
+    })) as LevelDocument;
+    const scene = new Scene({ headless: false, physics: { dimensions: 3 }, renderer: {} } as unknown as M2D, config);
+    scene.indexProps();
+    scene.models.set('plant', plant);
+    scene.setupProps();
+    const pot = plant.lods[0]!.parts[0]!.geometry;
+    const drawnAt = (coverage: number) => scene.batches
+      .filter((batch) => coverage >= batch.lod[0]! && coverage < batch.lod[1]!)
+      .flatMap((batch) => Array.from({ length: batch.count }, () => batch.geometry === pot ? 'pot' : 'leaves'))
+      .sort();
+    expect(drawnAt(1)).toEqual(['pot']);
+    expect(drawnAt(0.2)).toEqual(['leaves', 'pot']);
+    expect(drawnAt(0.05)).toEqual(['leaves']);
   });
 
   it('makes one stable material for a shape that asks for glass, a lacquer or a glow, and none for a plain colour', () => {

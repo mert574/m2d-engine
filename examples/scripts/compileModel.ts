@@ -65,8 +65,9 @@ export const OUT_DIR = resolve(import.meta.dirname, '..', 'src', 'yard', 'models
  * 7: levels switch at distances by kind; far foliage is quads, a tree's last level a few thousand triangles.
  * 8: a tree's level 0 is 150k triangles, not 300k; clearcoat factors are kept.
  * 9: built at every quality level; level 0 keeps a floor of wood and thins foliage to whole cards; a quad shows only its own card.
+ * 10: LOLIPOP's trees and bushes, with their own levels and billboards; nearly solid alpha maps opaque, a prop's solid parts thinned past its cut-outs, ground cover's draw distance.
  */
-export const FORMAT = 9;
+export const FORMAT = 10;
 
 /** The levels the lot is built at: the yard project's `quality` block. */
 export const QUALITY = (JSON.parse(readFileSync(resolve(import.meta.dirname, '..', 'src', 'yard', 'm2d.project.json'), 'utf8')) as ProjectDeclaration).quality ?? null;
@@ -105,8 +106,40 @@ export const KINDS: Record<string, ModelKind> = {
   potted_plant_01: 'ground', potted_plant_02: 'ground'
 };
 
-/** The Poly Haven source a model key compiles from: itself, or the kit a piece is cut from. */
-export const sourceOf = (id: string): string => PIECES[id]?.from ?? id;
+/** Small plants strewn by the hundred, which nobody misses past a few dozen metres. */
+const GROUND_COVER = new Set(['grass_medium_01', 'grass_medium_02', 'fern_02', 'flower_gazania', 'moss_01', 'nettle_plant', 'weed_plant_02', 'dandelion_01', 'dry_branches_medium_01', 'periwinkle_plant']);
+const GROUND_COVER_DISTANCE = 35;
+
+/** Where the packs downloaded from Sketchfab are unzipped, for `trimPacks.ts`; Sketchfab downloads need an account. */
+export const PACK_DIR = resolve(import.meta.dirname, '..', 'assets-src', 'lolipop');
+
+/** LOLIPOP's packs on Sketchfab (CC BY 4.0): trees and bushes that bring their own levels and a billboard. */
+export const PACKS = {
+  oak: { title: 'Oak trees pack (17var, LODs, seasons, gameready)', url: 'https://sketchfab.com/3d-models/oak-trees-pack-17var-lods-seasons-gameready-a5e4e64f9f1d4089bdcc6170a9333393' },
+  pine: { title: 'Pine trees pack (lowpoly, game ready, LODs)', url: 'https://sketchfab.com/3d-models/pine-trees-pack-lowpoly-game-ready-lods-e1e9c07b8e2e445c943fec660beefba2' },
+  bush: { title: 'Bush models pack (gameready, LODs)', url: 'https://sketchfab.com/3d-models/bush-models-pack-gameready-lods-f2d9ffd3e6a94cf0b9464ccd66a4c2f8' }
+} as const;
+export type Pack = keyof typeof PACKS;
+
+/** A pack's committed copy, trimmed to the models used (`trimPacks.ts`), which the compiler reads. */
+export const packSource = (pack: Pack): string => resolve(import.meta.dirname, '..', 'sources', 'lolipop', `${pack}.glb`);
+
+/** Model keys cut from a pack: the pack, and the node whose children are the model's levels. */
+export const PACK_MODELS: Record<string, { pack: Pack; node: string; kind: ModelKind }> = {
+  ...variants('oak_medium', 'oak', (n) => `Medium_oak_tree__00${n}`, 2, 'tree'),
+  ...variants('oak_small', 'oak', (n) => `Small_oak_tree__00${n}`, 2, 'tree'),
+  ...variants('pine_big', 'pine', (n) => `Pine_big_${n}`, 2, 'tree'),
+  ...variants('pine_medium', 'pine', (n) => `Pine_medium_${n}`, 2, 'tree'),
+  ...variants('bush_big', 'bush', (n) => `Bush_big_00${n}`, 2, 'ground'),
+  ...variants('bush_small', 'bush', (n) => `Bush_small_00${n}`, 2, 'ground')
+};
+
+function variants(key: string, pack: Pack, node: (n: number) => string, count: number, kind: ModelKind): Record<string, { pack: Pack; node: string; kind: ModelKind }> {
+  return Object.fromEntries(Array.from({ length: count }, (_, i) => [`${key}_${i + 1}`, { pack, node: node(i + 1), kind }]));
+}
+
+/** The source a model key compiles from: itself, the kit a piece is cut from, or `lolipop:<pack>`. */
+export const sourceOf = (id: string): string => PACK_MODELS[id] ? `lolipop:${PACK_MODELS[id].pack}` : PIECES[id]?.from ?? id;
 
 /**
  * One of the lot's sources into `OUT_DIR`, at the given outputs. The
@@ -115,6 +148,13 @@ export const sourceOf = (id: string): string => PIECES[id]?.from ?? id;
  * and kinds. A key in `PIECES` compiles its kit with only the piece's nodes kept.
  */
 export async function compileModel(id: string, outputs: ModelOutput[] = outputsOf(id)): Promise<CompileResult[]> {
+  const cut = PACK_MODELS[id];
+  if (cut) {
+    return compileVariants({
+      source: packSource(cut.pack), outputs, kind: cut.kind, label: `lolipop:${cut.pack}:${cut.node}`,
+      name: PACKS[cut.pack].title, authors: ['LOLIPOP'], levelsOf: cut.node
+    });
+  }
   const source = sourceOf(id);
   const info = JSON.parse(readFileSync(resolve(SOURCE_DIR, source, 'info.json'), 'utf8')) as AssetInfo;
   return compileVariants({
@@ -125,7 +165,8 @@ export async function compileModel(id: string, outputs: ModelOutput[] = outputsO
     name: info.name,
     authors: Object.keys(info.authors ?? {}),
     keep: PIECES[id]?.keep ?? null,
-    textureSize: TEXTURE_SIZES[id] ?? null
+    textureSize: TEXTURE_SIZES[id] ?? null,
+    drawDistance: GROUND_COVER.has(id) ? GROUND_COVER_DISTANCE : null
   });
 }
 
@@ -136,7 +177,7 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename
   if (!['all', 'default'].includes(quality)) throw new Error(`--quality: all or default, not '${quality}'`);
   const missing = args.includes('--missing');
   const named = args.filter((a, i) => !a.startsWith('--') && (qualityArg < 0 || i !== qualityArg + 1));
-  const ids = named.length ? named : [...Object.keys(ASSETS), ...Object.keys(PIECES)];
+  const ids = named.length ? named : [...Object.keys(ASSETS), ...Object.keys(PIECES), ...Object.keys(PACK_MODELS)];
   let total = 0, files = 0;
   for (const id of ids) {
     const outputs = outputsOf(id, quality).filter((output) => !missing || !existsSync(output.to));

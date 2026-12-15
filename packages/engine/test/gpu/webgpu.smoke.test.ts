@@ -72,16 +72,17 @@ afterEach(() => { for (const fn of cleanup.splice(0).reverse()) fn(); });
  * one stage on each.
  */
 function quiet(renderer: WebGPURenderer) {
-  renderer.effects = { taa: false, ao: false, dof: false, motionBlur: false, autoExposure: false, bloom: true, film: false };
+  renderer.effects = { taa: false, ao: false, dof: false, motionBlur: false, autoExposure: false, bloom: true, film: false, msaa: true };
   return renderer;
 }
 
 /**
  * Every group drawn in every pass the plan issues, as before draws were
- * skipped: for a test that counts draws to see which passes there are.
+ * skipped, and no view's fading draws: for a test that counts draws to see
+ * which passes there are.
  */
 function everyDraw(renderer: WebGPURenderer) {
-  renderer.switches.find(({ name }) => name === 'draw skipping')!.on = false;
+  for (const each of renderer.switches) if (each.name === 'draw skipping' || each.name === 'level fade') each.on = false;
   return renderer;
 }
 
@@ -285,7 +286,7 @@ describe('the 3D renderer', () => {
     expect(Math.abs(luma(cut) - luma(floor)), `the floor through the cut-out, ${cut}, as bright as the floor beside it, ${floor}`).toBeLessThan(luma(floor) * 0.1);
   });
 
-  it('compiles a shader that may discard only for a cut-out, and draws a shadow without a fragment stage otherwise', () => {
+  it('compiles a shader that may discard only for a cut-out, a fading or a blended draw, and draws a shadow without a fragment stage otherwise', () => {
     const device = webgpuDevice();
     const code = new Map<GPUShaderModule, string>();
     const createModule = device.createShaderModule.bind(device);
@@ -306,7 +307,7 @@ describe('the 3D renderer', () => {
     expect(meshes.filter(({ label }) => /cut-out/.test(label!)).length).toBe(6);
     for (const { label, fragment } of meshes) {
       const discards = !!fragment && /\bdiscard\b/.test(code.get(fragment.module)!);
-      expect(discards, label).toBe(/cut-out/.test(label!));
+      expect(discards, label).toBe(/cut-out|fading|blend/.test(label!));
       if (/^shadow/.test(label!)) expect(!!fragment, label).toBe(/cut-out/.test(label!));
     }
   });
@@ -356,6 +357,212 @@ describe('the 3D renderer', () => {
     // Three cascades at medium quality, each seeing the floor and the red
     // box; the non-caster is in none of them.
     expect(stats.casters).toBe(3 * 2);
+  });
+
+  it('casts in a wide cascade at the level of detail its share of that map asks, and skips no draw it makes', async () => {
+    const W = 96, H = 72;
+    const renderer = quiet(make(W, H));
+    const camera = cameraAt(W, H);
+    const fine = sphere(32, 16), coarse = sphere(6, 4);
+    // From the camera, 8.6 m away, the ball covers 0.10 of the view: the fine
+    // level. Every cascade here is over 10 m in half-width, so in its map the
+    // ball covers under 0.05: the coarse one.
+    const frame = yardFrame(renderer, camera);
+    frame.add(fine, { position: { x: 2, y: 0.5, z: 0 }, lod: [0.06, Infinity] });
+    frame.add(coarse, { position: { x: 2, y: 0.5, z: 0 }, lod: [0, 0.06] });
+    const measure = async (switches: Record<string, boolean>) => {
+      for (const each of renderer.switches) if (each.name in switches) each.on = switches[each.name]!;
+      renderMeasured(renderer, frame);
+      await renderer.flushStats();
+      const { drawn, triangles, casters, casterTriangles } = renderer.getStats();
+      return { drawn, triangles, casters, casterTriangles, pixels: (await renderer.readPixels()).data };
+    };
+    const atCameraLevel = await measure({ 'shadow detail': false, 'draw skipping': false });
+    const detailed = await measure({ 'shadow detail': true, 'draw skipping': false });
+    const skipped = await measure({ 'shadow detail': true, 'draw skipping': true });
+
+    expect(detailed.casters).toBe(atCameraLevel.casters);
+    expect(detailed.casterTriangles).toBeLessThan(atCameraLevel.casterTriangles!);
+    // Skipping a draw the cascades make would leave a hole in the ball's shadow.
+    expect(skipped.pixels).toEqual(detailed.pixels);
+    expect({ drawn: detailed.drawn, triangles: detailed.triangles }).toEqual({ drawn: atCameraLevel.drawn, triangles: atCameraLevel.triangles });
+    expect(skipped.casterTriangles).toBe(detailed.casterTriangles);
+  });
+
+  it('cross-fades two levels of detail for a moment after an instance crosses the line between them, each pixel from exactly one', async () => {
+    const W = 192, H = 144;
+    const renderer = quiet(make(W, H));
+    const camera = cameraAt(W, H, { x: 0, y: 1.5, z: 3 });
+    // Two levels of one shape, a group each.
+    const fine = sphere(), coarse = sphere();
+    // At z 0 the ball covers 0.27 of the view, above the boundary; at z -1.5, 0.19, below it.
+    const boundary = 0.8 * 0.5 / (Math.hypot(1, 3) * Math.tan(Math.PI / 6));
+    const NEAR = 0, FAR = -1.5;
+    const later = (seconds: number) => { renderer.startTime -= seconds * 1000; };
+    const colours = async (z: number, lamp = false) => {
+      const frame = renderer.createFrame();
+      frame.setCamera(camera);
+      frame.fog.density = 0;
+      frame.bloom.intensity = 0;
+      frame.add(fine, { position: { x: 0, y: 0.5, z }, lod: [boundary, Infinity], color: [1, 0, 0], roughness: 1 });
+      frame.add(coarse, { position: { x: 0, y: 0.5, z }, lod: [0, boundary], color: [0, 0, 1], roughness: 1 });
+      if (lamp) frame.addLight({ position: { x: 2, y: 1.5, z: 1 }, color: [1, 1, 1], intensity: 4, range: 6 });
+      renderer.render(frame);
+      const { data } = await renderer.readPixels();
+      let red = 0, blue = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i]! > 2 * data[i + 2]! + 8) red++;
+        else if (data[i + 2]! > 2 * data[i]! + 8) blue++;
+      }
+      return { red, blue };
+    };
+    const halfway = (seen: { red: number; blue: number }, area: number, what: string) => {
+      expect(seen.red, `${what}: the finer level keeps part`).toBeGreaterThan(area * 0.25);
+      expect(seen.blue, `${what}: the coarser level keeps part`).toBeGreaterThan(area * 0.25);
+      // MSAA blends the dither's neighbours at the edge; the ball's area stays.
+      expect(Math.abs(seen.red + seen.blue - area), `${what}: ${seen.red} + ${seen.blue} against ${area}`).toBeLessThan(area * 0.1);
+    };
+
+    const near = await colours(NEAR);
+    expect(near.blue, 'first seen, an instance is at its level at once').toBe(0);
+    await colours(FAR);
+    later(0.2);
+    const crossing = await colours(FAR);
+    later(0.3);
+    const far = await colours(FAR);
+    expect(far, 'once the fade is done, one level, however near the line').toEqual({ red: 0, blue: far.blue });
+    expect(far.blue).toBeGreaterThan(100);
+    halfway(crossing, far.blue, 'halfway through the fade');
+
+    // Over the line and back before the fade is done: it turns round where
+    // it had got to. Half in, then a quarter of the way back out, leaves the
+    // finer level a quarter in again, not none and not all.
+    await colours(NEAR);
+    later(0.2);
+    await colours(FAR);
+    later(0.1);
+    const turned = await colours(NEAR);
+    expect(turned.red / near.red, `turned round: ${turned.red} of ${near.red}`).toBeGreaterThan(0.15);
+    expect(turned.red / near.red, `turned round: ${turned.red} of ${near.red}`).toBeLessThan(0.4);
+    expect(Math.abs(turned.red + turned.blue - near.red)).toBeLessThan(near.red * 0.1);
+    later(0.5);
+    expect(await colours(NEAR), 'and finished').toEqual(near);
+
+    // A lamp's shadow cube adds passes, which moves the view's fading slot.
+    // Mid-fade with the lamp, then without it, the slot moves back with the
+    // buffers already grown and nothing skipped: a draw list recorded for
+    // the old slot would draw its empty arguments, and the ball would vanish.
+    renderer.switches.find(({ name }) => name === 'draw skipping')!.on = false;
+    await colours(FAR, true);
+    later(0.2);
+    halfway(await colours(FAR, true), far.blue, 'with the lamp');
+    halfway(await colours(FAR), far.blue, 'after the lamp has gone');
+  });
+
+  it('cross-fades a prop that stands still as the camera walks over the line, and draw skipping keeps both levels meanwhile', async () => {
+    const W = 192, H = 144;
+    const renderer = quiet(make(W, H));
+    const boundary = 0.8 * 0.5 / (Math.hypot(1, 3) * Math.tan(Math.PI / 6));
+    // A level's props as a scene loads them: batches, which never move.
+    const fine = new StaticBatch(sphere(), null, 1, [boundary, Infinity]);
+    const coarse = new StaticBatch(sphere(), null, 1, [0, boundary]);
+    fine.push({ position: { x: 0, y: 0.5, z: 0 }, color: [1, 0, 0], roughness: 1 });
+    coarse.push({ position: { x: 0, y: 0.5, z: 0 }, color: [0, 0, 1], roughness: 1 });
+    const later = (seconds: number) => { renderer.startTime -= seconds * 1000; };
+    // From z 3 the ball is above the boundary, from 4.5 below it.
+    const colours = async (cameraZ: number) => {
+      const frame = renderer.createFrame();
+      frame.setCamera(cameraAt(W, H, { x: 0, y: 1.5, z: cameraZ }));
+      frame.fog.density = 0;
+      frame.bloom.intensity = 0;
+      frame.addBatch(fine);
+      frame.addBatch(coarse);
+      renderer.render(frame);
+      const { data } = await renderer.readPixels();
+      let red = 0, blue = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i]! > 2 * data[i + 2]! + 8) red++;
+        else if (data[i + 2]! > 2 * data[i]! + 8) blue++;
+      }
+      return { red, blue };
+    };
+    await colours(3);
+    // Long enough that nothing is still kept from the first frame.
+    later(1);
+    await colours(3);
+    await colours(4.5);
+    later(0.2);
+    const crossing = await colours(4.5);
+    later(0.3);
+    const far = await colours(4.5);
+    expect(far.red).toBe(0);
+    expect(crossing.red, `the finer level keeps part: ${crossing.red}`).toBeGreaterThan(far.blue * 0.25);
+    expect(crossing.blue, `the coarser level keeps part: ${crossing.blue}`).toBeGreaterThan(far.blue * 0.25);
+  });
+
+  it('dissolves a prop out past its draw distance, then draws nothing', async () => {
+    const W = 192, H = 144;
+    const renderer = quiet(make(W, H));
+    const boundary = 0.8 * 0.5 / (Math.hypot(1, 3) * Math.tan(Math.PI / 6));
+    // Ground cover's last level: drawn down to its draw distance, not to the horizon.
+    const last = new StaticBatch(sphere(), null, 1, [boundary, Infinity]);
+    last.push({ position: { x: 0, y: 0.5, z: 0 }, color: [1, 0, 0], roughness: 1 });
+    const later = (seconds: number) => { renderer.startTime -= seconds * 1000; };
+    const red = async (cameraZ: number) => {
+      const frame = renderer.createFrame();
+      frame.setCamera(cameraAt(W, H, { x: 0, y: 1.5, z: cameraZ }));
+      frame.fog.density = 0;
+      frame.bloom.intensity = 0;
+      frame.addBatch(last);
+      renderer.render(frame);
+      const { data } = await renderer.readPixels();
+      let count = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i]! > 2 * data[i + 2]! + 8) count++;
+      return count;
+    };
+    await red(3);
+    later(1);
+    const near = await red(3);
+    await red(4.5);
+    later(0.2);
+    const leaving = await red(4.5);
+    later(0.3);
+    const gone = await red(4.5);
+    expect(near).toBeGreaterThan(100);
+    expect(leaving, `halfway out it keeps part: ${leaving} of ${near}`).toBeGreaterThan(near * 0.15);
+    expect(gone).toBe(0);
+  });
+
+  it('scales every level switch distance by lodDistance, in the cull and in what it skips', async () => {
+    const W = 192, H = 144;
+    const renderer = quiet(make(W, H));
+    const camera = cameraAt(W, H, { x: 0, y: 1.5, z: 3 });
+    const fine = sphere(), coarse = sphere();
+    // The ball covers 0.27 of the view, a third above the boundary: the fine
+    // level as built, the coarse one once every switch comes to half the distance.
+    const boundary = 0.75 * 0.5 / (Math.hypot(1, 3) * Math.tan(Math.PI / 6));
+    const colour = async () => {
+      const frame = renderer.createFrame();
+      frame.setCamera(camera);
+      frame.fog.density = 0;
+      frame.bloom.intensity = 0;
+      frame.add(fine, { position: { x: 0, y: 0.5, z: 0 }, lod: [boundary, Infinity], color: [1, 0, 0], roughness: 1 });
+      frame.add(coarse, { position: { x: 0, y: 0.5, z: 0 }, lod: [0, boundary], color: [0, 0, 1], roughness: 1 });
+      renderer.render(frame);
+      // Past the cross-fade.
+      renderer.startTime -= 1000;
+      renderer.render(frame);
+      const { data } = await renderer.readPixels();
+      let red = 0, blue = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i]! > 2 * data[i + 2]! + 8) red++;
+        else if (data[i + 2]! > 2 * data[i]! + 8) blue++;
+      }
+      return { red: red > 100, blue: blue > 100 };
+    };
+    expect(await colour()).toEqual({ red: true, blue: false });
+    renderer.lodDistance = 0.5;
+    expect(await colour()).toEqual({ red: false, blue: true });
   });
 
   it('draws a red box where the camera projects it, lit on the side facing the sun', async () => {
@@ -875,6 +1082,39 @@ describe('lighting', () => {
     expect(luma(out[0]), `-y face: shadow falls outward (${out[0]} vs ${out[1]})`).toBeLessThan(luma(out[1]) * 0.8);
     expect(luma(reflected[0]), `-y face: not reflected across the lamp (${reflected[0]} vs ${reflected[1]})`)
       .toBeGreaterThan(luma(reflected[1]) * 0.85);
+  });
+
+  it('fades a lamp\'s shadow out before its cube goes to another lamp, and in after, never at a jump', () => {
+    const W = 96, H = 72;
+    const renderer = make(W, H);
+    // Two cubes for three lamps in a row, walked past.
+    renderer.setShadowQuality('low');
+    const lamps = [-6, 0, 6];
+    const strengths: number[][] = [];
+    for (let x = -9; x <= 9; x += 0.25) {
+      const camera = cameraAt(W, H, { x, y: 3, z: 4 });
+      const frame = renderer.createFrame();
+      frame.setCamera(camera);
+      frame.shadow.enabled = true;
+      frame.add(box(), { position: { x: 0, y: 0.5, z: 0 } });
+      for (const lampX of lamps) frame.addLight({ position: { x: lampX, y: 2, z: 0 }, color: [1, 1, 1], intensity: 40, range: 12 });
+      renderer.startTime -= 50;
+      renderer.render(frame);
+      // The cube's number, plus half its strength; below 1 there is no cube.
+      strengths.push(frame.lights.map((light) => (light[15]! >= 1 ? (light[15]! % 1) * 2 : 0)));
+    }
+    // 50 ms a frame plus whatever the render itself took, over the quarter second a fade lasts.
+    const step = 0.08 / 0.25;
+    for (let f = 1; f < strengths.length; f++) {
+      lamps.forEach((lampX, i) => {
+        const change = Math.abs(strengths[f]![i]! - strengths[f - 1]![i]!);
+        expect(change, `the lamp at x ${lampX}, frame ${f}: ${strengths[f - 1]![i]} to ${strengths[f]![i]}`).toBeLessThanOrEqual(step);
+      });
+    }
+    // The walk starts with the left lamps' shadows and ends with the right ones'.
+    expect(strengths[0]![0]).toBeGreaterThan(0.5);
+    expect(strengths.at(-1)![2]).toBeGreaterThan(0.5);
+    expect(strengths.at(-1)![0]).toBe(0);
   });
 
   it('keeps a still cube: the six faces draw once, not per frame', async () => {

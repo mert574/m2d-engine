@@ -7,7 +7,7 @@ Goal: say exactly what a slow frame spent its time on, in 2D and 3D, and use it 
 As of 15 Dec 2026, on the branch `profiler`, not merged:
 
 - **The tools are done:** milestones 1 to 6 (phases 1 to 18), with the fixes milestone 3 found (2D batch storage, blur and label shadows, the 3D environment bake).
-- **Milestone 7 is under way.** Done: the Windows frame gap (empty draws), depth tested early, surface textures as KTX2, the server's late ticks, `game.destroy()` twice, and the overlay's GPU span. Left: the rest of the 3D renderer track, the whole 2D track, and the backlog below them. The lot on the integrated Radeon is 52 ms a frame, still under the 30 fps floor.
+- **Milestone 7 is under way.** Done: the Windows frame gap (empty draws), depth tested early, shadow detail by cascade, multisampling and velocity as settings, surface textures as KTX2, the server's late ticks, `game.destroy()` twice, and the overlay's GPU span. Left: the rest of the 3D renderer track, the whole 2D track, and the backlog below them. The lot on the integrated Radeon is 49 ms a frame, still under the 30 fps floor.
 - **Settled at the checkpoint after milestone 3** (owner, 15 Dec 2026): milestone 6 starts with phase 15, shader switches, since post effects were the largest costs found and only that phase prices the composite's effects. The branch merges when the project is done, fixes included; there is no rush. The remote is not pushed until then either (owner, 15 Dec 2026).
 - **A second machine, 15 Dec 2026:** on Windows with an RTX 5080, `npm test` and the browser tier pass, and the benchmark has a baseline and phase 10's comparisons. The record has the numbers: the 2D fixes gain nothing there, and the 3D frame has time no timer names.
 
@@ -264,7 +264,7 @@ Planned work that comes last because the rest is useful without it (owner, 14 De
 
 ### Milestone 7: fix what was found
 
-The [backlog](#backlog) is the list. Each item is a phase: its own commit, with the owner's approval. A finding is not fixed until a number shows it.
+The [backlog](#backlog) is the list. Each item is a phase. Fixes stay uncommitted while the hunt goes on, and are committed when the owner says (owner, 15 Dec 2026). A finding is not fixed until a number shows it.
 
 **How each phase runs.**
 
@@ -280,7 +280,7 @@ The [backlog](#backlog) is the list. Each item is a phase: its own commit, with 
 
 | Track | Phases, in order | Files |
 | --- | --- | --- |
-| **3D renderer** | Done: the Windows frame gap (empty draws), depth tested early. Left: the lot's main pass and cascades, far vegetation included; its static point shadow faces; MSAA and velocity by quality level; the `instances` and `remap` buffers; shadow maps on demand | `webgpuRenderer.ts`, `renderers/shadows.ts`, `webgpu/` |
+| **3D renderer** | Done: the Windows frame gap (empty draws), depth tested early, shadow detail by cascade, multisampling and velocity as settings, levels cross-faded at a line, the lot's trees with levels, the fence's levels, ground cover's draw distance, shared level parts, frame pacing, lamp shadows that fade. Left: the vertex shader's previous-frame maths (2.7 ms); the sun's far cascade; models that never thin (plastic_crate_03 at 6,500 triangles, potted_plant_02 at 3,100, the street lamp at 900); the lot's sparse grass layout; the `instances` and `remap` buffers; shadow maps on demand | `webgpuRenderer.ts`, `renderers/shadows.ts`, `webgpu/` |
 | **Surface textures** | Done: the scenes' surface sets as KTX2, and the 2048 image traced. Left: the backlog's KTX2 sizes and the editor's import | `editor-host/src/pipeline/`, `examples/scripts/`, the scene's texture loading in `core/scene.ts`, the yard's scenes |
 | **2D** | Not started: the showcase's draw hooks; drop shadow targets sized to the shape; the facility's entity sort | `examples/src/showcase/`, `renderers/webgl/`, the 2D draw list |
 | **Small and server** | Done: the server's late ticks (Windows only: no macOS or Linux machine is at hand); `game.destroy()` twice; the overlay's GPU span in a foreground Chrome | `server/src/matchWorker.ts`, `core/m2d.ts`, `ui/profilerOverlay.ts` |
@@ -296,6 +296,8 @@ The cost hint in the settings menu stays deferred until the owner asks.
 - **Each parallel session works in its own worktree and branch.** It commits each phase with the owner's approval and merges into `profiler`. Two edges are shared: `core/scene.ts`, where surface textures meets the 2D draw list (whichever lands second rebases), and the backlog, where each session adds only its own entries.
 
 **Done when:** the baseline comparison is recorded, and every backlog item above the cost hint is fixed and measured, or recorded as not worth fixing with the number that says so. There is no frame-rate target to stop at: while a bottleneck shows a gain, it is fixed (owner, 15 Dec 2026). The floor is 30 fps for the lot on the integrated Radeon; below that the milestone is not done.
+
+**Big bites first** (owner, 15 Dec 2026): the largest costs come before small ones; a fix worth a millisecond or two waits until the large costs are taken.
 
 **Work pragmatically** (owner, 15 Dec 2026): long jobs run in the background while other work goes on, and independent ones run together, unless they are GPU timings, which share the machine.
 
@@ -316,9 +318,10 @@ Milestone 7's list: what is left to gain, largest first where there is a number 
 - **3D shadow maps take 93 MB from the start, in any scene**: sun 64 MB (2048x2048x4), spot 16 MB, point cubes 9 MB, made at init whether or not a light casts. Made on demand, or sized by the quality level, the yard and every 3D scene without those lights would not pay it.
 - **The lot's `instances` buffer is 42 MB and `remap` 15 MB.** Both grow to a capacity and never shrink; how many instances need that much is not yet known.
 - **A throttled page's GPU times are not marked as such.** In a hidden pane about 20 ms lands in the last 2D span that draws, and the overlay's hint then reads the frame as GPU-bound. The overlay could say the page is throttled instead of trusting the number; `document.visibilityState` won't tell it, since the app's hidden pane reports `visible`.
-- **Lot on the Radeon is still 52 ms a frame, 39.4 of it GPU** (after milestone 7's draw skipping and early depth): the main pass 22.3 ms and the sun's cascades 11.5. Phase 12 priced its shadows at 31 ms, opaque meshes 25 and lights 14 before those fixes. The far cascade draws 2.7M triangles at the camera's level of detail (casters it alone sees, such as the shrubs, 765k); a coarser level for shadows, or the far cascades redrawn on alternate frames, would cut it.
-- **Far vegetation is drawn as full meshes** (owner, 15 Dec 2026). Games draw distant trees and shrubs as impostors: a few simple shapes or a camera-facing card with a baked texture. The engine has no impostor level, so the lot's trees and shrubs keep their triangles at any distance, in the view and in every cascade; this may be much of the 2.7M. The engine level: a model's last level of detail as an impostor the pipeline bakes, with a switch.
-- **The lot's 4x MSAA and velocity target: 4.2 and 1.8 ms of the Radeon's GPU** (phase 16, after early depth). Neither is a millisecond on the RTX 5080. The Radeon's quality level could draw one sample.
+- **Lot on the Radeon is still 49 ms a frame, 36.2 of it GPU** (after draw skipping, early depth and shadow detail): the main pass about 22 ms and the sun's cascades 7.8. Phase 12 priced its shadows at 31 ms, opaque meshes 25 and lights 14 before those fixes. The third cascade still draws 1.77M triangles, mostly at the coarsest level or from models with one level; the far cascades redrawn on alternate frames would cut it further.
+- **The lot's main pass on the Radeon, 21.9 ms, is mostly geometry** (probes, 15 Dec 2026): at 1/16 of the pixels it is still 13.6 ms. Trees are 9 ms of it (6.5 at a quarter of the pixels) and 1.1M of the 2.7M triangles in view: level 1 282k leaves and 193k wood, level 2 282k and 200k. Leaf cards are 2 vertices a triangle. Cut-outs as a whole are 11.3 ms, but drawing them without `discard` saves only 2.7. In the vertex shader, last frame's position (for velocity) costs 2.7 ms and the wind 1.6; levels of detail twice as coarse save 5.4. `fence_panel` is drawn blended at level 0, 3k triangles a panel, 333k in view.
+- **Trees, decided** (owner, 15 Dec 2026): not thinner levels. Coarser tree levels were tried in the 3D work and looked wrong (leaves off their branches), so detail was raised, and far trees already read bare. Instead: impostors for distant trees; every level switch, impostor or mesh, cross-fades with a dithered (checkerboard) blend rather than popping; and look for open, high-quality tree models built for levels of detail, ideally with them out of the box.
+- **Far vegetation is drawn as full meshes** (owner, 15 Dec 2026). Games draw distant trees and shrubs as impostors: a few simple shapes or a camera-facing card with a baked texture. The compiler already reduces trees to 1% in five levels, so the gain is smaller than first thought; what an impostor level would save is not yet measured. The engine level: a model's last level of detail as an impostor the pipeline bakes, with a switch.
 - **The lot redraws four point shadow faces every frame**, though its lamps and props stand still: something in range counts as moved or skinned (`castersNear`'s `dirty`). About 2 ms of the Radeon's GPU.
 - **Skipping empty draws costs the lot 1.1 ms of CPU a frame** (`#hideEmptyGroups`, about 8,000 blocks and 7,000 cells). Caching the blocks' verdicts while the camera and lights hold still, or a coarser first level, would take most of it back.
 - **Yard's frame on Windows is 3.4 ms more than CPU and GPU together** with only 146 draws, about the same at 320x180: a floor that is neither draws nor pixels. Chrome's trace over CDP (`gpu`, `gpu.dawn`) would say where.
@@ -672,6 +675,80 @@ The cut-outs still pay what they paid before; the gain is everything else.
 **Tests:** a GPU test captures the shader and pipeline descriptors and checks that only the cut-out pipelines' shaders contain a `discard` and that only cut-out shadow pipelines have a fragment stage. A new test casts a cut-out's shadow through its cut. The existing cut-out test now compares the floor through the cut with the floor beside it: before, a cut drawn black passed it, since it only asked that the colour be grey. Drawing a cut-out with the opaque pipeline, casting it with the depth-only one, or keeping the alpha test in every pipeline each fails one of them.
 
 - **Committed with `test:node` failing**: `shaderFeatures.test.ts` lists every feature a shader marks, and `alpha_test` was missing from it. Found in the next session's review and added; its cases now hold the `discard` to be gone from the shader without the feature.
+
+### Milestone 7: shadow detail by cascade (15 Dec 2026)
+
+**Before** (`8056b8c`): the lot on the Radeon 50.4 ms a frame, sun shadows 11.0 ms of GPU.
+
+**The cause:** a probe reading the indirect arguments per pass gave the triangles each pass drew: the view 2.71M, the four cascades 0.12M, 0.59M, 2.68M and 0.15M. The third cascade is wide, so it held most of what the camera sees, and drew it at the camera's level of detail. Trees were not the problem: the compiler already gives them five levels down to 1%.
+
+**The fix:** a sun cascade draws a caster at no finer a level than the share of that cascade's half-width it covers (`r_dbg_shadow_detail`). The cull caps the coverage per pass, and draw skipping caps it the same way, so it never skips a coarse level a cascade now draws. The third cascade went from 2.68M to 1.77M triangles; most of what is left is at its coarsest level or in models with one level. `stats.casterTriangles` (the readout's `shadow tris`) counts what the shadow maps draw.
+
+| | Lot frame | Lot GPU | Sun shadows |
+| --- | --- | --- | --- |
+| Radeon | 52.4 → 49.3 ms | 40.7 → 36.2 ms | 11.0 → 7.8 ms |
+| RTX 5080 | 9.4 → 9.4 ms | 1.15 → 1.17 ms | |
+
+The yard did not move on either. Screenshots of the lot with the switch on and off differ no more than two shots of the same frame.
+
+**Test:** a ball with a fine and a coarse level, whose cascades must cast the coarse one with the same casters and the same view, and whose shadow must be the same with draw skipping on and off. Without the cull's cap it fails on the triangles; without draw skipping's it fails with a hole in the shadow. The first version compared statistics only, which count what the cull keeps, not the draws issued, and passed without draw skipping's cap: a ball inside the scene's box hid its own shadow.
+
+### Milestone 7: multisampling and velocity as settings (15 Dec 2026)
+
+There is no overall quality level, so the owner chose a setting of its own: `r_msaa`, saved, on by default, a row beside anti-aliasing in the settings menu (owner, 15 Dec 2026). The velocity target is drawn only while `r_taa` or `r_motionblur` is on. Both reshape the main pass as phase 16's switches do, and `game.renderSwitches` lists `r_msaa`, so `prof_costs` prices it.
+
+What each saves, `--costs`, 4 rounds, ms of frame (GPU in brackets):
+
+| | Lot, Radeon | Yard, Radeon | RTX 5080 |
+| --- | --- | --- | --- |
+| `r_msaa` off | 2.9 (2.4) | 0.8 (0.5) | under 0.25 |
+| velocity, with TAA and motion blur off | 1.3 (1.1) | 0.9 (0.7) | under 0.1 |
+
+MSAA is cheaper than phase 16's 4.6 ms: early depth took its share of the hidden surfaces. Defaults are unchanged, so the default frame is too; the gain is the player's, on a weak GPU. **Test:** the settings reshape the pass, MSAA's targets go and come back, and velocity goes only when neither reader is on; each half broken fails it.
+
+### Milestone 7: levels cross-faded (15 Dec 2026, in progress)
+
+Every camera view draws an instance within 10% of a level boundary's coverage at both levels, in a fading slot of its own after the passes' slots, with how far across the band it is in the remap entry's top byte. A screen-space dither keeps each pixel from exactly one level. Only fading draws take a shader that may discard (`//#if dither`; cut-outs and blended draws keep it too), so steady opaque draws keep early depth. Shadows switch at once. Draw skipping knows the steady and fading slots; a group of one level never fades, and a frame with no levels draws no fading list. Switch `r_dbg_level_fade`.
+
+**What it costs:** the lot on the Radeon, 3.1 ms of frame (2.8 GPU), from the instances drawn twice in the band.
+
+**Trees vanished until the next step** (owner, walking the lot): a view's fading slot comes after every shadow pass, so its index moves as point shadow cubes come and go. Its draw list was keyed by view and replayed at the old slot's offsets, drawing another pass's arguments; a probe walking 121 places found the cull and draw skipping in agreement, which ruled them out. Lists are keyed by slot again. The fade test now leaves the band and adds a lamp, then returns: the ball vanished before the fix. Under TAA the dither moves each frame (`post[7].w`), so the history averages it into a blend; without TAA it holds still. A scripted walk with screenshots shows a tree's crown changing gradually over several steps where its two levels differ most. **Tests:** a ball whose two levels are the same shape in two colours, on the boundary, shows both colours over the same area as one level; a one-sided dither, the finer side never fading, or draw skipping hiding the fading draws each fails it.
+
+**A line, not a band** (owner, 15 Dec 2026): standing in the band kept both levels drawn for as long as one stood there; the owner wanted the boundary a line and the fade a moment in time. The cull now keeps, per camera view and instance, which side of its range it was on and since when (fadeState), and draws both levels for 0.4 s from the crossing; one that turns back resumes from where it had got to. The memory is by instance index, so it is cleared whenever the group starts, level ranges, views or the switch change, and a group of one level never fades: a test's next scene reused an index for a plain box, which faded in. A first-seen instance is settled as started in the far past: now - 0.4 rounded to a hair short of done in f32 and drew it in the fading list, now and then. Draw skipping cannot see the memory; it keeps a group's fading draws for the fade (plus 0.1 s) after any frame in which a cell, its distances widened by how far the camera moved, straddles a boundary, after a change of lens or lodDistance, and always for groups that are not batches, which move themselves. **Tests:** a moving ball halfway through, done, turned round at a quarter, and with a lamp's passes coming and going; a still batch with the camera walking over the line. Probed: no turning round, no fade, skipping blind to moving groups, to the camera's step, or keeping no fades each fail. **Cost** (Radeon lot): 0.9 ms of frame, 0.1 GPU (1.5 as a band); the lot 47.6 → 33.6 ms against 8056b8c in this run (that baseline was 53.1 in the last; the Radeon's runs vary by a few ms).
+
+**Seeing it:** the owner saw no transition at the lot's distances, so `r_dbg_lod_distance` scales every switch distance (cull, draw skipping and the nearest-draw sort alike); at 0.2 the boundaries come within a walk. Tested: a ball on its fine level turns coarse at 0.5; leaving the scale out of the cull or of draw skipping fails it.
+
+**Trees, the candidates:** the packs of `lolipop_1707` ("LOLIPOP") on Sketchfab, CC BY 4.0, ship levels and a billboard: oak, maple, birch, pine, fir, bushes. Poly Haven's glTF trees hold level 0 only. The owner liked the oak, pine and bush packs (15 Dec 2026).
+
+**Trees, adopted** (15 Dec 2026): the lot's broadleaves are medium and small oaks, its conifers big and medium pines, its shrubs big and small bushes, two of each, 12 models (the owner: 22 were more than a random turn and scale need; each is its own draws and its own copy of the shared textures) (`PACK_MODELS` in `examples/scripts/compileModel.ts`), each spot scaled to the height it had. The compiler keeps a source's own levels (`levelsOf`, `AUTHORED_DISTANCES`: a tree at 20, 45 and its billboard at 100 m) and reads a cut-out from a colour map's own alpha. What it took:
+- **A pack lays out its levels too.** Each tree's `_LOD1`, `_LOD2` and `_Billboard` stand 40 m apart along z (20 m for pines, 3 m for bushes), each on its own origin at the trunk: levels are placed by their own origin, not the tree's. The test lays its levels apart.
+- **The alpha map lookup took the colour map for its own alpha map** whenever a texture was not named `*_diff_<n>k` (the replace left the name as it was, and that file exists): bark came out blended. It now looks only beside a Poly Haven name.
+- **Measured** (Radeon, three repeats, against `8056b8c` with everything milestone 7 holds uncommitted): the lot 52.3 → 37.8 ms a frame, GPU 36.7 → 23.5. Shadow detail (−3) and the cross-fade (+3.1) roughly cancel, so the trees are most of it.
+- **With 12 models** (same comparison): 53.1 → 35.4 ms a frame, GPU 39.7 → 23.1, CPU 4.2 → 3.4. `--costs` after: opaque meshes 14.0 ms, shadows 11.9, full resolution 7.1, point and spot lights 6.5, MSAA 2.3, blended meshes 2.0, velocity 1.9, the cross-fade 1.5 (3.1 with the old trees); draw skipping saves 12.2.
+- **Downloading:** Sketchfab needs a signed-in account; the page's `/i/models/<id>/download` gives each format's archive, whose URL answers with a signed S3 link. Three requests in a row drew a 429; a minute apart was fine. Nothing can fetch them, so they are committed, trimmed (`trimPacks.ts`, `examples/sources/lolipop/`, 23.6 MB against 185 MB of zips; the owner chose this over Git LFS, whose free bandwidth CI's cold caches would use up). Colour maps are WebP at quality 80 (sharp's default; 30 to 37 dB on the visible pixels). Lossy WebP halves the colour resolution, which is where a normal map keeps its direction: normal maps came back at 23 dB at any quality, so they and metallic-roughness are near-lossless at level 50 (41 dB or better). CI's built-asset key hashes `examples/sources/`.
+
+### Milestone 7: the main pass, by model (15 Dec 2026, in progress)
+
+The lot's main pass on the Radeon was 12.6 ms of 21.6 GPU. With every prop hidden it is 3.4 ms, so the props cost 9, about 7 of it at a quarter of the pixels: it is vertices, not pixels. A per-model count of the view's triangles (the cull's indirect arguments by group) found the fence panel at 336K of 1.12M and one grass at 293K.
+
+- **The chain-link fence.** Its posts (3,024 triangles) were blended: their alpha map is 99.97% solid and the compiler called a map opaque only when every pixel was. Blended, they counted as foliage, and wood never thinned past a cut-out in a kind with no card thinning, so they stayed whole at every distance. A map with nothing clear and at most 1% soft is now opaque, and only `tree` and `ground` hold wood back for their cards. The panel has four levels (3,054 to 119), the gate 25,174 to 761; the view 1.12M to 0.80M triangles; the main pass 12.6 to 10.7 ms. **Tests:** a solid map with a soft pixel stays opaque and one soft everywhere blends; a prop with a cut-out thins its solid parts. Each fails without its fix. Only the two fence pieces were affected.
+- **A draw distance for ground cover** (owner, 15 Dec 2026: tried at 25 m, settled at 35 with `r_dbg_lod_distance 1.4`). The compiler's `drawDistance` writes `drawnTo`, the coverage below which a model draws nothing; the loader makes it the last level's lower bound, so the cull, the level fade (it dissolves out) and draw skipping honour it with no renderer change. Priced first by raising the batches' bounds in the page: at about 25 m it saved 2.6 ms GPU, all ground cover costs. **Tests:** the loader reads it with one level and several; a still batch dissolves out and then draws nothing, failing when the fade-out is broken. The owner finds the lot's grass sparse and oddly laid out anyway (a scene matter, not done).
+- **A potted plant lost its pot a few metres off** (owner). The compiler keeps a mesh it could not thin as one mesh in both levels; the scene keyed prop batches by geometry and material only, so level 1's pot joined level 0's batch: drawn twice up close, never at level 1's distances. Draw skipping and the fade were ruled out by switching each off. Parts shared by neighbouring levels now go into one batch over both ranges. Four models had it: both potted plants, the portable generator, the power pole. **Test:** a part two levels share is drawn once at every coverage either covers; it fails without the fix.
+- **Measured** (Radeon, two rounds, the probe's camera): GPU 21.6 → 18.3 ms, main pass 12.6 → 9.4, sun shadows 4.9 → 4.3.
+
+### Milestone 7: frames paced (15 Dec 2026)
+
+The owner, on the Radeon at the lowest settings and half resolution: the counter read 30 to 40 fps and its graph was flat, yet play felt like 15. Recording each drawn frame's start while walking: frames from 0 to 5 refreshes apart, a quarter of them under 8 ms after the one before, and 70 to 100 ms gaps several times a second. The GPU could not keep up, frames queued, and the browser let them out in bursts. The game moves by the time each frame really took, so nothing moved wrongly; only when frames reached the screen was uneven.
+
+- **The graph hid it.** It plotted the frame rate averaged over each second. It now draws a bar per frame (the last 120, start to start, against 100 ms, lines at 60 and 30 fps). **Test:** a run of 33 ms frames with a 90 ms one and a 5 ms one shows both. The owner asked that pacing be judged on it.
+- **The fix:** `r_framepacing`, saved, on by default. After a frame the loop asks for the next animation frame only once `queue.onSubmittedWorkDone` settles (`renderer.framesDone`). Polling instead, skipping animation frames while the GPU was busy, spun the page's callbacks every 3 ms: a browser with nothing to draw runs the next one at once. **Test:** a 3D game asks for no frame until its GPU work is done, and at once with pacing off; it fails when the loop does not wait.
+- **Measured** (Radeon, lowest settings, half resolution at 1280x676@2, 6 s walking): off 36 fps, 85 of 216 frames exactly two refreshes, 61 under 8 ms after the last, the longest 86 ms; on 28 fps, 160 of 167 exactly two refreshes, none bunched, the longest 45 ms. Pacing trades the average for an even 30.
+
+### Milestone 7: lamp shadows fade (15 Dec 2026)
+
+The owner: lamp shadows were plain to see switching on and off, and came on only close by. The lot has 73 lamps (52 lanterns of 24 m reach); `medium` gave three cubes and `low` none. A lamp took a cube only at half again the weakest holder's light on the camera, and one that lost its cube dropped its shadow at once while its light went on through walls.
+- **The fix.** A shadow's strength is a smoothstep from the strongest lamp left without a cube to twice it, so a lamp is faded out before its cube can change hands; every strength change eases over 0.25 s. Cubes: `low` 2, `medium` 6, `high` 8 (`MAX_POINT_SHADOWS` 8). A still lamp's cube is drawn once, so the count costs memory (1.5 MB a cube at `medium`), not time: point shadows 1.07 ms of GPU with six cubes at the benchmark's camera against 1.1 with three. **Test:** a camera walking past three lamps with two cubes; no lamp's strength changes by more than a quarter second's worth in a frame. Without the fade it fails: a lamp went from 1 to 0 in one frame.
+- **Lot now** (Radeon, three repeats): 29.6 ms a frame, GPU 17.0.
 
 ### Milestone 7: server ticks on time (15 Dec 2026)
 

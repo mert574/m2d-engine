@@ -619,6 +619,7 @@ export class SettingsMenu {
     const level = (name: string) => cvars.get(name) as number;
     const effects: Array<[label: string, name: string, description: string]> = [
       ['Anti-aliasing', 'r_taa', 'Temporal anti-aliasing: smooth edges, settled over frames.'],
+      ['Multisampling', 'r_msaa', 'Smooths the edges of 3D shapes. Turn it off for frames on a weak GPU.'],
       ['Ambient occlusion', 'r_ao', 'Darkens creases and contact where light has trouble reaching.'],
       ['Depth of field', 'r_dof', 'Blur away from the focus, where the scene sets one.'],
       ['Motion blur', 'r_motionblur', 'Smears fast-moving objects along their motion.'],

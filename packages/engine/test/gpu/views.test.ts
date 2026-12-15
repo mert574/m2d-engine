@@ -56,7 +56,7 @@ describe('3D: several views of one frame', () => {
   function make(W: number, H: number) {
     const canvas = canvasInDocument(W, H);
     const renderer = new WebGPURenderer();
-    renderer.effects = { taa: false, ao: false, dof: false, motionBlur: false, autoExposure: false, bloom: false, film: false };
+    renderer.effects = { taa: false, ao: false, dof: false, motionBlur: false, autoExposure: false, bloom: false, film: false, msaa: true };
     renderer.init(canvas, { width: W, height: H });
     cleanup.push(() => renderer.destroy());
     return renderer;

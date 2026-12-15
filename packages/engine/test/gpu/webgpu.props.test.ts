@@ -33,7 +33,7 @@ describe('a prop lantern', () => {
     canvas.style.width = `${W}px`; canvas.style.height = `${H}px`;
     document.body.appendChild(canvas);
     const r = new WebGPURenderer();
-    r.effects = { taa: false, ao: false, dof: false, motionBlur: false, autoExposure: false, bloom: false, film: false };
+    r.effects = { taa: false, ao: false, dof: false, motionBlur: false, autoExposure: false, bloom: false, film: false, msaa: true };
     r.init(canvas, { width: W, height: H });
     r.setShadowQuality('high');
 
@@ -112,7 +112,7 @@ describe('a prop lantern', () => {
     canvas.style.width = `${W}px`; canvas.style.height = `${H}px`;
     document.body.appendChild(canvas);
     const r = new WebGPURenderer();
-    r.effects = { taa: false, ao: false, dof: false, motionBlur: false, autoExposure: false, bloom: false, film: false };
+    r.effects = { taa: false, ao: false, dof: false, motionBlur: false, autoExposure: false, bloom: false, film: false, msaa: true };
     r.init(canvas, { width: W, height: H });
 
     // A model shaped like `gltf.js` makes them: one part, one material,

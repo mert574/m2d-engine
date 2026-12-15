@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 import { UIRenderer } from '../src/core/renderers/uiRenderer.ts';
 import { RecordingRenderer } from '../src/testing/recordingRenderer.ts';
@@ -542,6 +542,19 @@ describe('UI widgets', () => {
       expect(shown()).toBe('3.46 ms');
       stats.addGpuFrame({ ...answer, times: 'unavailable' });
       expect(shown()).toBe('unavailable');
+    });
+
+    it('graphs each frame\'s own length, so one long frame among quick ones stands out', () => {
+      // The Radeon's stutter: steady by the frame count, a 90 ms gap and a 5 ms frame in every few.
+      const times = Array.from({ length: 120 }, (_, i) => (i % 6 === 4 ? 90 : i % 6 === 5 ? 5 : 33));
+      vi.spyOn(game.profiler, 'frameTimes').mockReturnValue(times);
+      attach(new PerformanceStats({ x: 10, y: 10, expanded: true })).draw();
+      const bars = backend.optionsFor('drawRect').slice(-120);
+      const heights = bars.map((bar) => bar.height as number);
+      expect(heights[4]).toBeGreaterThan(heights[0]! * 2.5);
+      expect(heights[5]).toBeLessThan(heights[0]! / 4);
+      expect(bars[4]!.fillStyle).toBe(game.theme.resolve('$color.debug.bad'));
+      expect(bars[0]!.fillStyle).toBe(game.theme.resolve('$color.debug.warn'));
     });
 
     it('is set in the theme mono face, so columns line up', () => {

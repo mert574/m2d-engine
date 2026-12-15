@@ -280,6 +280,8 @@ r_dbg_bloom 1
 | `r_dbg_normal_depth` | 3D | The main pass's normal and depth target. Ambient occlusion, depth of field and fog go with it |
 | `r_dbg_velocity` | 3D | The main pass's velocity target. Temporal anti-aliasing and motion blur go with it |
 | `r_dbg_draw_skipping` | 3D | Leaving out the draws the GPU's cull will leave empty. Each group's instances are binned into 32 m cells, and a pass skips a group none of whose cells is at its level of detail, inside its frustum and, for a shadow map, casting. Off issues every group in every pass, as the renderer did before |
+| `r_dbg_level_fade` | 3D | The dithered cross-fade, over 0.4 s, of an instance that crosses between two levels of detail. Off switches at once |
+| `r_dbg_shadow_detail` | 3D | Level of detail by shadow map: a sun cascade draws a caster at no finer a level than the share of that cascade it covers, so a wide cascade casts the casters near the camera coarse. Off casts each at the camera's level |
 | `r_dbg_sky` | 3D | The sky behind the meshes |
 | `r_dbg_opaque_meshes` | 3D | Opaque meshes in the main pass. Their shadows stay |
 | `r_dbg_transparent_meshes` | 3D | Blended meshes in the main pass. Their shadows stay |
@@ -287,7 +289,9 @@ r_dbg_bloom 1
 | `r_dbg_environment_rebakes` | 3D | Baking the environment again when the sky changes. The first bake stays |
 | `r_dbg_hud` | 2D and 3D | The scene's UI. Menus, the readout and other overlays stay |
 
-`game.renderSwitches` lists every switch of the game as `{ cvar, description, takes }`, where `takes` holds the cvars of the switches that go off with it. In a 3D game it also lists the post stages the player can turn off: `r_taa`, `r_ao`, `r_dof`, `r_motionblur`, `r_autoexposure` and `r_bloom`. Those are saved settings.
+One debug setting is a number, not a switch: `r_dbg_lod_distance` multiplies every 3D level-of-detail switch distance, from 0.05 to 4. At `0.2` each level hands over at a fifth of its distance, so a walk crosses the boundaries and their cross-fades within a few steps. It is not saved.
+
+`game.renderSwitches` lists every switch of the game as `{ cvar, description, takes }`, where `takes` holds the cvars of the switches that go off with it. In a 3D game it also lists the post stages the player can turn off: `r_taa`, `r_ao`, `r_dof`, `r_motionblur`, `r_autoexposure` and `r_bloom`, and multisampling, `r_msaa`. Those are saved settings.
 
 A renderer's own switches are `renderer.switches`. `renderer.whenSwitched()` resolves once every frame drawn from then on obeys them.
 

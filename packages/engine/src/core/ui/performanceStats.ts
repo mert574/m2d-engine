@@ -19,6 +19,9 @@ export function positionText(position: { x: number; y: number; z?: number }) {
 /** Frame rates above and below which the readout changes colour. */
 const FPS_GOOD = 55;
 const FPS_FAIR = 30;
+/** The graph's frames, about two seconds, and the frame length at its top. */
+const GRAPH_FRAMES = 120;
+const GRAPH_CEILING_MS = 100;
 /** The frame time shown is the median of this many, about half a second. */
 const TYPICAL_FRAMES = 30;
 /** The worst frame is looked for among this many, about two seconds. */
@@ -55,13 +58,15 @@ const DETAIL_ROWS: StatRow[] = [
 
 /**
  * Rows for a 3D renderer, whose counts the GPU decides: instances
- * submitted, drawn after culling, shadow casters and triangles drawn.
+ * submitted, drawn after culling, shadow casters, and triangles drawn in
+ * the view and in the shadow maps.
  */
 const DETAIL_ROWS_3D: StatRow[] = [
   ['instances', (s) => s.instances],
   ['drawn', (s) => s.drawn],
   ['casters', (s) => s.casters],
   ['triangles', (s) => s.triangles],
+  ['shadow tris', (s) => s.casterTriangles],
   ['draw calls', (s) => s.drawCalls],
   ['state chg', (s) => s.stateChanges]
 ];
@@ -97,7 +102,7 @@ export class PerformanceStats extends UIElement implements GpuAsker {
     this.lineHeight = 15;
     this.labelWidth = 78;
     this.panelWidth = 168;
-    this.graphHeight = 28;
+    this.graphHeight = 40;
   }
 
   get wantsGpuTimes(): boolean {
@@ -228,30 +233,26 @@ export class PerformanceStats extends UIElement implements GpuAsker {
   }
 
   /**
-   * The frame-rate trace. Drawn against a fixed ceiling rather than the
-   * window's own maximum, so a dip is a dip and not a rescaled flat line.
+   * One bar a frame, its true length, against a fixed scale with lines at
+   * 60 and 30 fps. An average hides a stutter: a 90 ms frame beside a 5 ms
+   * one is a steady 20 fps by the count, and a hitch to the eye.
    */
   #drawGraph(x: number, y: number, width: number, height: number): void {
-    const history = this.game!.renderer.getFPSHistory();
-    if (!history?.length) return;
-
-    const ceiling = 120;
-    const step = width / (history.length - 1);
-    const points = history.map((value, index) => ({
-      x: x + index * step,
-      y: y + height - Math.min(value, ceiling) / ceiling * height
-    }));
-
-    this.paint.drawRect({
-      x, y, width, height,
-      fillStyle: '$color.surface.sunken',
-      cornerRadius: '$radius.sm'
+    this.paint.drawRect({ x, y, width, height, fillStyle: '$color.surface.sunken', cornerRadius: '$radius.sm' });
+    const times = this.game!.profiler.frameTimes().slice(-GRAPH_FRAMES);
+    const barWidth = width / GRAPH_FRAMES;
+    const heightOf = (ms: number) => Math.min(ms, GRAPH_CEILING_MS) / GRAPH_CEILING_MS * height;
+    times.forEach((ms, i) => {
+      const bar = heightOf(ms);
+      this.paint.drawRect({
+        x: x + (GRAPH_FRAMES - times.length + i) * barWidth, y: y + height - bar, width: Math.max(barWidth - 0.5, 0.5), height: bar,
+        fillStyle: fpsColour(1000 / ms)
+      });
     });
-    this.paint.drawPath({
-      points,
-      strokeStyle: '$color.debug.graph',
-      lineWidth: 1
-    });
+    for (const ms of [1000 / 60, 1000 / 30]) {
+      const lineY = y + height - heightOf(ms);
+      this.paint.drawPath({ points: [{ x, y: lineY }, { x: x + width, y: lineY }], strokeStyle: '$color.debug.label', lineWidth: 0.5 });
+    }
   }
 }
 

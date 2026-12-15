@@ -24,6 +24,8 @@ struct VertexOut {
   // size, so the texture rides with it.
   @location(8) planarPosition: vec3f,
   @location(9) planarNormal: vec3f,
+  // A level of detail fading in or out: see levelFade.
+  @location(10) @interpolate(flat) fade: u32,
 };
 
 @vertex
@@ -38,7 +40,8 @@ fn vs(
   @location(4) jointIndices: vec4u,
   @location(5) jointWeights: vec4f` : ''}
 ) -> VertexOut {
-  let index = remap[instanceIndex];
+  let slot = remap[instanceIndex];
+  let index = slot & REMAP_INDEX;
   let inst = instances[index];
   ${skinned ? `
   let skin = skinMatrix(inst, jointIndices, jointWeights);
@@ -72,6 +75,7 @@ fn vs(
   let size = vec3f(length(inst.model[0].xyz), length(inst.model[1].xyz), length(inst.model[2].xyz));
   out.planarPosition = select(world.xyz, local.xyz * size, ownFrame);
   out.planarNormal = select(out.normal, localNormal, ownFrame);
+  out.fade = slot >> 24u;
   return out;
 }
 `;
@@ -93,8 +97,24 @@ struct MeshFragment {
   @location(3) velocity: vec2f,
 };
 
+//#if dither
+// Two levels of detail cross-fade by a screen-space dither: for a moment
+// after an instance crosses between them the cull draws both, with how far
+// the fade has got (low 7 bits) and which one this is (the top bit, the
+// level faded into). At each pixel the same noise keeps exactly one.
+fn levelFade(fade: u32, pixel: vec2f) {
+  if (fade == 0u) { return; }
+  let across = f32(fade & 0x7Fu) / 127.0;
+  let noise = fract(52.9829189 * fract(dot(floor(pixel), vec2f(0.06711056, 0.00583715))) + frame.post[7].w);
+  if ((noise < across) != ((fade & 0x80u) != 0u)) { discard; }
+}
+//#endif
+
 @fragment
 fn fs(in: VertexOut, @builtin(front_facing) frontFacing: bool) -> MeshFragment {
+//#if dither
+  levelFade(in.fade, in.position.xy);
+//#endif
   let inst = instances[in.instance];
   var uv = materialUV(in.uv);
   if (material.specular.y > 0.0) {

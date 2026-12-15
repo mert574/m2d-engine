@@ -21,7 +21,7 @@ describe('a lot-sized frame', () => {
     canvas.style.width = `${W}px`; canvas.style.height = `${H}px`;
     document.body.appendChild(canvas);
     const r = new WebGPURenderer();
-    r.effects = { taa: true, ao: true, dof: true, motionBlur: true, autoExposure: true, bloom: true, film: true };
+    r.effects = { taa: true, ao: true, dof: true, motionBlur: true, autoExposure: true, bloom: true, film: true, msaa: true };
     r.init(canvas, { width: W, height: H });
     r.setShadowQuality('high');
 

@@ -310,7 +310,7 @@ export type ResolvedOptions = M2DOptions & Required<Pick<M2DOptions, keyof typeo
  * optional: a 2D one has none of them.
  */
 export type GameRenderer = BaseRenderer & Partial<Pick<WebGPURenderer,
-  'uiBackend' | 'effects' | 'shadowQuality' | 'setShadowQuality' | 'fullscreenElement' | 'transcodeTarget' |
+  'uiBackend' | 'effects' | 'shadowQuality' | 'setShadowQuality' | 'lodDistance' | 'framesDone' | 'fullscreenElement' | 'transcodeTarget' |
   'createFrame' | 'render' | 'createView' | 'resizeView' | 'removeView' | 'unloadModel' | 'unloadMaterials'>>;
 
 /** A rendering feature the cvar `cvar` switches off. See `M2D.renderSwitches`. */
@@ -670,6 +670,8 @@ export class M2D {
   lastTime!: number;
   /** rAF handle, so the loop can be cancelled by destroy(). */
   frameHandle!: number | null;
+  /** See `r_framepacing`. */
+  framePacing = true;
   running!: boolean;
 
   constructor(canvas: HTMLCanvasElement | null, options: M2DOptions = {}) {
@@ -1021,7 +1023,8 @@ export class M2D {
         ['r_motionblur', 'motionBlur', 'Per-object motion blur'],
         ['r_autoexposure', 'autoExposure', 'Auto exposure, where the scene asks for it'],
         ['r_bloom', 'bloom', 'Bloom'],
-        ['r_film', 'film', 'Vignette and film grain']
+        ['r_film', 'film', 'Vignette and film grain'],
+        ['r_msaa', 'msaa', '4x multisampling of the 3D scene: smooth edges for GPU time']
       ];
       for (const [name, key, description] of toggles) {
         cvars.register(name, {
@@ -1077,6 +1080,24 @@ export class M2D {
         description: 'Shadow quality: cascades and map sizes for the sun, how many spot lights cast',
         get: () => this.renderer.shadowQuality!,
         set: (value) => this.renderer.setShadowQuality!(value as NonNullable<GameRenderer['shadowQuality']>)
+      });
+    }
+
+    if ('framesDone' in this.renderer) {
+      cvars.register('r_framepacing', {
+        type: 'boolean', default: true, persist: true,
+        description: 'Start a frame only once the GPU has finished the last: even frames on a GPU that cannot keep up, for a little throughput',
+        get: () => this.framePacing,
+        set: (value) => { this.framePacing = value; }
+      });
+    }
+
+    if (typeof this.renderer.lodDistance === 'number') {
+      cvars.register('r_dbg_lod_distance', {
+        type: 'number', min: 0.05, max: 4, default: 1,
+        description: 'Debug: every level-of-detail switch distance times this; 0.2 brings each to a fifth',
+        get: () => this.renderer.lodDistance!,
+        set: (value) => { this.renderer.lodDistance = value; }
       });
     }
 
@@ -1189,7 +1210,7 @@ export class M2D {
         }
       });
     }
-    const effects = ['r_taa', 'r_ao', 'r_dof', 'r_motionblur', 'r_autoexposure', 'r_bloom'].filter((name) => this.cvars.has(name));
+    const effects = ['r_taa', 'r_ao', 'r_dof', 'r_motionblur', 'r_autoexposure', 'r_bloom', 'r_msaa'].filter((name) => this.cvars.has(name));
     this.renderSwitches = [
       ...own.map((each: RenderSwitch) => ({ cvar: switchCvar(each.name), description: each.description, takes: each.takes.map(switchCvar) })),
       ...effects.map((cvar) => ({ cvar, description: this.cvars.describe(cvar)!.description, takes: [] }))
@@ -2127,7 +2148,24 @@ export class M2D {
     } else {
       this.profiler.interrupt();
     }
-    this.frameHandle = requestAnimationFrame(this.update);
+    this.#requestNextFrame();
+  }
+
+  /**
+   * The next frame, once the GPU has finished this one when pacing. A GPU
+   * that cannot keep up would otherwise queue frames, and the browser let
+   * them out in bursts: a 90 ms gap, then a frame 5 ms after it.
+   */
+  #requestNextFrame(): void {
+    const done = this.framePacing ? this.renderer.framesDone : undefined;
+    if (!done) {
+      this.frameHandle = requestAnimationFrame(this.update);
+      return;
+    }
+    this.frameHandle = null;
+    void done.then(() => {
+      if (this.running && !this.#destroyed) this.frameHandle = requestAnimationFrame(this.update);
+    });
   }
 
   /** Resolves once the loop has drawn `count` more frames. */

@@ -50,7 +50,7 @@ describe('the 3D renderer\'s GPU spans', () => {
     frame.post.dof.focus = 5;
     frame.post.motionBlur.strength = 1;
     frame.post.autoExposure.enabled = true;
-    renderer.effects = { ao: true, taa: true, dof: true, motionBlur: true, autoExposure: true, bloom: true, film: true };
+    renderer.effects = { ao: true, taa: true, dof: true, motionBlur: true, autoExposure: true, bloom: true, film: true, msaa: true };
     renderer.beginGpuFrame(number);
     renderer.render(frame);
     renderer.endGpuFrame();

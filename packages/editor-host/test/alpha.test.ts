@@ -38,6 +38,49 @@ describe('folding alpha maps', () => {
     }
   });
 
+  it('reads a cut-out from the colour map\'s own alpha when no map lies beside it', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'm2d-alpha-'));
+    try {
+      const rgba = Buffer.alloc(16 * 16 * 4, 128);
+      for (let i = 3; i < rgba.length / 2; i += 4) rgba[i] = 0;
+      const png = await sharp(rgba, { raw: { width: 16, height: 16, channels: 4 } }).png().toBuffer();
+      // On disk too, as a pack unzips: it is the colour, not an alpha map.
+      writeFileSync(join(dir, 'leaves_baseColor.png'), png);
+      const doc = new Document();
+      const texture = doc.createTexture('leaves').setImage(png).setMimeType('image/png').setURI('leaves_baseColor.png');
+      // Sketchfab's leaf cards: marked blended, the cut-out in the colour map.
+      const leaves = doc.createMaterial('leaves').setAlphaMode('BLEND').setBaseColorTexture(texture);
+      await foldAlpha(doc, dir);
+      expect(leaves.getAlphaMode()).toBe('MASK');
+      expect(leaves.getAlphaCutoff()).toBe(0.5);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps a material opaque whose map is solid but for a soft pixel, and blends one soft all over', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'm2d-alpha-'));
+    try {
+      const doc = new Document();
+      const colour = await sharp({ create: { width: 16, height: 16, channels: 3, background: '#808080' } }).jpeg().toBuffer();
+      const material = async (name: string, alpha: (i: number) => number) => {
+        const grey = Buffer.alloc(16 * 16 * 3);
+        for (let i = 0; i < grey.length; i++) grey[i] = alpha(Math.floor(i / 3));
+        writeFileSync(join(dir, `${name}_alpha_1k.png`), await sharp(grey, { raw: { width: 16, height: 16, channels: 3 } }).png().toBuffer());
+        const texture = doc.createTexture(name).setImage(colour).setMimeType('image/jpeg').setURI(`${name}_diff_1k.jpg`);
+        return doc.createMaterial(name).setBaseColorTexture(texture);
+      };
+      // The chain-link fence's posts: a few anti-aliased pixels drew every post blended.
+      const posts = await material('posts', (pixel) => pixel === 0 ? 200 : 255);
+      const glass = await material('glass', () => 120);
+      await foldAlpha(doc, dir);
+      expect(posts.getAlphaMode()).toBe('OPAQUE');
+      expect(glass.getAlphaMode()).toBe('BLEND');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('gives an opaque-marked material its own map when the texture is its alone', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'm2d-alpha-'));
     try {

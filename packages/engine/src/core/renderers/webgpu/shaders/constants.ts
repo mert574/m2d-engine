@@ -9,7 +9,7 @@ export const MAX_SPOT_SHADOWS = 4;
  * passes — one per face — so this stays small and the quality setting
  * decides how many of them a frame actually draws.
  */
-export const MAX_POINT_SHADOWS = 6;
+export const MAX_POINT_SHADOWS = 8;
 
 /**
  * The near plane every shadow cube face is drawn with. Both halves of

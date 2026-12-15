@@ -17,7 +17,7 @@ The repository's memory — the only one an agent has, and the place to write an
   - [[canvas-removal]]: one renderer per dimension, no capability flags, and the GPU tests in Node (shipped Nov 2026);
   - [[types]]: the whole repo in strict TypeScript with no `any` (shipped Dec 2026);
   - [[profiler]]: where a frame's time goes, and the fixes it finds, in seven milestones (under way, the first six done Dec 2026);
-  - planned: [[pathfinding]], then [[npc-ai]]; [[scripting]]; [[upscaling]]; [[asset-caching]]; [[asset-import]].
+  - planned: [[pathfinding]], then [[npc-ai]]; [[scripting]]; [[upscaling]]; [[asset-caching]]; [[light-baking]]; [[asset-import]].
 
 ## Layout
 

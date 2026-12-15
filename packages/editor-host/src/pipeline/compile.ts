@@ -29,7 +29,7 @@ import { MeshoptSimplifier } from 'meshoptimizer';
 import { ktx2Parallel } from './ktx2Pool.ts';
 import { cardsOf, cardCosts, foliageLevel, alphaOf } from './foliage.ts';
 import sharp from 'sharp';
-import type { Document, Node, Primitive, Transform, vec3 } from '@gltf-transform/core';
+import type { Document, Material, Node, Primitive, Transform, mat4, vec3 } from '@gltf-transform/core';
 import type { Clearcoat, Specular } from '@gltf-transform/extensions';
 import type { SimplifierFlags } from 'meshoptimizer/simplifier';
 import type { FoliageOptions } from './foliage.ts';
@@ -51,6 +51,14 @@ export interface ModelSource {
   keep?: Array<string | RegExp> | null;
   /** The model's own largest texture side, over its kind's. */
   textureSize?: number | null;
+  /**
+   * The node holding the source's own levels, as children named
+   * `<node>_LOD0`, `<node>_LOD1`, ... and `<node>_Billboard`: they are
+   * kept as they are instead of made here. See `cutLevels`.
+   */
+  levelsOf?: string | null;
+  /** Metres past which the model draws nothing at all, for ground cover; null draws it to the horizon. */
+  drawDistance?: number | null;
 }
 
 /** One file to write, and the caps a game's quality level puts on it. */
@@ -142,6 +150,18 @@ interface Level {
  * and is only thinned further out; the last level is a few thousand
  * triangles, so a tree two hundred metres off costs what one should.
  */
+/**
+ * Where each of a source's own levels takes over, by kind, as `LEVELS`'
+ * distances are; the last is its billboard. A billboard is two crossed
+ * cards, so it waits until a tree is a small share of the screen.
+ */
+const AUTHORED_DISTANCES: Record<ModelKind, number[]> = {
+  tree: [0, 20, 45, 100],
+  ground: [0, 8, 18, 40],
+  rock: [0, 10, 25, 60],
+  prop: [0, 10, 25, 60]
+};
+
 const LEVELS: Record<ModelKind, [Level, ...Level[]]> = {
   tree: [
     { distance: 0, ratio: 1, error: 0.01, cards: 1 },
@@ -171,6 +191,12 @@ const LEVELS: Record<ModelKind, [Level, ...Level[]]> = {
 };
 /** tan(30 degrees): half the reference view's height at one metre. */
 const REFERENCE_TAN = Math.tan(Math.PI / 6);
+
+/** The share of the screen's height the model covers from `distance` metres, through the reference lens. */
+function coverageAt(doc: Document, distance: number): number {
+  const bounds = getBounds(doc.getRoot().listScenes()[0]!);
+  return Math.hypot(...bounds.max.map((v, k) => v - bounds.min[k]!)) / 2 / (distance * REFERENCE_TAN);
+}
 
 /**
  * How much a surviving card may grow to stand in for the ones thinned
@@ -280,6 +306,8 @@ const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
  * the card around the leaf — where translucency is graded everywhere
  * and nowhere empty.
  */
+const ALMOST_ALL = 0.99;
+
 function classifyAlpha(data: Uint8Array): 'OPAQUE' | 'MASK' | 'BLEND' {
   let transparent = 0;
   let opaque = 0;
@@ -287,8 +315,9 @@ function classifyAlpha(data: Uint8Array): 'OPAQUE' | 'MASK' | 'BLEND' {
     if (value < 16) transparent++;
     else if (value > 239) opaque++;
   }
-  // Nothing is even partly transparent: the map says nothing at all.
-  if (opaque === data.length) return 'OPAQUE';
+  // Nothing is clear and next to nothing soft: an anti-aliased edge, not
+  // glass. The chain-link fence's posts were blended for 0.03% of theirs.
+  if (!transparent && opaque >= data.length * ALMOST_ALL) return 'OPAQUE';
   // A fifth of a leaf card is the leaf; the rest is hole.
   if (transparent / data.length >= 0.05) return 'MASK';
   return 'BLEND';
@@ -318,10 +347,11 @@ export async function foldAlpha(doc: Document, dir: string): Promise<void> {
     // through two textures (the generator's body and glass do).
     if (material.getAlphaMode() === 'OPAQUE' && materials.some((other) => other !== material && other.getBaseColorTexture()?.getURI() === texture.getURI())) continue;
     const uri = texture.getURI();
-    const candidates = ['alpha', 'opacity'].map((kind) => resolve(dir, uri.replace(/_diff(_\dk)\.\w+$/, `_${kind}$1.png`)));
+    const diffuse = /_diff(_\dk)\.\w+$/;
+    const candidates = diffuse.test(uri) ? ['alpha', 'opacity'].map((kind) => resolve(dir, uri.replace(diffuse, `_${kind}$1.png`))) : [];
     const alphaPath = candidates.find((path) => existsSync(path));
     if (!alphaPath) {
-      if (material.getAlphaMode() !== 'OPAQUE') console.warn(`${material.getName()}: ${material.getAlphaMode()} but no alpha map beside ${uri}; it will draw opaque`);
+      if (material.getAlphaMode() !== 'OPAQUE' && !await classifyOwnAlpha(material)) console.warn(`${material.getName()}: ${material.getAlphaMode()} but no alpha map beside ${uri}; it will draw opaque`);
       continue;
     }
     // The map is an RGBA PNG with the mask in its colour. Interleave one
@@ -350,6 +380,22 @@ export async function foldAlpha(doc: Document, dir: string): Promise<void> {
     texture.setImage(png).setMimeType('image/png').setURI(uri.replace(/\.\w+$/, '.png'));
   }
 }
+/**
+ * A colour map that carries its own alpha (Sketchfab's exports) sets its
+ * material's alpha mode the way a map beside it does. False when it has none.
+ */
+async function classifyOwnAlpha(material: Material): Promise<boolean> {
+  const image = sharp(material.getBaseColorTexture()!.getImage()!);
+  if (!(await image.metadata()).hasAlpha) return false;
+  const mode = classifyAlpha(await image.extractChannel(3).raw().toBuffer());
+  if (mode !== material.getAlphaMode()) {
+    console.log(`${material.getName()}: ${material.getAlphaMode()} -> ${mode} (from its colour map's alpha)`);
+    material.setAlphaMode(mode);
+  }
+  if (mode === 'MASK') material.setAlphaCutoff(0.5);
+  return true;
+}
+
 /** Material extensions the renderer reads: the reflectance, from the factors only. */
 const READ_MATERIAL_EXTENSIONS = new Set(['KHR_materials_ior', 'KHR_materials_specular', 'KHR_materials_clearcoat']);
 
@@ -447,6 +493,76 @@ async function level0Split(doc: Document, budget: number): Promise<{ woodRatio: 
   return { woodRatio, foliageRatio: 1, thin: { keep, grow: Math.min(1 / Math.sqrt(keep), CARD_GROWTH), quads: true } };
 }
 
+/** Where a child of `root` stands in its levels: `_LOD<n>` at n, the billboard last, anything else null. */
+function levelRank(name: string, root: string): number | null {
+  if (!name.startsWith(`${root}_`)) return null;
+  if (/_Billboard/.test(name)) return Infinity;
+  const lod = /_LOD(\d+)$/.exec(name);
+  return lod ? Number(lod[1]) : null;
+}
+
+/**
+ * Keep one model's own levels out of a pack.
+ *
+ * A pack such as LOLIPOP's trees lays its models out side by side, each a
+ * node whose children are its levels and its billboard, and lays those
+ * out side by side too. The levels of the node named `root` become the
+ * root nodes `LOD0`, `LOD1`, ... in order, the billboard last, each turned
+ * and scaled as it stood in the world but moved so its own origin (the
+ * trunk's foot) is at the origin; the rest goes.
+ */
+function cutLevels(doc: Document, root: string, id: string): void {
+  const scene = doc.getRoot().listScenes()[0]!;
+  const model = doc.getRoot().listNodes().find((node) => node.getName() === root);
+  if (!model) throw new Error(`${id}: no node named ${root}`);
+  const levels = model.listChildren()
+    .map((node) => ({ node, rank: levelRank(node.getName(), root) }))
+    .filter((level): level is { node: Node; rank: number } => level.rank !== null)
+    .sort((a, b) => a.rank - b.rank);
+  if (!levels.length) throw new Error(`${id}: ${root} has no children named ${root}_LOD<n> or ${root}_Billboard`);
+  const roots = levels.map(({ node }, i) => {
+    const world = node.getWorldMatrix();
+    const origin = node.getWorldTranslation();
+    const matrix = [...world.slice(0, 12), world[12] - origin[0], world[13] - origin[1], world[14] - origin[2], world[15]] as mat4;
+    const level = doc.createNode(`LOD${i}`).setMatrix(matrix).setMesh(node.getMesh());
+    for (const child of [...node.listChildren()]) level.addChild(child);
+    return level;
+  });
+  for (const node of scene.listChildren()) scene.removeChild(node);
+  for (const level of roots) scene.addChild(level);
+}
+
+/**
+ * The chain of a source's own levels under one level-0 budget: the levels
+ * over it are left out, so a lower model quality starts further down the
+ * chain, each switching where `AUTHORED_DISTANCES` puts it.
+ */
+function keptLevels(base: Document, { kind, budget }: { kind: ModelKind; budget: number }): { doc: Document; lodInfo: LodInfo[]; sourceTriangles: number } {
+  const doc = cloneDocument(base);
+  const scene = doc.getRoot().listScenes()[0]!;
+  const levels = scene.listChildren();
+  const distances = AUTHORED_DISTANCES[kind] ?? AUTHORED_DISTANCES.prop;
+  if (levels.length > distances.length) throw new Error(`${levels.length} levels, but a ${kind} has distances for ${distances.length}`);
+  const counts = levels.map(nodeTriangles);
+  const within = counts.findIndex((count) => count <= budget);
+  const first = within < 0 ? levels.length - 1 : within;
+  for (const level of levels.slice(0, first)) scene.removeChild(level);
+  const kept = levels.slice(first);
+  kept.forEach((level, i) => level.setName(`LOD${i}`));
+  const bounds = getBounds(kept[0]!);
+  const radius = Math.hypot(...bounds.max.map((v, k) => v - bounds.min[k]!)) / 2;
+  const lodInfo = kept.map((_, i) => ({
+    triangles: Math.round(counts[first + i]!),
+    coverage: i === 0 ? 0 : radius / (distances[first + i]! * REFERENCE_TAN)
+  }));
+  return { doc, lodInfo, sourceTriangles: Math.round(counts[0]!) };
+}
+
+/** The triangles a node and everything under it draw. */
+const nodeTriangles = (node: Node): number =>
+  (node.getMesh()?.listPrimitives().reduce((total, prim) => total + trianglesOf(prim), 0) ?? 0)
+  + node.listChildren().reduce((total, child) => total + nodeTriangles(child), 0);
+
 /**
  * Cut one piece out of a kit.
  *
@@ -501,21 +617,21 @@ export async function compileModel({ to, maxTextureSize = null, maxTriangles = n
  * three builds, not nine. The results are in the outputs' order.
  */
 export async function compileVariants(
-  { source, outputs, kind = 'prop', label, name, authors = [], keep = null, textureSize = null }: ModelSource & { outputs: ModelOutput[] }
+  { source, outputs, kind = 'prop', label, name, authors = [], keep = null, textureSize = null, levelsOf = null, drawDistance = null }: ModelSource & { outputs: ModelOutput[] }
 ): Promise<CompileResult[]> {
   const id = label ?? source;
   if (!existsSync(source)) throw new Error(`${id}: no source at ${source}`);
   const started = performance.now();
-  const base = await readSource(source, { keep, id });
+  const base = await readSource(source, { keep, levelsOf, id });
   const encoded: EncodedTextures = new Map();
   const results = new Array<CompileResult>(outputs.length);
   const byBudget = Map.groupBy(outputs.map((output, i) => ({ output, i })),
     ({ output }) => Math.min(BUDGET[kind] ?? BUDGET.prop, output.maxTriangles ?? Infinity));
   for (const [budget, group] of byBudget) {
-    const levels = await buildLevels(base, { kind, budget });
+    const levels = levelsOf ? keptLevels(base, { kind, budget }) : await buildLevels(base, { kind, budget });
     for (const { output, i } of group) {
       const side = Math.min(TEXTURE_CAP, textureSize ?? TEXTURE_SIZE[kind] ?? TEXTURE_SIZE.prop, output.maxTextureSize ?? Infinity);
-      const bytes = await writeModel(cloneDocument(levels.doc), { to: output.to, side, kind, id, encoded, extras: { source: label ?? null, name: name ?? null, authors, sourceTriangles: levels.sourceTriangles, lods: levels.lodInfo, ...(keep && { piece: keep.map(String) }) } });
+      const bytes = await writeModel(cloneDocument(levels.doc), { to: output.to, side, kind, id, encoded, extras: { source: label ?? null, name: name ?? null, authors, sourceTriangles: levels.sourceTriangles, lods: levels.lodInfo, ...(keep && { piece: keep.map(String) }), ...(drawDistance && { drawnTo: coverageAt(base, drawDistance) }) } });
       results[i] = { id, to: output.to, bytes, sourceTriangles: levels.sourceTriangles, lods: levels.lodInfo, seconds: (performance.now() - started) / 1000 };
     }
   }
@@ -526,9 +642,10 @@ export async function compileVariants(
 type EncodedTextures = Map<string, Uint8Array<ArrayBuffer>>;
 
 /** The source as every output starts from it: cut to its piece, its unread data dropped, its cut-outs folded, welded. */
-async function readSource(source: string, { keep, id }: { keep: Array<string | RegExp> | null; id: string }): Promise<Document> {
+async function readSource(source: string, { keep, levelsOf, id }: { keep: Array<string | RegExp> | null; levelsOf: string | null; id: string }): Promise<Document> {
   const base = await io.read(source);
   if (keep) cutPiece(base, keep, id);
+  if (levelsOf) cutLevels(base, levelsOf, id);
   dropUnreadMaterialData(base);
   await foldAlpha(base, dirname(source));
   // A cut piece leaves the kit's other meshes in the document, drawn by
@@ -570,9 +687,11 @@ async function buildLevels(base: Document, { kind, budget }: { kind: ModelKind; 
   for (const level of further) {
     // Wood never thins faster than the foliage it carries: at the first
     // switch a tree kept every leaf card and a third of its branches, and
-    // the leaves hung in the air where the branches had been.
+    // the leaves hung in the air where the branches had been. A kind that
+    // never thins its cards holds nothing back: a chain-link fence's posts
+    // stayed whole at every distance for the wire between them.
     const doc = cloneDocument(level0Doc);
-    await reduceLevel(doc, level, Math.max(level.ratio, hasFoliage ? level.cards ?? 1 : 0), 1, first.error);
+    await reduceLevel(doc, level, Math.max(level.ratio, hasFoliage ? level.cards ?? 0 : 0), 1, first.error);
     const count = Math.round(triangles(doc));
     // A level that saved little over the one before is not a level: skip it,
     // and the next, further out, may still save something.

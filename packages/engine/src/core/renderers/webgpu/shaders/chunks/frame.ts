@@ -41,7 +41,7 @@ struct Frame {
   // post[4]: x saturation, y contrast, z temperature, w lut on.
   // post[5]: x adaptation speed, y frame delta (s), z taa on, w motion blur on.
   // post[6]: x dof f-stop, y texture mip bias (negative while TAA jitters).
-  // post[7]: xy the wind along x and z (direction times strength), z gustiness, w unused.
+  // post[7]: xy the wind along x and z (direction times strength), z gustiness, w the level fade's dither offset this frame.
   post: array<vec4f, 8>,
   // x tan(fov/2) * aspect, y tan(fov/2), z near, w far.
   lens: vec4f,
@@ -94,8 +94,10 @@ struct Light {
 @group(0) @binding(2) var<storage, read> lights: array<Light>;
 @group(0) @binding(3) var<storage, read> joints: array<mat4x4f>;
 // The cull pass's output: for each pass and group, the indices of the
-// instances that survived, in the slots the indirect draw walks.
+// instances that survived, in the slots the indirect draw walks. The low
+// 24 bits are the index; the top 8 a level-of-detail fade (mesh.ts).
 @group(0) @binding(4) var<storage, read> remap: array<u32>;
+const REMAP_INDEX = 0xFFFFFFu;
 // The light cluster pass's output: how many lights reach each cluster,
 // and their indices, ${CLUSTER_CAPACITY} slots per cluster.
 @group(0) @binding(5) var<storage, read> clusterCounts: array<u32>;

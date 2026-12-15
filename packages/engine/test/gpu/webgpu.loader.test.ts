@@ -25,7 +25,7 @@ describe('the model loader', () => {
     canvas.style.width = `${W}px`; canvas.style.height = `${H}px`;
     document.body.appendChild(canvas);
     const r = new WebGPURenderer();
-    r.effects = { taa: false, ao: false, dof: false, motionBlur: false, autoExposure: false, bloom: false, film: false };
+    r.effects = { taa: false, ao: false, dof: false, motionBlur: false, autoExposure: false, bloom: false, film: false, msaa: true };
     r.init(canvas, { width: W, height: H });
     const camera = new Camera3D(W, H, { mode: 'free', position: { x: 0, y: 1, z: 3 }, lookAt: { x: 0, y: 0, z: 0 } });
     camera.update(0);

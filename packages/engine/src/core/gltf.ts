@@ -28,8 +28,9 @@ import type { Quaternion, Vector3 } from './math.ts';
  * n is drawn while coverage is at least `lods[n].coverage` and below
  * `lods[n - 1].coverage`. The thresholds come from
  * `asset.extras.m2d.lods[n].coverage`, which the asset compiler writes,
- * or default to a geometric series. A model without LOD roots has one
- * level, covering everything.
+ * or default to a geometric series. The last level draws down to
+ * `asset.extras.m2d.drawnTo`, and nothing below it: ground cover's draw
+ * distance. A model without LOD roots has one level, covering everything.
  *
  * `nodes` is the node tree as plain data (parent index and local TRS),
  * `skins` the joint lists with inverse bind matrices, and `animations`
@@ -67,7 +68,7 @@ const NORMALIZE: Record<number, number> = { 5120: 127, 5121: 255, 5122: 32767, 5
 
 /** What the file's JSON chunk holds, as far as this reader goes. */
 interface GlbJson {
-  asset?: { extras?: { title?: string; m2d?: { lods?: { coverage?: number }[] } } };
+  asset?: { extras?: { title?: string; m2d?: { lods?: { coverage?: number }[]; drawnTo?: number } } };
   scene?: number;
   scenes?: { nodes?: number[] }[];
   nodes?: GlbNode[];
@@ -631,6 +632,7 @@ async function buildModel(
   for (let level = 1; level < lods.length; level++) {
     lods[level - 1]!.coverage = declared?.[level]?.coverage ?? 0.25 / Math.pow(3, level - 1);
   }
+  lods.at(-1)!.coverage = json.asset?.extras?.m2d?.drawnTo ?? 0;
   return {
     name: json.asset?.extras?.title ?? name,
     parts,
@@ -662,13 +664,13 @@ export const DEFAULT_MATERIAL: Material = Object.freeze({
  * The level of detail to draw a model at, from how much of the screen's
  * height it covers: `radius / (distance * tan(fov / 2))` is the sphere's
  * diameter as a fraction of the view's height at that distance.
- * @returns The level's index into `model.lods`
+ * @returns The level's index into `model.lods`, or null past the last level's draw distance
  */
-export function lodFor(model: Model, coverage: number): number {
+export function lodFor(model: Model, coverage: number): number | null {
   const lods = model.lods;
   let level = 0;
   while (level < lods.length - 1 && coverage < lods[level]!.coverage) level++;
-  return level;
+  return coverage < lods[level]!.coverage ? null : level;
 }
 
 const vec = (v: number[] | undefined, fallback: [number, number, number]): Vector3 =>

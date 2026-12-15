@@ -31,7 +31,7 @@ import { loadModel } from './modelLoader.ts';
 import { Quat, type Vector3 } from './math.ts';
 import * as mat4 from './renderers/geometry/mat4.ts';
 import type { RapierBody3D, RapierPhysicsWorld3D } from './physics/rapier3dBackend.ts';
-import type { Model } from './gltf.ts';
+import type { Model, ModelPart } from './gltf.ts';
 import type { ConvertedLight, Mesh3D } from './presentation3d.ts';
 import type { Geometry3D, Material3D } from './renderers/frame3d.ts';
 import type { Scene } from './scene.ts';
@@ -403,7 +403,7 @@ export class SceneProps {
     const local = mat4.fromTRS(mesh.offset ?? ZERO, IDENTITY_Q, { x: s, y: s, z: s });
     // Every level of detail gets every instance; the cull draws one
     // level per instance from the ranges the levels tile.
-    const ranges = lodRanges(model);
+    const parts = partsByRange(model);
     // The model's sphere, in its own space: one per instance, for every part and level.
     const { min, max } = model.bounds;
     const centre = { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2, z: (min.z + max.z) / 2 };
@@ -413,14 +413,12 @@ export class SceneProps {
       mat4.multiply(base, local, base);
       const at = mat4.transformPoint(base, centre);
       const sphere = { x: at.x, y: at.y, z: at.z, radius: radius * scale * s };
-      model.lods.forEach((level, i) => {
-        for (const part of level.parts) {
-          batchFor(part.geometry, part.material, ranges[i]).push({
-            model: mat4.multiply(base, part.matrix), material: part.material, sphere,
-            color: WHITE, metallic: 1, roughness: 1, emissive: mesh.emissive ?? 0, castShadow
-          });
-        }
-      });
+      for (const { part, range } of parts) {
+        batchFor(part.geometry, part.material, range).push({
+          model: mat4.multiply(base, part.matrix), material: part.material, sphere,
+          color: WHITE, metallic: 1, roughness: 1, emissive: mesh.emissive ?? 0, castShadow
+        });
+      }
     }
   }
 
@@ -576,16 +574,42 @@ function lodRanges(model: Model): Array<[number, number]> {
   return model.lods.map((level, i) => [level.coverage, i === 0 ? Infinity : model.lods[i - 1]!.coverage]);
 }
 
+/**
+ * Each part with the coverage it draws over. A part the next level shares
+ * (the compiler keeps a mesh it could not thin as one mesh for both) widens
+ * its range rather than drawing twice in one level's and not in the other's.
+ */
+function partsByRange(model: Model): Array<{ part: ModelPart; range: [number, number] }> {
+  const ranges = lodRanges(model);
+  const out: Array<{ part: ModelPart; range: [number, number] }> = [];
+  let previous: typeof out = [];
+  model.lods.forEach((level, i) => {
+    const current: typeof out = [];
+    for (const part of level.parts) {
+      const same = previous.find(({ part: other }) => other.geometry === part.geometry && other.material === part.material && other.matrix.every((v, k) => v === part.matrix[k]));
+      if (same) { same.range[0] = ranges[i]![0]; current.push(same); continue; }
+      const entry = { part, range: [...ranges[i]!] as [number, number] };
+      out.push(entry);
+      current.push(entry);
+    }
+    previous = current;
+  });
+  return out;
+}
+
 /** A set of batches under construction, one per geometry and material, and the list of them in the order they were made. */
 function batchSet(): { batches: () => StaticBatch[]; batchFor: BatchFor } {
-  const byGeometry = new Map<Geometry3D, Map<Material3D | null, StaticBatch>>();
+  const byGeometry = new Map<Geometry3D, Map<Material3D | null, Map<string, StaticBatch>>>();
   return {
-    batches: () => [...byGeometry.values()].flatMap((byMaterial) => [...byMaterial.values()]),
+    batches: () => [...byGeometry.values()].flatMap((byMaterial) => [...byMaterial.values()].flatMap((byRange) => [...byRange.values()])),
     batchFor(geometry, material, lod = null) {
       let byMaterial = byGeometry.get(geometry);
       if (!byMaterial) byGeometry.set(geometry, byMaterial = new Map());
-      let batch = byMaterial.get(material);
-      if (!batch) byMaterial.set(material, batch = new StaticBatch(geometry, material, 64, lod));
+      const key = lod ? `${lod[0]}:${lod[1]}` : '';
+      let byRange = byMaterial.get(material);
+      if (!byRange) byMaterial.set(material, byRange = new Map());
+      let batch = byRange.get(key);
+      if (!batch) byRange.set(key, batch = new StaticBatch(geometry, material, 64, lod));
       return batch;
     }
   };

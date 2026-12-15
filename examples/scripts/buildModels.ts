@@ -31,7 +31,7 @@ import { resolve } from 'node:path';
 import { availableParallelism, totalmem } from 'node:os';
 import { encodeImages } from 'm2d-editor-host/pipeline/ktx2Pool.ts';
 import { ASSETS, PIECES, HDRIS, TEXTURES, TEXTURE_MAPS, TEXTURE_DIR, fetchAsset, fetchHDRI, fetchTexture, texturePath, textureSourcePath, HDRI_DIR } from './fetchPolyHaven.ts';
-import { OUT_DIR, FORMAT, QUALITY, sourceOf, outputsOf, type QualitySet } from './compileModel.ts';
+import { OUT_DIR, FORMAT, QUALITY, PACK_MODELS, sourceOf, outputsOf, type QualitySet } from './compileModel.ts';
 
 const args = process.argv.slice(2);
 const missingOnly = args.includes('--missing');
@@ -85,7 +85,7 @@ const SCENES_DIR = resolve(import.meta.dirname, '..', 'src', 'yard', 'scenes');
 for (const file of readdirSync(SCENES_DIR).filter((f) => f.endsWith('.json'))) {
   for (const [, id] of readFileSync(resolve(SCENES_DIR, file), 'utf8').matchAll(/models\/ph\/([\w-]+)\.glb/g)) named.add(id!);
 }
-const wanted = (ids.length ? ids.filter((id) => !(id in HDRIS) && !(id in TEXTURES)) : [...Object.keys(ASSETS), ...Object.keys(PIECES)].filter((id) => named.has(id)))
+const wanted = (ids.length ? ids.filter((id) => !(id in HDRIS) && !(id in TEXTURES)) : [...Object.keys(ASSETS), ...Object.keys(PIECES), ...Object.keys(PACK_MODELS)].filter((id) => named.has(id)))
   .filter((id) => !missingOnly || stale || unbuilt(id));
 /** The sources to download, each once however many pieces come out of it. */
 const sources = [...new Set(wanted.map(sourceOf))];
@@ -190,6 +190,15 @@ if (!wanted.length) {
   })();
 
   await pool(sources, DOWNLOADS, async (source) => {
+    const yields = wanted.filter((id) => sourceOf(id) === source);
+    // A pack is committed (see trimPacks.ts): nothing to fetch.
+    if (source.startsWith('lolipop:')) {
+      console.log(`  in repo   ${source}`);
+      ready.push(...yields);
+      downloadsLeft -= yields.length;
+      kick();
+      return;
+    }
     const t0 = Date.now();
     const { bytes, name, fetched } = await fetchAsset(source, ASSETS[source] ?? '2k');
     console.log(`  ${fetched ? 'fetched   ' : 'on disk   '}${source} (${name}, ${(bytes / 1e6).toFixed(0)} MB${fetched ? `, ${seconds(Date.now() - t0)}` : ''})`);

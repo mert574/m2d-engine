@@ -290,7 +290,7 @@ describe('a 3D switch', () => {
   it('is tested for every switch the backend has', () => {
     const { renderer } = yard();
     expect(renderer.switches.map(({ name }) => name).sort())
-      .toEqual([...CASES, ...SHADER_CASES, ...TARGET_CASES].map(({ name }) => name).concat('environment rebakes', 'draw skipping').sort());
+      .toEqual([...CASES, ...SHADER_CASES, ...TARGET_CASES].map(({ name }) => name).concat('environment rebakes', 'draw skipping', 'shadow detail', 'level fade').sort());
   });
 
   /** Switches that rebuild the main pass's targets, and what shows they are gone. */
@@ -301,6 +301,27 @@ describe('a 3D switch', () => {
     // Motion blur reads it, and goes with it.
     { name: 'velocity', gone: (_, off, on) => expect(off.drawCalls).toBeLessThan(on.drawCalls) }
   ];
+
+  it('the player\'s multisampling and the velocity that TAA and motion blur read reshape the main pass', () => {
+    const { renderer, draw } = yard();
+    const reshaped = (frame: { counters: Record<string, number> }) => (frame.counters['draw lists recorded: targets changed'] ?? 0) > 0;
+    draw();
+    expect(renderer.views[0]!.colorTextures).not.toEqual([]);
+    renderer.effects.msaa = false;
+    expect(reshaped(draw())).toBe(true);
+    expect(renderer.views[0]!.colorTextures).toEqual([]);
+    renderer.effects.msaa = true;
+    expect(reshaped(draw())).toBe(true);
+    expect(renderer.views[0]!.colorTextures).not.toEqual([]);
+
+    renderer.effects.taa = false;
+    expect(reshaped(draw()), 'motion blur still reads velocity').toBe(false);
+    renderer.effects.motionBlur = false;
+    expect(reshaped(draw()), 'nothing reads velocity').toBe(true);
+    expect(reshaped(draw())).toBe(false);
+    renderer.effects.taa = true;
+    expect(reshaped(draw()), 'TAA reads velocity again').toBe(true);
+  });
 
   for (const { name, gone } of TARGET_CASES) {
     it(`${name}: goes off and on again in a running frame with no validation error, and the frame after matches the one before`, async () => {
@@ -460,8 +481,30 @@ describe('the engine\'s switches', () => {
     }
     expect(flat.renderSwitches.some(({ cvar }) => !cvar.startsWith('r_dbg_'))).toBe(false);
     expect(deep.renderSwitches.filter(({ cvar }) => !cvar.startsWith('r_dbg_')).map(({ cvar }) => cvar))
-      .toEqual(['r_taa', 'r_ao', 'r_dof', 'r_motionblur', 'r_autoexposure', 'r_bloom']);
+      .toEqual(['r_taa', 'r_ao', 'r_dof', 'r_motionblur', 'r_autoexposure', 'r_bloom', 'r_msaa']);
     expect(flat.renderSwitches.find(({ cvar }) => cvar === 'r_dbg_lights')!.takes).toEqual(['r_dbg_light_shadows']);
+  });
+
+  it('r_framepacing asks for the next frame only once the GPU has finished the last, and off at once', async () => {
+    const game = await play(3);
+    game.running = true;
+    const requested = vi.fn(() => 0);
+    const before = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = requested;
+    try {
+      expect(game.cvars.get('r_framepacing')).toBe(true);
+      frame(game);
+      // The Radeon's stutter: frames queued behind a slow GPU came out in bursts.
+      expect(requested).not.toHaveBeenCalled();
+      await (game.renderer as WebGPURenderer).device!.queue.onSubmittedWorkDone();
+      await vi.waitFor(() => expect(requested).toHaveBeenCalledTimes(1));
+
+      game.cvars.set('r_framepacing', false, { save: false });
+      frame(game);
+      expect(requested).toHaveBeenCalledTimes(2);
+    } finally {
+      globalThis.requestAnimationFrame = before;
+    }
   });
 
   it('a renderer\'s switch, set through its cvar', async () => {

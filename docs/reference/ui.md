@@ -386,7 +386,7 @@ A steppable row keeps faint chevrons either side of its value; they brighten wit
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `expanded` | `false` | Collapsed is a pill with frame rate and frame time, the median of the last 30 frames' true lengths; expanded adds the worst of the last 120, primitives, draw calls, per-call ratio, state changes, sprites, text, shapes and the world's GPU time |
-| `graph` | `true` | Draw the frame-time trace when expanded |
+| `graph` | `true` | When expanded, a bar for each of the last 120 frames' true lengths, from one frame's start to the next, against a fixed 100 ms scale with lines at 60 and 30 fps, coloured as the frame rate is. A frame rate averaged over a second hides a stutter (a 90 ms gap beside a 5 ms frame); the bars show it |
 | `visible` | `true` | |
 
 `toggle()` switches between the two sizes, and so does **F3** (the `performanceStatsHotkey` engine option; `null` binds no key). **Shift+F3** opens the [profiler's overlay](./profiler#the-overlay) instead. The engine consumes that press, which also stops the browser opening its find bar. It lives in `game.ui.debug` as `game.stats`, above every screen and outside the scene's container, so switching scenes neither clears it nor hit-tests it. The frame rate is coloured against `$color.debug.good`, `warn` and `bad`. The engine adds one at the bottom-left unless the `performanceStats` engine option is `false`.

@@ -316,7 +316,7 @@ Hedgerow Court's two are also lightly colour-graded (the lawn warmed, the hedge 
 - Rigged Simple — © 2017 Cesium, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode), from the [Khronos glTF Sample Assets](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/RiggedSimple). Used as-is as a test fixture in `packages/engine/test/fixtures/models/`.
 ## Poly Haven models (CC0)
 
-The lot's trees, ground cover, rocks, street and garden furniture, depot stock, the shutters and lamps on its buildings, fences and ruin are photoscanned and modelled assets from [Poly Haven](https://polyhaven.com), all [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Fetched by `examples/scripts/fetchPolyHaven.ts` and compiled by `examples/scripts/compileModel.ts` into `examples/src/yard/models/ph/` as levels of detail with resized, re-encoded textures; some are single pieces cut from a modular kit (a fence panel, one pole, one bench, one shutter, the fort's tower). The compiled files are derived works of the sources below and carry the same CC0 dedication.
+The lot's dead trees and stumps, ground cover, rocks, street and garden furniture, depot stock, the shutters and lamps on its buildings, fences and ruin are photoscanned and modelled assets from [Poly Haven](https://polyhaven.com), all [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Fetched by `examples/scripts/fetchPolyHaven.ts` and compiled by `examples/scripts/compileModel.ts` into `examples/src/yard/models/ph/` as levels of detail with resized, re-encoded textures; some are single pieces cut from a modular kit (a fence panel, one pole, one bench, one shutter, the fort's tower). The compiled files are derived works of the sources below and carry the same CC0 dedication.
 
 | Asset | Name | Authors |
 | --- | --- | --- |
@@ -391,6 +391,16 @@ The lot's trees, ground cover, rocks, street and garden furniture, depot stock, 
 | [wooden_crate_02](https://polyhaven.com/a/wooden_crate_02) | Wooden Crate 02 | James Ray Cock, Jurita Burger |
 | [wooden_ladder](https://polyhaven.com/a/wooden_ladder) | Wooden Ladder | Miroslav Turura |
 | [wooden_picnic_table](https://polyhaven.com/a/wooden_picnic_table) | Wooden Picnic Table | Ulan Cabanilla |
+
+## LOLIPOP trees and bushes (CC BY 4.0)
+
+The lot's oaks, pines and bushes are from packs by [LOLIPOP](https://sketchfab.com/lolipop_1707) on Sketchfab, licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Trimmed by `examples/scripts/trimPacks.ts` to the trees and bushes the lot uses, with their textures resized and stored as WebP, into `examples/sources/lolipop/`, which is committed; compiled from there by `examples/scripts/compileModel.ts` into `examples/src/yard/models/ph/`, one model per tree, keeping the packs' own levels of detail and billboards. The trimmed and compiled files are adaptations of the packs, under the same licence.
+
+| Pack | Author | License | Source |
+| --- | --- | --- | --- |
+| Oak trees pack (17var, LODs, seasons, gameready) | LOLIPOP | CC BY 4.0 | https://sketchfab.com/3d-models/oak-trees-pack-17var-lods-seasons-gameready-a5e4e64f9f1d4089bdcc6170a9333393 |
+| Pine trees pack (lowpoly, game ready, LODs) | LOLIPOP | CC BY 4.0 | https://sketchfab.com/3d-models/pine-trees-pack-lowpoly-game-ready-lods-e1e9c07b8e2e445c943fec660beefba2 |
+| Bush models pack (gameready, LODs) | LOLIPOP | CC BY 4.0 | https://sketchfab.com/3d-models/bush-models-pack-gameready-lods-f2d9ffd3e6a94cf0b9464ccd66a4c2f8 |
 
 ## Poly Haven textures (CC0)
 

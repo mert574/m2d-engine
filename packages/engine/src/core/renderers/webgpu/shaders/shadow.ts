@@ -25,7 +25,7 @@ fn vs(
   @location(3) jointIndices: vec4u,
   @location(4) jointWeights: vec4f` : ''}
 ) -> ShadowOut {
-  let inst = instances[remap[instanceIndex]];
+  let inst = instances[remap[instanceIndex] & REMAP_INDEX];
   ${skinned
     ? 'let local = skinMatrix(inst, jointIndices, jointWeights) * vec4f(position, 1.0);'
     // Morphed in the shadow too, or the shape would cast its unmorphed self.

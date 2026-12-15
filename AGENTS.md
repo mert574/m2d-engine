@@ -98,6 +98,7 @@ that covers it in the same change, following
 | `projects/scripting/scripting.md` | Planned: attaching a script to an object or event from the editor. |
 | `projects/profiler/profiler.md` | Under way, milestones 1 to 6 of 7 done and milestone 7's fixes in progress: a frame profiler for 2D and 3D, and the fixes it finds, with a benchmark that compares commits, switches that price each rendering feature and GPU time per pass; its decisions, invariants and seven milestones. |
 | `projects/upscaling/upscaling.md` | Planned: rendering below the output size and upscaling temporally. |
+| `projects/light-baking/light-baking.md` | Planned: lightmaps baked once by a path tracer for a 3D scene's static surfaces, with probes for props and moving things; what engines do today, what the lot's day cycle and instanced props cost it, and the ready-made parts (glTF Transform's `unwrap`, Cycles headless). |
 | `projects/asset-caching/asset-caching.md` | Planned: content-hashed asset URLs and a service worker that serves them from cache. |
 | `projects/asset-import/asset-import.md` | Planned: bringing 3D models and 2D art into a project; which importer for each format. |
 

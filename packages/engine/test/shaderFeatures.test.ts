@@ -39,8 +39,8 @@ const SHADERS: Array<[shader: string, source: string, features: Record<string, s
     bloom: 'texture(u_bloom', distortion: 'u_distortion * r2', glitch: 'u_glitch > 0.0', chromatic_aberration: 'u_chromatic > 0.0',
     grade: 'u_gradeAmount > 0.0', scanlines: 'u_scanlines > 0.0', grain: 'u_grain > 0.0', vignette: 'u_vignette *', flash: 'u_flashColor, u_flashStrength'
   }],
-  ['3D mesh', MESH_SHADER, { alpha_test: '{ discard; }', normal_maps: 'textureSampleBias(normalTexture', reflections: 'textureSampleLevel(prefilteredMap' }],
-  ['3D skinned mesh', MESH_SKINNED_SHADER, { alpha_test: '{ discard; }', normal_maps: 'textureSampleBias(normalTexture', reflections: 'textureSampleLevel(prefilteredMap' }],
+  ['3D mesh', MESH_SHADER, { alpha_test: 'covered < material.factors.w', dither: 'levelFade(in.fade', normal_maps: 'textureSampleBias(normalTexture', reflections: 'textureSampleLevel(prefilteredMap' }],
+  ['3D skinned mesh', MESH_SKINNED_SHADER, { alpha_test: 'covered < material.factors.w', dither: 'levelFade(in.fade', normal_maps: 'textureSampleBias(normalTexture', reflections: 'textureSampleLevel(prefilteredMap' }],
   ['3D resolve', RESOLVE_SHADER, { fog: 'exp(-frame.fog.w * distance)' }],
   ['3D composite', COMPOSITE_SHADER, { film: 'frame.post[2].y' }]
 ];

@@ -35,6 +35,7 @@ Scoped 17 Nov 2026; each item's project under `knowledge-base/projects/` holds i
 | **Temporal upscaling**: render below the output size and upscale with the FSR 3 series, vendoring `@pmndrs/upscaler`'s WGSL passes (MIT) in place of the TAA stage. No frame generation: the browser gives no present-timing control | `projects/upscaling` | None |
 | **Asset caching**: every asset under a content-hashed URL from the manifest, and a service worker serving them cache-first from Cache Storage, pruned when a build stops naming them | `projects/asset-caching` | None |
 | **Asset import**: 3D models into glTF for the existing compiler (obj2gltf, assimp through WebAssembly, Blender when installed), and 2D art from Aseprite, PSD and packer JSON | `projects/asset-import` | Decide grid repacking or per-frame rectangles for sprite sheets |
+| **Light baking**: precomputed lighting for a 3D scene's static surfaces, baked once in the editor by a path tracer (Cycles, headless) into lightmaps over texture layouts the compiler generates (`unwrap`, xatlas), with light probes for props and moving things | `projects/light-baking` | How many day states to bake, and where bakes live |
 | **iOS**: on the latest iPhone the main menu draws and every game is black, on every renderer | To be named by the investigation | Investigation |
 
 ## Perspectives

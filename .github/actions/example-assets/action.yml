@@ -1,9 +1,9 @@
 name: Build example assets
 description: >
   Restores the examples' built assets from the cache and builds whatever is
-  missing. The sprites, dev textures and the lot's Poly Haven models are
-  fetched and compiled, never committed, so the tests and the site build
-  need this step first.
+  missing. The sprites, dev textures and the lot's models are fetched (or,
+  for LOLIPOP's trees, read from `examples/sources/`) and compiled, never
+  committed, so the tests and the site build need this step first.
 
 runs:
   using: composite
@@ -30,7 +30,7 @@ runs:
       uses: actions/cache/restore@v4
       with:
         path: ${{ env.BUILT_ASSETS }}
-        key: example-assets-${{ runner.os }}-${{ hashFiles('examples/scripts/**', 'packages/editor-host/src/pipeline/**', 'examples/src/*/scenes/*.json', 'examples/src/*/m2d.project.json', 'package-lock.json') }}
+        key: example-assets-${{ runner.os }}-${{ hashFiles('examples/scripts/**', 'examples/sources/**', 'packages/editor-host/src/pipeline/**', 'examples/src/*/scenes/*.json', 'examples/src/*/m2d.project.json', 'package-lock.json') }}
         restore-keys: |
           example-assets-${{ runner.os }}-
 
