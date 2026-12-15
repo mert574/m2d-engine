@@ -11,7 +11,7 @@ export type ShadowKind = typeof SHADOW_KINDS[number];
  * within its reach, the GPU refused a frame, or a switch changed the main
  * pass's targets.
  */
-export const RECORD_REASONS = ['new pass', 'groups changed', 'bindings changed', 'reach changed', 'frame discarded', 'targets changed'] as const;
+export const RECORD_REASONS = ['new pass', 'groups changed', 'bindings changed', 'skipped groups changed', 'frame discarded', 'targets changed'] as const;
 export type RecordReason = typeof RECORD_REASONS[number];
 
 /** What the WebGPU renderer tells the profiler. */

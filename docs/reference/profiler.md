@@ -166,7 +166,7 @@ A draw that changes several things is put down to the first that applies, in the
 
 | 3D counter | Counts |
 | --- | --- |
-| `draw lists recorded: <reason>` | Passes whose draws were encoded again instead of replayed. The reason is `new pass`, `groups changed` (a geometry, material or level of detail came or went), `bindings changed` (a buffer or shadow map was replaced), `reach changed` (other groups came near a light), `frame discarded` (the GPU refused the last frame) or `targets changed` (a [switch](#switches) rebuilt the main pass) |
+| `draw lists recorded: <reason>` | Passes whose draws were encoded again instead of replayed. The reason is `new pass`, `groups changed` (a geometry, material or level of detail came or went), `bindings changed` (a buffer or shadow map was replaced), `skipped groups changed` (a pass's camera or light came to see other groups), `frame discarded` (the GPU refused the last frame) or `targets changed` (a [switch](#switches) rebuilt the main pass) |
 | `sun shadow passes`, `spot shadow passes` | Shadow maps drawn |
 | `point shadow passes` | Faces of point light shadow cubes redrawn. A lamp with nothing moving near it redraws none |
 | `environment bakes` | Times the sky's light was computed again |
@@ -277,6 +277,7 @@ r_dbg_bloom 1
 | `r_dbg_msaa` | 3D | 4x multisampling of the main pass: it draws one sample a pixel, straight into the post stack's targets |
 | `r_dbg_normal_depth` | 3D | The main pass's normal and depth target. Ambient occlusion, depth of field and fog go with it |
 | `r_dbg_velocity` | 3D | The main pass's velocity target. Temporal anti-aliasing and motion blur go with it |
+| `r_dbg_draw_skipping` | 3D | Leaving out the draws the GPU's cull will leave empty. Each group's instances are binned into 32 m cells, and a pass skips a group none of whose cells is at its level of detail, inside its frustum and, for a shadow map, casting. Off issues every group in every pass, as the renderer did before |
 | `r_dbg_sky` | 3D | The sky behind the meshes |
 | `r_dbg_opaque_meshes` | 3D | Opaque meshes in the main pass. Their shadows stay |
 | `r_dbg_transparent_meshes` | 3D | Blended meshes in the main pass. Their shadows stay |

@@ -65,7 +65,7 @@ Seven milestones, each a layer on the ones before it (owner, 14 Dec 2026; the ru
 | **4. Price each feature** | 11 Pass switches; 12 Automatic costs | What each rendering feature costs | Done |
 | **5. Everyday tools** | 13 Overlay; 14 Export and the MCP tool | A tool anyone can open when a game feels slow | Done |
 | **6. Full coverage** | 15 Shader switches; 16 Render target switches; 17 GPU memory; 18 The server | Everything can be switched off and measured | Done |
-| **7. Fix what was found** | One phase per backlog item, largest first | The examples faster, each fix measured on the RTX 5080 and the integrated Radeon (and the M1 Max when at hand) against the commit before it | Not started |
+| **7. Fix what was found** | A baseline, then one phase per backlog item in four tracks (below) | The examples faster, each fix measured on the RTX 5080 and the integrated Radeon (and the M1 Max when at hand) against the commit before it | Not started |
 
 **Checkpoint after milestone 3.** The investigation decides which fixes to make and which phase of milestone 6 comes first. It does not change the order of the layers.
 
@@ -262,6 +262,43 @@ Planned work that comes last because the rest is useful without it (owner, 14 De
 
 **A CI workflow was phase 19, and is dropped** (owner, 15 Dec 2026). Comparing on every push costs more than it catches here. The benchmark and `--compare` are run by hand when a milestone closes.
 
+### Milestone 7: fix what was found
+
+The [backlog](#backlog) is the list. Each item is a phase: its own commit, with the owner's approval. A finding is not fixed until a number shows it.
+
+**How each phase runs.**
+
+1. **Reproduce.** Measure the item on the scene and GPU where it is largest, with `npm run bench -- <scene> --out` (and `--costs` where a switch prices it). That run is the "before".
+2. **Name the cause.** Write the hypotheses down first, each with the number it predicts. Then narrow with what the profiler gives: switches and `prof_costs`, a picked frame in the overlay, a capture opened in Perfetto, `prof_memory`, and the server's `tick late`. Where the recorder cannot see (the driver, the compositor, a timer), record Chrome's own trace with its GPU categories over CDP. A cause is named when a change made only to test it moves the number by about what it predicted. Lining up with the number is not enough.
+3. **Fix at the right level.** The engine fixes what any game would meet; the example fixes only what is its own. Add a test that fails without the fix, and update the docs page that covers it.
+4. **Measure the fix.** `npm run bench -- --compare <before> <after>` on the RTX 5080 and the integrated Radeon (and the M1 Max when at hand). A gain counts only beyond the noise. Record the numbers, and record a failed attempt with why, so nobody tries it again.
+5. **New findings join the backlog**, and the order is checked again.
+
+**Phase 0: the baseline.** Every bench scene, with `--costs`, on both GPUs at the commit milestone 7 starts from. Each fix compares against the commit before it; the baseline says what the whole milestone gained.
+
+**Four tracks.** Items that touch the same files are one track, done in order. Tracks touch different files.
+
+| Track | Phases, in order | Files |
+| --- | --- | --- |
+| **3D renderer** | The Windows frame gap first, because it decides whether 3D frame times from Windows can be trusted. Then the lot's shadows; its opaque meshes and its point and spot lights; MSAA and velocity by quality level; the `instances` and `remap` buffers; shadow maps on demand | `webgpuRenderer.ts`, `renderers/shadows.ts`, `webgpu/` |
+| **Surface textures** | Encode the scenes' surface sets to KTX2, as the models' textures are: the pipeline encodes them, the scene loads `.ktx2` through the decoder glTF uses, the lot points at them. Then trace the 2048 image | `editor-host/src/pipeline/`, `examples/scripts/`, the scene's texture loading in `core/scene.ts`, the yard's scenes |
+| **2D** | The showcase's draw hooks; drop shadow targets sized to the shape; the facility's entity sort | `examples/src/showcase/`, `renderers/webgl/`, the 2D draw list |
+| **Small and server** | The server's late ticks (Windows only: no macOS or Linux machine is at hand); `game.destroy()` twice; the overlay's GPU span in a foreground Chrome | `server/src/matchWorker.ts`, `core/m2d.ts`, `ui/profilerOverlay.ts` |
+
+The cost hint in the settings menu stays deferred until the owner asks.
+
+**What can run in parallel.** Code can be written in parallel; GPU timings cannot. Two sessions benchmarking at once disturb each other's numbers, and the integrated Radeon shares the CPU and memory with everything else.
+
+- **This session takes the 3D renderer track.** It is the largest gain, and it is all GPU timing. It also owns the benchmark: every "before" and "after" in step 4, from any track, runs here, one at a time, on a quiet machine.
+- **Surface textures runs beside it.** Its result is bytes, which load does not change; its file loads are counted, not timed. It keeps the rule of one model build at a time, and caps its encode threads.
+- **Small and server runs beside it.** The server's lateness (9 ms) is far above load noise, and the other two items are a test and one check.
+- **2D starts once the 3D track's measuring is done**, or runs beside it while its steps 1 to 3 need only CPU zone times read in a quiet moment. Its final numbers wait for the benchmark queue either way.
+- **Each parallel session works in its own worktree and branch.** It commits each phase with the owner's approval and merges into `profiler`. Two edges are shared: `core/scene.ts`, where surface textures meets the 2D draw list (whichever lands second rebases), and the backlog, where each session adds only its own entries.
+
+**Done when:** every backlog item above the cost hint is fixed and measured, or recorded as not worth fixing with the number that says so. There is no frame-rate target to stop at: while a bottleneck shows a gain, it is fixed (owner, 15 Dec 2026). The floor is 30 fps for the lot on the integrated Radeon; below that the milestone is not done.
+
+**Work pragmatically** (owner, 15 Dec 2026): long jobs run in the background while other work goes on, and independent ones run together, unless they are GPU timings, which share the machine.
+
 ### Open questions
 
 | Question | Settled in |
@@ -281,7 +318,11 @@ Milestone 7's list: what is left to gain, largest first where there is a number 
 - **The profiler overlay's GPU span read 15.8 ms in the keep** (phase 18, the app's browser pane, maybe in the background). Not yet checked in a foreground Chrome; if it holds, the panel's text and rectangles cost far more than they should.
 - **The lot's 4x MSAA: 4.6 ms of the Radeon's frame**, its velocity target 2.0 ms (phase 16). Neither is a millisecond on the RTX 5080. The Radeon's quality level could draw one sample.
 - **The lot's shadows: 31 ms of the Radeon's frame**, the largest cost measured, then its opaque meshes (25 ms) and its point and spot lights (14 ms). The integrated Radeon plays the lot at 16 frames a second; these three are where it gets playable.
-- **On Windows the 3D frame is 3 to 20 ms more than CPU and GPU together** (yard, lot; the most on the integrated Radeon, where it grows with the GPU time). Phase 12 narrows it to shadow work: turning off `r_shadows` or the point and spot lights (which takes their shadows) saves about twice the GPU time it measures, and nothing else does. So the shadow passes are likely timed short, or do work outside their spans. Settle it before trusting a 3D `frame` from Windows.
+- **Lot on the Radeon is still 57 ms a frame, 44.7 of it GPU** (after milestone 7's draw skipping): the main pass about 25 ms and the sun's cascades about 14. The opaque meshes cost 25 ms of GPU while the whole resolution costs 9.5, so the main pass pays per triangle or per vertex more than per pixel. Next on the 3D track.
+- **The lot redraws four point shadow faces every frame**, though its lamps and props stand still: something in range counts as moved or skinned (`castersNear`'s `dirty`). About 2 ms of the Radeon's GPU.
+- **Skipping empty draws costs the lot 1.1 ms of CPU a frame** (`#hideEmptyGroups`, about 8,000 blocks and 7,000 cells). Caching the blocks' verdicts while the camera and lights hold still, or a coarser first level, would take most of it back.
+- **Yard's frame on Windows is 3.4 ms more than CPU and GPU together** with only 146 draws, about the same at 320x180: a floor that is neither draws nor pixels. Chrome's trace over CDP (`gpu`, `gpu.dawn`) would say where.
+- **Dawn's work in Chrome's GPU process is invisible to the recorder**: it is neither the page's CPU nor inside a timestamp. It was 6 ms of the lot's frame on the RTX 5080. Only Chrome's trace shows it; the bench's `frame` against `CPU` plus `GPU` is the hint.
 - **Drop shadows of shapes and sprites, and of labels whose transform scales them,** still clear and blur targets the size of the screen. Targets the size of the shape would do. Thirteen label shadows cost circuit 5 ms before labels kept their own.
 - **`sort entities` in the facility: 0.37 ms of CPU**, the 2D list copied and sorted every frame.
 - Milestone 4's switches price every other feature, which says what is next.
@@ -578,3 +619,33 @@ Related: [[3d]]
 - **The keep's dev server turns it on with `M2D_SERVER_DEBUG=1`**; seen in a real browser with the keep online.
 
 Related: [[networking]]
+
+### Milestone 7, the Windows frame gap: empty draws (15 Dec 2026)
+
+**Before** (baseline, `89a6d49`): the lot 12.3 ms a frame on the RTX 5080 with 2.2 ms CPU and 1.4 ms GPU; 71.2 ms on the Radeon with 47.3 ms GPU.
+
+**The cause, narrowed:**
+
+- **Depth decompression between passes: wrong.** GPU spans with their starts showed the passes back to back (1.4 ms of gaps on the Radeon, not 22).
+- **Presentation: wrong.** The lot at 320x180 took the same 12.4 ms on the RTX.
+- **Uploads: wrong.** 260 KB a frame.
+- **Dawn validating indirect draws: no measurable change** with `--enable-dawn-features=skip_validation`.
+- **Named by Chrome's trace** (CDP, categories `gpu`, `gpu.dawn`): Chrome's GPU main thread was busy 60% of the time, 5.7 ms a frame of it in `Queue::Submit`. Dawn's D3D12 backend replays a render bundle command by command, so every draw costs at every submit.
+- **The draws:** the lot issued 7,366 a frame, every group (1,137) in every pass (8), each an indirect draw whatever the cull left in it. Reading the indirect arguments back showed 1,226 of 9,096 with any instance: 87% empty. The feature costs fit about 0.85 µs a draw: shadows off saved 4.5 ms for about 5,000 draws, the lights 2.65 ms for about 3,200.
+
+**The fix:** a pass leaves out a group the cull will leave empty, judged by the cull's own tests (level of detail from the camera, the pass's frustum, casting for a shadow map), on the group's instances binned into 32 m cells under 128 m blocks. A batch's cells are kept until its version changes. Group-wide bounds alone took only 1,000 draws off, since a model's instances spread over the whole lot. The bundles record again when a pass's skipped set changes (the record reason is now `skipped groups changed`). Switch `r_dbg_draw_skipping`.
+
+- **Checked against the GPU:** the readback showed 1,315 draws issued for 1,226 filled, and none filled was skipped, in the lot and the yard.
+- **CPU:** the first version cost 3.8 ms (75,000 16 m cells, array destructuring in the loop); blocks, 32 m cells and a loop without allocation brought it to 1.1 ms.
+
+**After:**
+
+| | Lot frame | Lot CPU | Lot GPU |
+| --- | --- | --- | --- |
+| RTX 5080 | 12.3 → 9.1 ms | 2.2 → 3.3 ms | 1.4 → 1.4 ms |
+| Radeon | 71.2 → 57.2 ms | 2.5 → 3.3 ms | 47.3 → 44.7 ms |
+
+The yard did not move (146 draws). The lot on the Radeon is still under the 30 fps floor: its GPU time is the main pass and the cascades themselves (backlog).
+
+**Tests:** `renderSwitches.test.ts` draws boxes at two levels of detail on either side of a boundary, one behind the camera and one across the frustum's edge, and asks for fewer draws and the same pixels with the switch on. Making the frustum test ignore the radius, the level of detail 20% too eager at either bound, or the casting flag inverted each fails it. The tests that count draws to see which passes are planned (cube faces cached, four cascades, a light's reach, a level of detail past the shadows) now turn the switch off, as they test the plan, not the skip.
+

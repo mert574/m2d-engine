@@ -76,6 +76,15 @@ function quiet(renderer: WebGPURenderer) {
   return renderer;
 }
 
+/**
+ * Every group drawn in every pass the plan issues, as before draws were
+ * skipped: for a test that counts draws to see which passes there are.
+ */
+function everyDraw(renderer: WebGPURenderer) {
+  renderer.switches.find(({ name }) => name === 'draw skipping')!.on = false;
+  return renderer;
+}
+
 /** Draw a frame someone wants the GPU's numbers of. */
 function renderMeasured(renderer: WebGPURenderer, frame: Frame3D) {
   renderer.gpuAskers.add({ wantsGpuTimes: true });
@@ -810,7 +819,7 @@ describe('lighting', () => {
 
   it('keeps a still cube: the six faces draw once, not per frame', async () => {
     const W = 96, H = 72;
-    const renderer = make(W, H);
+    const renderer = everyDraw(make(W, H));
     renderer.setShadowQuality('high');
     const camera = cameraAt(W, H, { x: 0, y: 7, z: 7 });
     const build = (boxX: number) => scene(renderer, camera, (f) => {
@@ -863,7 +872,7 @@ describe('lighting', () => {
 
   it('shadow quality off draws no shadow passes, high draws four cascades', async () => {
     const W = 64, H = 48;
-    const renderer = make(W, H);
+    const renderer = everyDraw(make(W, H));
     const camera = cameraAt(W, H);
     renderer.setShadowQuality('off');
     renderer.render(yardFrame(renderer, camera));
@@ -1231,7 +1240,7 @@ describe('shadow pass draws', () => {
   it('does not issue a shadow draw for a level of detail that only starts beyond the shadows', async () => {
     const W = 64, H = 48;
     const canvas = canvasInDocument(W, H);
-    const renderer = quiet(new WebGPURenderer());
+    const renderer = everyDraw(quiet(new WebGPURenderer()));
     renderer.init(canvas, { width: W, height: H });
     cleanup.push(() => renderer.destroy());
     const camera = cameraAt(W, H);
@@ -1253,6 +1262,9 @@ describe('shadow pass draws', () => {
     // Only below 1% coverage: a 1 m sphere that far is hundreds of metres out, past any cascade.
     const distant = draws((f) => f.add(far, { position: { x: 1, y: 0.5, z: 0 }, scale: { x: 1, y: 1, z: 1 }, color: [1, 1, 1], lod: [0, 0.01] }));
     expect(distant - base, 'the main pass only').toBe(1);
+    // Skipping draws sees that no instance is at that level of detail, and leaves the main pass's draw out too.
+    renderer.switches.find(({ name }) => name === 'draw skipping')!.on = true;
+    expect(draws((f) => f.add(far, { position: { x: 1, y: 0.5, z: 0 }, scale: { x: 1, y: 1, z: 1 }, color: [1, 1, 1], lod: [0, 0.01] })) - draws(), 'no pass').toBe(0);
   });
 
   it('does not draw a group into a light\'s shadow when it stands outside the light\'s reach', async () => {
@@ -1261,7 +1273,7 @@ describe('shadow pass draws', () => {
     // A fresh renderer each time, so every cube face is drawn on its first frame.
     const draws = (x: number | null) => {
       const canvas = canvasInDocument(W, H);
-      const renderer = quiet(new WebGPURenderer());
+      const renderer = everyDraw(quiet(new WebGPURenderer()));
       renderer.init(canvas, { width: W, height: H });
       cleanup.push(() => renderer.destroy());
       const camera = cameraAt(W, H);

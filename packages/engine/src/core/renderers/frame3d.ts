@@ -465,6 +465,8 @@ export class StaticBatch {
   centroidVersion?: number;
   minRadius?: number;
   minRadiusVersion?: number;
+  cells?: Float32Array;
+  cellsVersion?: number;
 
   geometry: Geometry3D;
   material: Material3D | null;

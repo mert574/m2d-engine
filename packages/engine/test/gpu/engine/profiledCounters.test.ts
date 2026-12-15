@@ -223,7 +223,9 @@ describe('a 3D frame counts', () => {
   });
 
   it('a draw list again when another group comes within the light\'s reach', () => {
-    const { draw } = yard();
+    const { renderer, draw } = yard();
+    // Otherwise the camera's own passes see the crate come into view as well.
+    renderer.switches.find(({ name }) => name === 'draw skipping')!.on = false;
     const far = box();
     const crateAt = (x: number) => (frame: Frame3D) => {
       frame.add(far, { position: { x, y: 0.5, z: 0 } });
@@ -231,7 +233,7 @@ describe('a 3D frame counts', () => {
     };
     draw(crateAt(9));
     expect(recorded(draw(crateAt(9)))).toEqual({});
-    expect(recorded(draw(crateAt(2)))).toEqual({ 'reach changed': 1 });
+    expect(recorded(draw(crateAt(2)))).toEqual({ 'skipped groups changed': 1 });
   });
 
   it('every draw list again when the GPU refuses a frame', async () => {

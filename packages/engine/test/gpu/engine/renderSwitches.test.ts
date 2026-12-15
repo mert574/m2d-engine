@@ -290,7 +290,7 @@ describe('a 3D switch', () => {
   it('is tested for every switch the backend has', () => {
     const { renderer } = yard();
     expect(renderer.switches.map(({ name }) => name).sort())
-      .toEqual([...CASES, ...SHADER_CASES, ...TARGET_CASES].map(({ name }) => name).concat('environment rebakes').sort());
+      .toEqual([...CASES, ...SHADER_CASES, ...TARGET_CASES].map(({ name }) => name).concat('environment rebakes', 'draw skipping').sort());
   });
 
   /** Switches that rebuild the main pass's targets, and what shows they are gone. */
@@ -384,6 +384,30 @@ describe('a 3D switch', () => {
     expect(draw((frame) => { frame.sun.intensity = 9; }).counters['environment bakes']).toBe(0);
     switchOf(renderer, 'environment rebakes').on = true;
     expect(draw((frame) => { frame.sun.intensity = 9; }).counters['environment bakes']).toBe(1);
+  });
+
+  it('draw skipping: off issues the draws the cull leaves empty, and changes no pixel', async () => {
+    const { renderer, draw } = yard();
+    renderer.effects.taa = false;
+    const near = box(), far = box(), behind = box(), edge = box();
+    // The camera stands at z 8 looking at the origin, its view about 6.5 m to each side there.
+    // The levels' boundary, 0.2 of the view, sits between the two boxes' coverage: 0.22 and 0.17.
+    const scene = (frame: Frame3D) => {
+      frame.add(near, { position: { x: -2, y: 0.5, z: 2 }, lod: [0.2, Infinity] });
+      frame.add(far, { position: { x: -2, y: 0.5, z: 2 }, lod: [0, 0.2] });
+      frame.add(near, { position: { x: 2, y: 0.5, z: 0 }, lod: [0.2, Infinity] });
+      frame.add(far, { position: { x: 2, y: 0.5, z: 0 }, lod: [0, 0.2] });
+      frame.add(behind, { position: { x: 0, y: 0.5, z: 14 } });
+      frame.add(edge, { position: { x: 7, y: 0.5, z: 0 } });
+    };
+    draw(scene);
+    const on = draw(scene);
+    const pixels = (await renderer.readPixels()).data;
+    switchOf(renderer, 'draw skipping').on = false;
+    draw(scene);
+    const off = draw(scene);
+    expect(off.drawCalls).toBeGreaterThan(on.drawCalls);
+    expect((await renderer.readPixels()).data).toEqual(pixels);
   });
 
   it('changes nothing drawn while every switch is at its default', () => {

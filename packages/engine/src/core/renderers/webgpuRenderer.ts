@@ -86,6 +86,10 @@ interface LayoutGroup {
   gpu: GpuGeometry;
   near: number;
   bounds: Bounds;
+  /** Its instances binned by place; see `binCells`. */
+  cells: Float32Array[];
+  /** Lower and upper screen coverage its instances draw at. */
+  lod: [number, number];
   material: GPUBindGroup;
   doubleSided: boolean;
   transparent: boolean;
@@ -102,6 +106,8 @@ interface Layout {
   total: number;
   copies: { buffer: GPUBuffer; offset: number; count: number }[];
   passCount: number;
+  /** Per pass and group, 1 where the cull can find nothing to draw. */
+  hidden: Uint8Array;
 }
 
 /** What a pass may see of the scene; `NO_LIMITS` for a camera's own pass. */
@@ -262,7 +268,8 @@ export class WebGPURenderer extends BaseRenderer {
     film: renderSwitch('film', 'Vignette and grain, in the composite shader; r_film only zeroes their strengths'),
     msaa: renderSwitch('msaa', '4x multisampling of the main pass: off draws one sample a pixel'),
     normalDepth: renderSwitch('normal depth', 'The main pass\'s normal and depth target; ambient occlusion, depth of field and fog go with it', ['fog']),
-    velocity: renderSwitch('velocity', 'The main pass\'s velocity target; temporal anti-aliasing and motion blur go with it')
+    velocity: renderSwitch('velocity', 'The main pass\'s velocity target; temporal anti-aliasing and motion blur go with it'),
+    drawSkipping: renderSwitch('draw skipping', 'Leaving out the draws the cull will leave empty: off issues every group in every pass')
   };
   #switches = Object.values(this.#switch);
   /** The switches that cut code from a shader, compiled without it on first use. */
@@ -1532,6 +1539,8 @@ export class WebGPURenderer extends BaseRenderer {
         gpu,
         near: nearestDraw(entry, tanY),
         bounds: groupBounds(entry),
+        cells: groupCells(entry),
+        lod: [entry.lod[0]!, Number.isFinite(entry.lod[1]) ? entry.lod[1]! : Infinity],
         material: this.#material(entry.material),
         doubleSided: !!entry.material?.doubleSided,
         transparent,
@@ -1563,7 +1572,7 @@ export class WebGPURenderer extends BaseRenderer {
       }
     }
     if (count) this.#write(this.argsBuffer!, 0, args, 0, count * 5);
-    return { groups, total, copies, passCount };
+    return { groups, total, copies, passCount, hidden: new Uint8Array(passCount * groups.length) };
   }
 
   /** The cull's planes: each view's frustum first, each shadow map's after them. */
@@ -1586,6 +1595,55 @@ export class WebGPURenderer extends BaseRenderer {
       mat4.frustumPlanes(pass.matrix, data.subarray(o, o + 24));
     });
     this.#write(this.cullParams!, 0, data);
+    this.#hideEmptyGroups(frame, layout);
+  }
+
+  /**
+   * Which groups the cull will leave empty in each pass, by the cull's own
+   * tests run on each group's cells: level of detail, frustum, and casting
+   * for a shadow pass. A draw costs Dawn and the driver work even with no
+   * instances, and in a large place most groups are empty in most passes.
+   */
+  #hideEmptyGroups(frame: Frame3D, layout: Layout): void {
+    if (!this.#switch.drawSkipping.on) return;
+    const { groups, passCount, hidden } = layout;
+    const { x, y, z } = frame.camera.position ?? ZERO;
+    const tanY = Math.tan((frame.camera.fov ?? Math.PI / 3) / 2);
+    const planes = this.cullData.subarray(4);
+    const firstShadow = this.views.length;
+    const G = groups.length;
+    // The passes that still see nothing of the group and could see the block.
+    const open = new Int32Array(passCount);
+    hidden.fill(1);
+    for (let g = 0; g < G; g++) {
+      const group = groups[g]!;
+      const low = group.lod[0], high = group.lod[1];
+      const everyLevel = low <= 0 && high === Infinity;
+      for (const cells of group.cells) {
+        for (let o = 0; o < cells.length;) {
+          const children = o + CELL_FLOATS + 1;
+          const next = children + cells[o + CELL_FLOATS]! * CELL_FLOATS;
+          let opened = 0;
+          if (everyLevel || !cellOutsideLod(cells, o, low, high, x, y, z, tanY)) {
+            const casts = cells[o + 8]! >= 0.5;
+            for (let p = 0; p < passCount; p++) {
+              if (hidden[p * G + g] && (casts || p < firstShadow) && !cellOutside(cells, o, planes, p * 24)) open[opened++] = p;
+            }
+          }
+          for (let c = children; c < next && opened; c += CELL_FLOATS) {
+            if (!everyLevel && cellOutsideLod(cells, c, low, high, x, y, z, tanY)) continue;
+            const casts = cells[c + 8]! >= 0.5;
+            for (let i = opened - 1; i >= 0; i--) {
+              const p = open[i]!;
+              if ((!casts && p >= firstShadow) || cellOutside(cells, c, planes, p * 24)) continue;
+              hidden[p * G + g] = 0;
+              open[i] = open[--opened]!;
+            }
+          }
+          o = next;
+        }
+      }
+    }
   }
 
   /** A resident batch's GPU copy, uploaded on first sight and again when it has grown. */
@@ -1921,7 +1979,10 @@ export class WebGPURenderer extends BaseRenderer {
     // Which groups this pass can skip, as a hash: a pass that skips a
     // different set records again.
     let skipped = 0;
-    for (let g = 0; g < layout.groups.length; g++) if (outOfReach(layout.groups[g]!, limits)) skipped = Math.imul(skipped ^ (g + 1), 2654435761) | 0;
+    const base = passIndex * layout.groups.length;
+    for (let g = 0; g < layout.groups.length; g++) {
+      if (layout.hidden[base + g] || outOfReach(layout.groups[g]!, limits)) skipped = Math.imul(skipped ^ (g + 1), 2654435761) | 0;
+    }
     let entry = this.bundles.get(key);
     const reason = entry ? outdated(entry, skipped, binds) : this.#droppedBundles.get(key) ?? 'new pass';
     if (!entry || reason) {
@@ -1952,9 +2013,8 @@ export class WebGPURenderer extends BaseRenderer {
       // The opaque pass skips blended groups; the transparent pass is
       // given exactly its own, so it never has to check.
       if (which === 'main' && group.transparent) continue;
-      // A group this pass cannot see has nothing to draw here; the cull
-      // would give it no instances, but the draw would still be issued.
-      if (outOfReach(group, limits)) continue;
+      // The cull would give it no instances, but the draw would still be issued.
+      if (layout.hidden[passIndex * groups.length + g] || outOfReach(group, limits)) continue;
       const gpu = group.gpu;
       // Skinned geometry takes the skinning pipeline and a two-sided
       // material the uncull one; switch only on change. A two-sided blended
@@ -2719,7 +2779,7 @@ const NO_LIMITS: PassLimits = Object.freeze({ reach: Infinity, sphere: null });
 
 function outdated(recorded: BundleEntry, skipped: number, binds: GPUBindGroup[]): RecordReason | null {
   if (recorded.binds.some((group, i) => group !== binds[i])) return 'bindings changed';
-  return recorded.skipped === skipped ? null : 'reach changed';
+  return recorded.skipped === skipped ? null : 'skipped groups changed';
 }
 
 /**
@@ -2780,6 +2840,12 @@ function distanceFrom(camera: RenderCamera | null, p: { x: number; y: number; z:
 function nearestDraw(entry: Group, tanY: number): number {
   const top = entry.lod?.[1];
   if (!Number.isFinite(top) || top! <= 0) return 0;
+  const radius = minRadius(entry);
+  return Number.isFinite(radius) ? radius / (top! * tanY) : 0;
+}
+
+/** A group's smallest instance radius; a batch keeps its own until its version changes. */
+function minRadius(entry: Group): number {
   let radius = Infinity;
   for (const record of entry.instances) radius = Math.min(radius, record[59]!);
   for (const batch of entry.batches) {
@@ -2791,7 +2857,95 @@ function nearestDraw(entry: Group, tanY: number): number {
     }
     radius = Math.min(radius, batch.minRadius!);
   }
-  return Number.isFinite(radius) ? radius / (top! * tanY) : 0;
+  return radius;
+}
+
+/** The sides of the two grids a group's instances are binned into for `#hideEmptyGroups`, in metres: blocks of cells. */
+const CELL_SIZE = 32;
+const BLOCK_SIZE = 128;
+/**
+ * Floats per cell: its centres' box (min xyz, max xyz), smallest and
+ * largest radius, 1 when one casts. A block is a cell over its cells,
+ * followed by how many there are and then them.
+ */
+const CELL_FLOATS = 9;
+
+/** Instance records binned by where they stand, so a group's reach is known finer than one box. */
+function binCells(data: Float32Array, count: number): Float32Array {
+  const blocks = new Map<string, { cell: number[]; cells: Map<string, number[]> }>();
+  const grow = (cell: number[] | undefined, x: number, y: number, z: number, r: number, casts: boolean) => {
+    cell ??= [x, y, z, x, y, z, r, r, 0];
+    cell[0] = Math.min(cell[0]!, x); cell[1] = Math.min(cell[1]!, y); cell[2] = Math.min(cell[2]!, z);
+    cell[3] = Math.max(cell[3]!, x); cell[4] = Math.max(cell[4]!, y); cell[5] = Math.max(cell[5]!, z);
+    cell[6] = Math.min(cell[6]!, r); cell[7] = Math.max(cell[7]!, r);
+    if (casts) cell[8] = 1;
+    return cell;
+  };
+  const key = (x: number, y: number, z: number, size: number) => `${Math.floor(x / size)},${Math.floor(y / size)},${Math.floor(z / size)}`;
+  for (let i = 0; i < count; i++) {
+    const o = i * INSTANCE_FLOATS;
+    const x = data[o + 56]!, y = data[o + 57]!, z = data[o + 58]!, r = data[o + 59]!, casts = data[o + 55]! >= 0.5;
+    const blockKey = key(x, y, z, BLOCK_SIZE);
+    let block = blocks.get(blockKey);
+    if (!block) blocks.set(blockKey, block = { cell: grow(undefined, x, y, z, r, casts), cells: new Map() });
+    else grow(block.cell, x, y, z, r, casts);
+    const cellKey = key(x, y, z, CELL_SIZE);
+    block.cells.set(cellKey, grow(block.cells.get(cellKey), x, y, z, r, casts));
+  }
+  const out: number[] = [];
+  for (const { cell, cells } of blocks.values()) out.push(...cell, cells.size, ...[...cells.values()].flat());
+  return Float32Array.from(out);
+}
+
+/** A group's cells: each batch's, kept on the batch until its version changes, and its own instances' this frame. */
+function groupCells(entry: Group): Float32Array[] {
+  const out: Float32Array[] = [];
+  for (const batch of entry.batches) {
+    if (batch.cellsVersion !== batch.version) {
+      batch.cells = binCells(batch.data, batch.count);
+      batch.cellsVersion = batch.version;
+    }
+    out.push(batch.cells!);
+  }
+  if (entry.instances.length) {
+    const data = new Float32Array(entry.instances.length * INSTANCE_FLOATS);
+    entry.instances.forEach((record, i) => data.set(record, i * INSTANCE_FLOATS));
+    out.push(binCells(data, entry.instances.length));
+  }
+  return out;
+}
+
+/**
+ * Whether no instance in a cell can be at the group's level of detail.
+ * The cull draws an instance whose sphere covers `radius / (distance *
+ * tanY)` of the view within the range; distance is to the centre, which
+ * lies in the cell's box. Kept a little loose, so rounding never hides a draw.
+ */
+function cellOutsideLod(cells: Float32Array, o: number, low: number, high: number, x: number, y: number, z: number, tanY: number): boolean {
+  const gx = Math.max(cells[o]! - x, 0, x - cells[o + 3]!);
+  const gy = Math.max(cells[o + 1]! - y, 0, y - cells[o + 4]!);
+  const gz = Math.max(cells[o + 2]! - z, 0, z - cells[o + 5]!);
+  const fx = Math.max(x - cells[o]!, cells[o + 3]! - x);
+  const fy = Math.max(y - cells[o + 1]!, cells[o + 4]! - y);
+  const fz = Math.max(z - cells[o + 2]!, cells[o + 5]! - z);
+  const most = cells[o + 7]! / (Math.max(Math.sqrt(gx * gx + gy * gy + gz * gz), 1e-3) * tanY);
+  const least = cells[o + 6]! / (Math.max(Math.sqrt(fx * fx + fy * fy + fz * fz), 1e-3) * tanY);
+  return most * 1.01 < low || least * 0.99 >= high;
+}
+
+/**
+ * Whether every sphere in a cell is outside one of a pass's six normalised
+ * planes, starting at `p`: the cull's own test, `dot(n, c) + w < -r`, for
+ * the centre of the box that comes furthest along each plane's normal.
+ */
+function cellOutside(cells: Float32Array, o: number, planes: Float32Array, p: number): boolean {
+  const radius = cells[o + 7]!;
+  for (let k = 0; k < 6; k++) {
+    const a = planes[p + k * 4]!, b = planes[p + k * 4 + 1]!, c = planes[p + k * 4 + 2]!, d = planes[p + k * 4 + 3]!;
+    const x = cells[o + (a >= 0 ? 3 : 0)]!, y = cells[o + (b >= 0 ? 4 : 1)]!, z = cells[o + (c >= 0 ? 5 : 2)]!;
+    if (a * x + b * y + c * z + d < -radius - 1e-4) return true;
+  }
+  return false;
 }
 
 /**
