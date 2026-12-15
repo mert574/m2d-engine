@@ -7,7 +7,8 @@
 // This is a development server: it hands a ticket to anyone who asks at
 // /dev/ticket. A real deployment gets tickets from its lobby, which signs
 // them with the same secret (see `m2d-server/tickets`), and turns
-// `devTickets` off.
+// `devTickets` off. `M2D_SERVER_DEBUG=1` sends the match's ticks to the
+// profiler overlay (Shift+F3) of any client that opens it.
 
 import { createServer } from 'm2d-server';
 
@@ -21,7 +22,8 @@ const server = createServer({
   port,
   host: process.env.HOST ?? '127.0.0.1',
   origins,
-  devTickets: true
+  devTickets: true,
+  debug: process.env.M2D_SERVER_DEBUG === '1'
 });
 
 const bound = await server.start();

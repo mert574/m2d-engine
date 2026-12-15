@@ -23,6 +23,8 @@ The engine registers [zones](#the-engine-s-zones) for every phase of the frame a
 
 Click a column to freeze the recording and read that frame alone. While frozen, the arrow keys step to the frame before or after. Click the picked frame again to record afresh: the frozen frames are dropped. Turning off `prof_freeze` does the same.
 
+Online, the panel asks the server for its ticks while it is open. A server with [`debug`](../guide/multiplayer#seeing-the-server-from-a-client) on sends them, and a **Server** section follows the breakdown: the mean tick and how late ticks began, the server's own breakdown under it, and a graph of its last 150 ticks against the tick's length. It folds like the others. Any other server sends nothing, and the section says so.
+
 The panel times itself in the zone `draw overlays > profiler overlay`, and its GPU time is in the `overlays` span.
 
 ## Recording
@@ -351,6 +353,10 @@ compareSamples(before, after);
 `frameHint(frames)` returns the [overlay](#the-overlay)'s hint for recorded frames: `{ limit, frameMs, cpuMs, gpuMs, ticksPerFrame }`, where `limit` is `'cpu'`, `'gpu'`, `'ticks'` or `'display'`. `gpuMs` is `null` when no clock timed them. `hintText(hint)` is the line the overlay shows.
 
 `compareSamples(before, after)` returns `{ difference, noise, real }`. `difference` is between the medians, `noise` is the larger spread and `real` is whether the difference is larger than the noise. It returns `null` when either side has fewer than three samples.
+
+## On the server
+
+A match on [`m2d-server`](../guide/multiplayer#profiling-a-match) records each tick as a frame when asked: `match.capture()` returns the same snapshot, which `profileReport`, `averageProfile` and `profileTrace` read. A server with `debug` on also sends its ticks to the [overlay](#the-overlay) of any client that opens it.
 
 ## Without the engine's loop
 

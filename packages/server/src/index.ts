@@ -16,7 +16,7 @@ export { createServer } from './server.ts';
 export type { Connection, MatchEnded, MatchServer, ServerOptions } from './server.ts';
 export { defineMatch, removeEntitiesOf } from './match.ts';
 export type { Match, MatchDefinition } from './match.ts';
-export type { MatchHost, MatchStats } from './matchHost.ts';
+export type { CaptureOptions, MatchHost, MatchStats } from './matchHost.ts';
 export { issueTicket, TicketVerifier } from './tickets.ts';
 export type { TicketClaims, TicketRefusal, TicketResult, TicketVerifierOptions } from './tickets.ts';
 export { CLOSE, decodeEnvelope } from './protocol.ts';

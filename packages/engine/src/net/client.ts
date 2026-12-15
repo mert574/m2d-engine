@@ -66,6 +66,26 @@ interface Welcome {
   /** A hash of the scene the server built; see `M2D.markSceneBuilt`. */
   signature: number;
   full: StateMessage;
+  /** The server sends its ticks' profile to a client that asks (`NetClient.watchServer`). */
+  debug?: boolean;
+}
+
+/** One server tick, as a client is told it. */
+export interface ServerTick {
+  /** The worker's time on it. */
+  ms: number;
+  /** How long after its time it began. */
+  late: number;
+  /** Its top-level zones' times, by name. */
+  zones: Record<string, number>;
+}
+
+/** What a server with `debug` on sends a watching client, about twice a second. */
+export interface ServerDebugMessage {
+  /** The ticks since the last message, oldest first. */
+  ticks: ServerTick[];
+  /** What `profileReport` says of those ticks. */
+  report: string[];
 }
 
 /** Anything the server sends, by its `t`. */
@@ -73,6 +93,7 @@ export type ServerMessage =
   | Welcome
   | ({ t: 'state' } & StateMessage)
   | { t: 'pong'; m?: unknown }
+  | ({ t: 'debug' } & ServerDebugMessage)
   | { t: 'bye'; reason?: unknown };
 /** The live numbers for the readout, the `net` command and the log. */
 export interface NetStats {
@@ -81,6 +102,21 @@ export interface NetStats {
   inRate: number; outRate: number;
   corrections: number; hidden: number;
 }
+
+/** What this client knows of the server's ticks; see `NetClient.watchServer`. */
+export interface ServerProfile {
+  /** The server sends its profile: its `debug` is on. */
+  offered: boolean;
+  /** This client asked for it. */
+  watching: boolean;
+  /** The last ticks told, oldest first. */
+  ticks: ServerTick[];
+  /** What the server said of the ticks in its last message. */
+  report: string[];
+}
+
+/** Server ticks a client keeps for the graph. */
+const SERVER_TICKS_KEPT = 150;
 
 /** Ticks of input sent ahead of the server's estimated clock. */
 const DEFAULT_LEAD = 2;
@@ -175,6 +211,7 @@ export class NetClient {
   avatarId: number | null | undefined;
   /** Resolves once the scene is loaded and in sync. */
   ready: Promise<NetClient>;
+  server: ServerProfile;
 
   constructor(game: M2D, socket: ClientSocket, { schema, lead = DEFAULT_LEAD, predict = true }: { schema?: InputSchema; lead?: number; predict?: boolean } = {}) {
     if (!schema?.encode) throw new Error('M2D net: a NetClient needs the game\'s InputSchema');
@@ -205,6 +242,7 @@ export class NetClient {
     this.carried = { keys: new Set(), buttons: 0 };
     this.open = true;
     this.closed = null;
+    this.server = { offered: false, watching: false, ticks: [], report: [] };
     this.#seq = 0;
     this.#pending = new Map();
     this.#queue = [];
@@ -261,6 +299,18 @@ export class NetClient {
     if (this.#synced && Object.keys(choices).length) this.#send('choose', choices);
   }
 
+  /**
+   * Ask the server for its ticks' profile, or stop. A server with `debug`
+   * on sends it about twice a second into `server`; any other ignores it.
+   * The profiler overlay asks while it is open.
+   */
+  watchServer(on: boolean): void {
+    if (this.server.watching === on) return;
+    this.server.watching = on;
+    if (!on) this.server.ticks = [];
+    if (this.server.offered && this.#synced) this.#send('debug', on);
+  }
+
   #send(type: string, payload: unknown): boolean {
     if (!this.open || this.socket.readyState !== 1) return false;
     const text = JSON.stringify({ t: type, m: payload });
@@ -303,6 +353,12 @@ export class NetClient {
       case 'pong':
         if (typeof message.m === 'number') this.rtt = this.rtt * 0.8 + (now() - message.m) * 0.2;
         break;
+      case 'debug': {
+        const server = this.server;
+        server.ticks = [...server.ticks, ...message.ticks].slice(-SERVER_TICKS_KEPT);
+        server.report = message.report;
+        break;
+      }
       case 'bye':
         this.byeReason = typeof message.reason === 'string' ? message.reason : '';
         this.log(1, `the server is closing the connection: ${this.byeReason || 'no reason given'}`);
@@ -330,6 +386,8 @@ export class NetClient {
     this.#apply(message.full);
     for (const queued of this.#queue.splice(0)) this.#apply(queued);
     this.#synced = true;
+    this.server.offered = message.debug === true;
+    if (this.server.watching && this.server.offered) this.#send('debug', true);
     // The player's choices go to the server, which decides whether they may
     // have them; its next state message is what the player's state becomes.
     this.choose((this.game.choices as { all: Record<string, unknown> }).all);

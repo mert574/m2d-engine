@@ -6,6 +6,7 @@ import type { TextAlign } from './text.ts';
 import type { RoutedEvent } from '../input/router.ts';
 import type { FrameHint } from '../profiler/hint.ts';
 import type { ProfiledFrame, ProfileSnapshot, ZoneId } from '../profiler/profiler.ts';
+import type { ServerProfile } from '../../net/client.ts';
 
 /** Frames the breakdown averages: about a second. */
 const AVERAGED_FRAMES = 60;
@@ -41,6 +42,9 @@ export interface ProfilerOverlayOptions extends UIElementOptions {
  * recording is frozen a frame can be picked on the graph, or stepped to with
  * the arrow keys, and the breakdown is that frame's alone. Clicking the
  * picked frame again records afresh.
+ *
+ * Online, it asks the server for its ticks while it is open, and a server
+ * with `debug` on sends them: a Server section with its own graph follows.
  */
 export class ProfilerOverlay extends UIElement {
   maxLines: number;
@@ -48,6 +52,7 @@ export class ProfilerOverlay extends UIElement {
   /** The narrowest the panel gets; it widens to its longest line. */
   minWidth = 340;
   graphHeight = 72;
+  serverGraphHeight = 40;
   /** Index into the recorded frames of the frame picked while frozen, or null for the average. */
   picked: number | null = null;
 
@@ -62,6 +67,7 @@ export class ProfilerOverlay extends UIElement {
   #zone: ZoneId | null = null;
   #stopKeys: (() => void) | null = null;
   #graph = { x: 0, y: 0, width: 0, first: 0, count: 0 };
+  #server: ServerProfile | null = null;
 
   constructor(options: ProfilerOverlayOptions = {}) {
     super({ anchor: 'top-right', pivot: 'top-right', x: -16, y: 16, ...options });
@@ -123,6 +129,7 @@ export class ProfilerOverlay extends UIElement {
   }
 
   override update(deltaTime: number): void {
+    this.game?.net?.watchServer(this.visible);
     this.#sinceRefresh += deltaTime;
     if (this.visible && this.#sinceRefresh >= REFRESH_SECONDS) this.refresh();
     const room = (this.parent?.frame.width ?? Infinity) - 32;
@@ -186,13 +193,16 @@ export class ProfilerOverlay extends UIElement {
     if (!snapshot?.level) this.#lines = [{ text: 'prof is 0: nothing is recorded', section: null }];
     else if (!this.frames.length) this.#lines = [{ text: 'no frame recorded yet', section: null }];
     else this.#lines = collapsible(profileReport({ ...snapshot, frames: [...this.#shown] }), this.collapsed).slice(0, this.maxLines);
+    this.#server = this.game?.net?.server ?? null;
+    if (this.#server) this.#lines.push(...collapsible(serverLines(this.#server), this.collapsed).slice(0, this.maxLines));
     const style = { fontSize: '$font.size.micro', fontFamily: this.#mono };
     this.#linesWidth = Math.max(...this.#lines.map(({ text }) => this.paint.measureText(text, style).width));
   }
 
   #height(): number {
     const header = 3 * this.lineHeight;
-    return 8 + header + this.graphHeight + 8 + this.lineHeight + this.#lines.length * this.lineHeight + 8;
+    const server = this.#drawsServerGraph ? this.serverGraphHeight + 8 : 0;
+    return 8 + header + this.graphHeight + 8 + this.lineHeight + this.#lines.length * this.lineHeight + server + 8;
   }
 
   #drawPanel(): void {
@@ -228,10 +238,42 @@ export class ProfilerOverlay extends UIElement {
     y += this.lineHeight;
 
     this.#linesTop = y;
-    for (const { text, section } of this.#lines) {
+    for (const { text } of this.#lines) {
       this.#text(left, y, text, '$color.debug.value');
       y += this.lineHeight;
     }
+    if (this.#drawsServerGraph) this.#drawServerGraph(left, y + 4, right - left, this.#server!);
+  }
+
+  get #drawsServerGraph(): boolean {
+    return !!this.#server?.ticks.length && !this.collapsed.has(SERVER);
+  }
+
+  /** One column a server tick: its top-level zones stacked, against the tick's own budget. */
+  #drawServerGraph(x: number, y: number, width: number, server: ServerProfile): void {
+    const height = this.serverGraphHeight;
+    this.paint.drawRect({ x, y, width, height, fillStyle: '$color.surface.sunken', cornerRadius: '$radius.sm' });
+    const ticks = server.ticks.slice(-GRAPHED_FRAMES);
+    const budget = 1000 / (this.game?.net?.tickRate ?? 60);
+    const tallest = Math.max(budget, ...ticks.map(({ ms }) => ms));
+    const ceiling = [budget, ...CEILINGS_MS].find((each) => tallest <= each) ?? CEILINGS_MS.at(-1)!;
+    const scale = height / ceiling;
+    const column = width / GRAPHED_FRAMES;
+    const bottom = y + height;
+    const names = [...new Set(ticks.flatMap(({ zones }) => Object.keys(zones)))];
+    ticks.forEach(({ zones }, index) => {
+      let stacked = 0;
+      for (const [name, spent] of Object.entries(zones)) {
+        const top = Math.max(y, bottom - (stacked + spent) * scale);
+        const barHeight = bottom - stacked * scale - top;
+        const colour = ZONE_COLOURS[names.indexOf(name) % ZONE_COLOURS.length]!;
+        if (barHeight > 0) this.paint.drawRect({ x: x + index * column, y: top, width: Math.max(1, column - 0.5), height: barHeight, fillStyle: colour });
+        stacked += spent;
+      }
+    });
+    const line = bottom - budget * scale;
+    this.paint.drawLine({ x1: x, y1: line, x2: x + width, y2: line, strokeStyle: '$color.debug.good', lineWidth: 1 });
+    this.#text(x + width - 2, y + 2, ms(ceiling), '$color.debug.label', 'right');
   }
 
   #status(): string {
@@ -316,10 +358,22 @@ export class ProfilerOverlay extends UIElement {
   }
 
   override destroy(): void {
+    this.game?.net?.watchServer(false);
     this.#stopKeys?.();
     this.#stopKeys = null;
     super.destroy();
   }
+}
+
+const SERVER = 'Server';
+
+/** The Server section: a head that says how the ticks went, then the server's own breakdown under it. */
+function serverLines({ offered, ticks, report }: ServerProfile): string[] {
+  if (!offered) return [`${SERVER}: its debug is off, so it sends nothing`];
+  if (!ticks.length) return [`${SERVER}: waiting for its ticks`];
+  const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+  const head = `${SERVER} ${ms(mean(ticks.map(({ ms }) => ms)))} a tick, ${ms(mean(ticks.map(({ late }) => late)))} late`;
+  return [head, ...report.map((line) => `  ${line}`)];
 }
 
 interface BreakdownLine {

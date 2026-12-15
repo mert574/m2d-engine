@@ -100,8 +100,39 @@ await server.start();
 | `memoryMb` | `256` | Heap limit per match worker |
 | `watchdogMs` | `5000` | Silence before a match worker is ended. At least `1000` |
 | `devTickets` | `false` | Serve `GET /dev/ticket?player=&match=` to anyone, for local play. Never in production |
+| `debug` | `false` | Record every match's ticks and send them to any client that asks. See [Seeing the server from a client](#seeing-the-server-from-a-client). Never in production |
 
 `server.stop()` closes every connection and match. The server emits `matchEnded` with `{ id, reason }`.
+
+### Profiling a match
+
+`server.matches` holds each running match by id. `match.stats` is what its worker last reported, four times a second: `{ tick, entities, players, recording }`.
+
+A match records nothing until asked. `match.capture({ ticks, level })` records its next ticks with the [profiler](../reference/profiler), from empty, and resolves with them as a snapshot. Each tick is one frame, timed by the worker's own clock:
+
+```js
+import { writeFile } from 'node:fs/promises';
+import { profileReport, profileTrace } from 'm2d-engine';
+
+const snapshot = await server.matches.get('m1').capture({ ticks: 120, level: 2 });
+console.log(profileReport(snapshot).join('\n'));
+await writeFile('match.json', JSON.stringify(profileTrace(snapshot)));
+```
+
+| Option | Default | |
+| --- | --- | --- |
+| `ticks` | `300` | 1 to 300 |
+| `level` | `1` | `2` also times each actor and constraint class, as in the browser |
+
+A frame holds the simulation's zones, `replicate` (building and sending the state messages), and the counter `tick late`: how many milliseconds after its time the tick began. A worker behind by more than five ticks drops the rest. Asking during a capture returns that capture. One still running when the match ends is refused.
+
+### Seeing the server from a client
+
+With `debug: true` every match records its ticks at level 2, and a client may ask for them. The [profiler overlay](../reference/profiler#the-overlay) asks while it is open (Shift+F3) and shows a Server section: the mean tick, how late ticks began, the server's breakdown with its slowest classes, and a graph of its ticks. Both ends have to want it: the server offers, and a client only receives while it asks. A server without `debug` ignores the request and sends nothing.
+
+`net.watchServer(true)` asks from code, and `net.server` holds what arrived: `{ offered, watching, ticks, report }`, the last 150 ticks as `{ ms, late, zones }`. A watching client is sent the ticks since the last message about twice a second: a few kilobytes.
+
+The recording costs the match a little on every tick, and the breakdown tells any player what the server spends its time on, so `debug` is for development.
 
 ## Tickets
 

@@ -9,6 +9,7 @@ import { displayCanvas, installWindowStub, stubDocumentListeners } from '../../.
 import type { M2DOptions } from '../../../src/core/m2d.ts';
 import type { RoutedEvent } from '../../../src/core/input/router.ts';
 import type { SceneHooks } from '../../../src/core/scene.ts';
+import type { ServerProfile } from '../../../src/net/client.ts';
 
 /** The profiler's overlay, its capture and export commands, and the F3 readout's frame times, on a real game. The clock moves only where a test moves it. */
 
@@ -188,6 +189,54 @@ describe('the profiler overlay', () => {
     overlay.toggleSection('CPU');
     expect(under()).toBeGreaterThan(0);
     expect(game.profiler.frozen).toBe(null);
+  });
+
+  describe('online', () => {
+    /** A stand-in for the game's NetClient: what it was told of the server, and what the overlay asked of it. */
+    function online(game: M2D, server: Partial<ServerProfile>) {
+      const net = { tickRate: 60, server: { offered: true, watching: false, ticks: [], report: [], ...server }, watchServer: vi.fn() };
+      (game as { net: unknown }).net = net;
+      return net;
+    }
+    const tick = (ms: number) => ({ ms, late: 0.5, zones: { tick: ms - 0.25, replicate: 0.25 } });
+
+    it('asks the server for its ticks while open, and stops when closed', async () => {
+      const game = await play({}, LEVEL_2D);
+      const net = online(game, {});
+      const overlay = await openOverlay(game);
+      drawFrame(game);
+      expect(net.watchServer).toHaveBeenLastCalledWith(true);
+      key(game, 'F3', true);
+      expect(net.watchServer).toHaveBeenLastCalledWith(false);
+      expect(overlay.visible).toBe(false);
+    });
+
+    it('shows the server\'s ticks as a section of their own, which folds like the others', async () => {
+      const game = await play({}, LEVEL_2D);
+      online(game, { ticks: [tick(2), tick(4)], report: ['CPU 3.00 ms a frame', '  tick: constraints', '    Sluggish 1.00 ms'] });
+      const overlay = await openOverlay(game);
+      drawFrame(game);
+      overlay.refresh();
+      const server = overlay.breakdown.findIndex((line) => line.startsWith('- Server'));
+      expect(overlay.breakdown[server]).toBe('- Server 3.0 ms a tick, 0.5 ms late');
+      expect(overlay.breakdown.slice(server + 1)).toEqual(['  CPU 3.00 ms a frame', '    tick: constraints', '      Sluggish 1.00 ms']);
+      drawFrame(game);
+      const open = overlay.height!;
+      overlay.toggleSection('Server');
+      expect(overlay.breakdown.at(-1)).toBe('+ Server 3.0 ms a tick, 0.5 ms late');
+      drawFrame(game);
+      // Three lines and the server's graph fold away.
+      expect(open - overlay.height!).toBe(3 * overlay.lineHeight + overlay.serverGraphHeight + 8);
+    });
+
+    it('says when the server sends nothing', async () => {
+      const game = await play({}, LEVEL_2D);
+      online(game, { offered: false });
+      const overlay = await openOverlay(game);
+      drawFrame(game);
+      overlay.refresh();
+      expect(overlay.breakdown.at(-1)).toBe('Server: its debug is off, so it sends nothing');
+    });
   });
 
   it('does not take the arrow keys while recording', async () => {

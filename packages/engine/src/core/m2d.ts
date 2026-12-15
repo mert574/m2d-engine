@@ -1250,6 +1250,7 @@ export class M2D {
     }
     if (!show) {
       if (this.profilerOverlay) this.profilerOverlay.visible = false;
+      this.net?.watchServer(false);
       return;
     }
     if (!this.profilerOverlay) {

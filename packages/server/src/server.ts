@@ -77,6 +77,8 @@ export interface ServerOptions {
   watchdogMs?: number;
   /** Serve `GET /dev/ticket?player=&match=` for local development. Never in production. */
   devTickets?: boolean;
+  /** Record every match's ticks and send the profile to clients that ask. Off in production. */
+  debug?: boolean;
 }
 
 /** One player's socket and what the server keeps of it. */
@@ -130,7 +132,8 @@ const DEFAULTS = {
   compressThreshold: 256,
   memoryMb: 256,
   watchdogMs: 5000,
-  devTickets: false
+  devTickets: false,
+  debug: false
 } satisfies Partial<ServerOptions>;
 
 const REASON_STATUS: Record<TicketRefusal, number> = { missing: 401, malformed: 401, signature: 401, expired: 401, lifetime: 401, replayed: 401, busy: 503 };
@@ -215,6 +218,7 @@ export function createServer(options: ServerOptions): MatchServer {
       module: config.match,
       memoryMb: config.memoryMb,
       watchdogMs: config.watchdogMs,
+      debug: config.debug,
       send,
       close: closeConnection,
       onEnd: (ended) => {
@@ -255,6 +259,10 @@ export function createServer(options: ServerOptions): MatchServer {
       }
       if (envelope.t === 'ping') {
         send(connection, { t: 'pong', m: envelope.m });
+        return;
+      }
+      if (envelope.t === 'debug') {
+        host.watch(connection.player, connection, envelope.m);
         return;
       }
       host.forward(connection.player, connection, envelope.t, envelope.m);
@@ -330,6 +338,7 @@ export function createServer(options: ServerOptions): MatchServer {
   return Object.assign(server, {
     start(): Promise<number> {
       if (config.devTickets) console.warn('m2d-server: devTickets is on; anyone can get a ticket. Never use this in production.');
+      if (config.debug) console.warn('m2d-server: debug is on; every match records its ticks and tells any player who asks. Never use this in production.');
       return new Promise((resolve) => { server.listen(config.port, config.host, () => resolve((server.address() as AddressInfo).port)); });
     },
     async stop(): Promise<void> {

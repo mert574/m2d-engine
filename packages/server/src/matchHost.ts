@@ -10,6 +10,7 @@
 
 import { extname } from 'node:path';
 import { Worker } from 'node:worker_threads';
+import type { ProfileSnapshot } from 'm2d-engine';
 import type { ServerMessage } from 'm2d-engine/net';
 import { CLOSE } from './protocol.ts';
 import type { FromWorker, MatchWorkerData, ToWorker } from './messages.ts';
@@ -28,14 +29,39 @@ export interface MatchHostOptions {
   memoryMb: number;
   /** Longest silence before the worker is ended. */
   watchdogMs: number;
+  /** Record every tick and send the profile to players who ask. */
+  debug?: boolean;
   onEnd(host: MatchHost): void;
   /** Deliver a message on a connection. */
   send(connection: Connection, message: ServerMessage): void;
   close(connection: Connection, code: number, reason: string): void;
 }
 
+/** What `capture` records. */
+export interface CaptureOptions {
+  /** Ticks recorded, 1 to 300; 300 by default. */
+  ticks?: number;
+  /** 2 also times each actor and constraint class; 1 by default. */
+  level?: 1 | 2;
+}
+
+interface Capture {
+  done: Promise<ProfileSnapshot>;
+  resolve(snapshot: ProfileSnapshot): void;
+  reject(error: Error): void;
+}
+
+/** The most ticks a match's recorder holds. */
+const MAX_CAPTURE = 300;
+
 /** What a match last reported of itself. */
-export interface MatchStats { tick: number; entities: number; players: number }
+export interface MatchStats {
+  tick: number;
+  entities: number;
+  players: number;
+  /** Whether the profiler is recording its ticks, as it does only during a capture. */
+  recording: boolean;
+}
 
 export class MatchHost {
   id: string;
@@ -57,8 +83,9 @@ export class MatchHost {
   /** Settles once the worker thread is gone. */
   exited: Promise<void>;
   watchdog: NodeJS.Timeout;
+  #capture: Capture | null = null;
 
-  constructor(id: string, { module, memoryMb, watchdogMs, onEnd, send, close }: MatchHostOptions) {
+  constructor(id: string, { module, memoryMb, watchdogMs, debug = false, onEnd, send, close }: MatchHostOptions) {
     this.id = id;
     this.send = send;
     this.close = close;
@@ -69,10 +96,10 @@ export class MatchHost {
     this.reason = '';
     this.queued = [];
     this.lastBeat = Date.now();
-    this.stats = { tick: 0, entities: 0, players: 0 };
+    this.stats = { tick: 0, entities: 0, players: 0, recording: false };
 
     this.worker = new Worker(WORKER, {
-      workerData: { module: String(module), matchId: id } satisfies MatchWorkerData,
+      workerData: { module: String(module), matchId: id, debug } satisfies MatchWorkerData,
       resourceLimits: { maxOldGenerationSizeMb: memoryMb, maxYoungGenerationSizeMb: Math.max(16, Math.round(memoryMb / 8)) },
       stdout: false,
       stderr: false
@@ -109,6 +136,12 @@ export class MatchHost {
   }
 
   /** A message from a player, already checked as an envelope. */
+  /** The player asks for the match's tick profile, or stops asking. */
+  watch(player: string, connection: Connection, on: boolean): void {
+    if (this.connections.get(player) !== connection) return;
+    this.#post({ type: 'debug', pid: player, on });
+  }
+
   forward(player: string, connection: Connection, type: 'in' | 'do' | 'choose', payload: unknown): void {
     if (this.connections.get(player) !== connection) return;
     this.#post({ type, pid: player, m: payload });
@@ -141,7 +174,11 @@ export class MatchHost {
       }
       case 'beat':
         this.lastBeat = Date.now();
-        this.stats = { tick: message.tick, entities: message.entities, players: message.players };
+        this.stats = { tick: message.tick, entities: message.entities, players: message.players, recording: message.recording };
+        break;
+      case 'captured':
+        this.#capture?.resolve(message.snapshot);
+        this.#capture = null;
         break;
       case 'ended':
         this.#finish(message.reason);
@@ -156,8 +193,30 @@ export class MatchHost {
     clearInterval(this.watchdog);
     for (const connection of this.connections.values()) this.close(connection, CLOSE.ended, reason);
     this.connections.clear();
+    this.#capture?.reject(new Error(`m2d-server: the match ended before its capture did (${reason})`));
+    this.#capture = null;
     this.reason = reason;
     this.onEnd(this);
+  }
+
+  /**
+   * Records the match's next ticks with the frame profiler, from empty, and
+   * resolves with them as a snapshot: what `profileTrace` exports and
+   * `profileReport` reads. The match records nothing before or after. A
+   * capture asked for while one runs answers with that one.
+   */
+  capture({ ticks = MAX_CAPTURE, level = 1 }: CaptureOptions = {}): Promise<ProfileSnapshot> {
+    if (!(Number.isInteger(ticks) && ticks >= 1 && ticks <= MAX_CAPTURE)) {
+      return Promise.reject(new Error(`m2d-server: ticks must be a whole number from 1 to ${MAX_CAPTURE}`));
+    }
+    if (level !== 1 && level !== 2) return Promise.reject(new Error('m2d-server: level must be 1 or 2'));
+    if (this.ended) return Promise.reject(new Error(`m2d-server: the match has ended (${this.reason})`));
+    if (this.#capture) return this.#capture.done;
+    let settle!: Omit<Capture, 'done'>;
+    const done = new Promise<ProfileSnapshot>((resolve, reject) => { settle = { resolve, reject }; });
+    this.#capture = { done, ...settle };
+    this.#post({ type: 'capture', ticks, level });
+    return done;
   }
 
   /**

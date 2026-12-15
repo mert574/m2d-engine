@@ -12,13 +12,15 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { initPhysics } from 'm2d-engine/physics';
 import { M2D } from 'm2d-engine';
 import { InputGate, ViolationMeter, IntentQueue, Replicator, StateFrame } from 'm2d-engine/net';
-import type { Player } from 'm2d-engine';
+import { profileReport } from 'm2d-engine';
+import type { Player, ProfiledFrame, ProfilerLevel } from 'm2d-engine';
+import type { ServerTick } from 'm2d-engine/net';
 import type { ServerMessage, StateMessage } from 'm2d-engine/net';
 import { CLOSE, isRecord } from './protocol.ts';
 import type { Match } from './match.ts';
 import type { FromWorker, MatchWorkerData, ToWorker } from './messages.ts';
 
-const { module, matchId } = workerData as MatchWorkerData;
+const { module, matchId, debug } = workerData as MatchWorkerData;
 const port = parentPort!;
 const post = (message: FromWorker): void => port.postMessage(message);
 
@@ -39,6 +41,14 @@ if (game.player) {
 }
 
 const tickRate = Math.round(1 / game.time.fixedTimestep);
+const { profiler } = game;
+const replicate = profiler.zone('replicate');
+const lateness = profiler.counter('tick late', { unit: 'ms', note: 'how long after its time the tick began' });
+/** With `debug`, every tick is recorded, at the level that times each class. */
+const BASE_LEVEL: ProfilerLevel = debug ? 2 : 0;
+profiler.level = BASE_LEVEL;
+/** About twice a second, a watching player is sent the ticks since. */
+const DEBUG_EVERY = Math.max(1, Math.round(tickRate / 2));
 const BEAT_EVERY = Math.max(1, Math.round(tickRate / 4));
 
 /** A player's connection state, beside the engine's `Player`. */
@@ -53,6 +63,8 @@ interface Seat {
   leaveAt: number | null;
   /** The gate's counts as the client was last told them. */
   reported: { missed: number; late: number; early: number };
+  /** Sent the match's tick profile; only with `debug`. */
+  watching: boolean;
 }
 
 const seats = new Map<string, Seat>();
@@ -71,7 +83,8 @@ function welcome(seat: Seat): void {
     message: {
       t: 'welcome', you: seat.player.id, tick: game.time.steps, tickRate,
       sendEvery: match.sendEvery,
-      scene: sceneName(), signature: game.sceneSignature, full: seat.replicator.full()
+      scene: sceneName(), signature: game.sceneSignature, full: seat.replicator.full(),
+      ...(debug && { debug: true })
     }
   });
 }
@@ -125,7 +138,7 @@ function join(pid: string): void {
   }
   const meter = new ViolationMeter();
   const player = game.players.add(pid, { meter });
-  const fresh: Seat = { player, meter, gate: null, replicator: null, connected: false, leaveAt: null, reported: { missed: 0, late: 0, early: 0 } };
+  const fresh: Seat = { player, meter, gate: null, replicator: null, connected: false, leaveAt: null, reported: { missed: 0, late: 0, early: 0 }, watching: false };
   seats.set(pid, fresh);
   // An avatar from the scene's `world.player` object at a free spawn
   // point, before the match's own `join` sets up the rest of the player.
@@ -210,7 +223,19 @@ function end(reason: string): void {
 
 let lastScene = game.sceneManager.getCurrentScene();
 
-function tick(): void {
+/** A tick is one of the profiler's frames, begun `lateMs` after its time. */
+function tick(lateMs: number): void {
+  profiler.beginFrame();
+  try {
+    profiler.count(lateness, lateMs);
+    simulate();
+  } finally {
+    profiler.endFrame();
+    capturing?.tick();
+  }
+}
+
+function simulate(): void {
   if (game.sceneManager.loading) return;
   const scene = game.sceneManager.getCurrentScene();
   if (scene !== lastScene) {
@@ -227,22 +252,67 @@ function tick(): void {
   for (const seat of [...seats.values()]) {
     if (!seat.connected && seat.leaveAt !== null && tickNo >= seat.leaveAt) remove(seat.player.id);
   }
-  if (tickNo % match.sendEvery === 0) {
-    // Taken once: every client is served from the same list, each keeping
-    // the events its player can see. The tick's entity state is shared the
-    // same way — it is the same state whoever is being told.
-    const worldEvents = game.events.take();
-    const frame = new StateFrame();
-    for (const seat of seats.values()) {
-      if (!seat.connected) continue;
-      const message: ServerMessage & { t: 'state' } = { t: 'state', ...seat.replicator!.delta(worldEvents, frame) };
-      const report = gateReport(seat);
-      if (report) message.g = report;
-      post({ type: 'send', pid: seat.player.id, message });
-    }
-  }
+  if (tickNo % match.sendEvery === 0) profiler.measure(replicate, sendState);
+  if (debug && tickNo % DEBUG_EVERY === 0) sendDebug();
   // Four times a second: the watchdog's silence limit has to be longer than this.
-  if (tickNo % BEAT_EVERY === 0) post({ type: 'beat', tick: tickNo, entities: game.entities.size, players: seats.size });
+  if (tickNo % BEAT_EVERY === 0) post({ type: 'beat', tick: tickNo, entities: game.entities.size, players: seats.size, recording: profiler.level > 0 });
+}
+
+function sendState(): void {
+  // Taken once: every client is served from the same list, each keeping
+  // the events its player can see. The tick's entity state is shared the
+  // same way — it is the same state whoever is being told.
+  const worldEvents = game.events.take();
+  const frame = new StateFrame();
+  for (const seat of seats.values()) {
+    if (!seat.connected) continue;
+    const message: ServerMessage & { t: 'state' } = { t: 'state', ...seat.replicator!.delta(worldEvents, frame) };
+    const report = gateReport(seat);
+    if (report) message.g = report;
+    post({ type: 'send', pid: seat.player.id, message });
+  }
+}
+
+/** The newest frame a watching player was told of. */
+let debugSent = -1;
+function sendDebug(): void {
+  const watching = [...seats.values()].filter((seat) => seat.connected && seat.watching);
+  if (!watching.length || capturing) return;
+  // A capture or a full recorder freezes it; with debug on it records again.
+  if (profiler.frozen) profiler.unfreeze();
+  const snapshot = profiler.snapshot();
+  const frames = snapshot.frames.filter(({ frame }) => frame > debugSent);
+  if (!frames.length) return;
+  debugSent = frames.at(-1)!.frame;
+  const message = { t: 'debug' as const, ticks: frames.map(serverTick), report: profileReport({ ...snapshot, frames }) };
+  for (const seat of watching) post({ type: 'send', pid: seat.player.id, message });
+}
+
+function serverTick(frame: ProfiledFrame): ServerTick {
+  const zones: Record<string, number> = {};
+  for (const { name, ms, depth } of frame.zones) if (depth === 0) zones[name] = round(ms);
+  return { ms: round(frame.cpuMs), late: round(frame.counters['tick late'] ?? 0), zones };
+}
+
+const round = (ms: number) => Math.round(ms * 1000) / 1000;
+
+/** Recording, off between captures as in the browser unless `debug` keeps it on. */
+let capturing: { tick(): void } | null = null;
+function capture(ticks: number, level: Exclude<ProfilerLevel, 0>): void {
+  if (capturing) return;
+  let left = ticks;
+  profiler.level = 0;
+  profiler.level = level;
+  capturing = {
+    tick() {
+      if (--left > 0) return;
+      profiler.freeze();
+      post({ type: 'captured', snapshot: profiler.snapshot() });
+      profiler.level = 0;
+      profiler.level = BASE_LEVEL;
+      capturing = null;
+    }
+  };
 }
 
 const step = game.time.fixedTimestep * 1000;
@@ -253,7 +323,7 @@ function loop(): void {
   const owed = Math.floor((performance.now() - origin) / step) - done;
   const run = Math.min(owed, MAX_CATCH_UP);
   for (let i = 0; i < run && !stopped; i++) {
-    tick();
+    tick(performance.now() - (origin + (done + 1) * step));
     done++;
   }
   if (owed > MAX_CATCH_UP) origin = performance.now() - done * step;
@@ -275,6 +345,12 @@ port.on('message', (message: ToWorker) => {
       seat.connected = false;
       seat.leaveAt = game.time.steps + Math.round(match.reconnectSeconds * tickRate);
       if (match.reconnectSeconds === 0) remove(message.pid);
+      break;
+    }
+    case 'capture': capture(message.ticks, message.level); break;
+    case 'debug': {
+      const seat = seats.get(message.pid);
+      if (seat && debug) seat.watching = message.on;
       break;
     }
     // Called between ticks, so the thread never ends inside Rapier.

@@ -9,9 +9,10 @@ describe('envelopes', () => {
     expect(decodeEnvelope('{"t":"in","m":{"tick":1,"held":0}}')).toEqual({ ok: true, t: 'in', m: { tick: 1, held: 0 } });
     expect(decodeEnvelope('{"t":"do","m":null}').ok).toBe(true);
     expect(decodeEnvelope('{"t":"ping","m":12.5}').ok).toBe(true);
+    expect(decodeEnvelope('{"t":"debug","m":false}')).toEqual({ ok: true, t: 'debug', m: false });
   });
   for (const text of ['', 'not json', 'null', '[]', '5', '"in"', '{}', '{"t":"in"}', '{"m":1}',
-    '{"t":"in","m":1,"x":2}', '{"t":"admin","m":1}', '{"t":5,"m":1}', '{"t":"ping","m":"x"}', '{"t":"ping","m":null}',
+    '{"t":"in","m":1,"x":2}', '{"t":"admin","m":1}', '{"t":5,"m":1}', '{"t":"ping","m":"x"}', '{"t":"ping","m":null}', '{"t":"debug","m":1}',
     '{"__proto__":{"t":"in"},"m":1}']) {
     it(`refuses ${JSON.stringify(text)}`, () => expect(decodeEnvelope(text).ok).toBe(false));
   }
