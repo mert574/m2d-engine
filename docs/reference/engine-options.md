@@ -82,6 +82,7 @@
 | `game.physics` | The physics world. See [Physics API](./physics) |
 | `game.time` | The clocks, the simulation tick and timers. See [Time, ticks and timers](../guide/time) |
 | `game.profiler` | The frame recorder, off by default. See [Profiler](./profiler) |
+| `game.renderSwitches` | Every rendering feature that can be switched off, by cvar. See [switches](./profiler#switches) |
 | `game.rng` | Seeded random numbers for simulation code. See [Random numbers](#random-numbers) |
 | `game.camera` | The camera. See [Camera](../guide/camera) |
 | `game.input` | The input system. See [Input events](./input-events) |

@@ -24,6 +24,7 @@ import { SegmentTimer } from './webgl/segmentTimer.ts';
 import { WebGLSources } from './webgl/sources.ts';
 import type { Profiler } from '../profiler/profiler.ts';
 import { identityViewport } from '../viewport.ts';
+import { renderSwitch, type RenderSwitch } from './switches.ts';
 
 /** One entry of the shared transform/clip stack. */
 type StateEntry =
@@ -102,6 +103,16 @@ export class WebGLRenderer extends BaseRenderer {
   inScreenPass: boolean;
   #sources = new WebGLSources(this.profiler);
   #gpuTimer: SegmentTimer | null = null;
+  #switch = {
+    lights: renderSwitch('lights', 'The light map: ambient light and every light', ['light shadows']),
+    lightShadows: renderSwitch('light shadows', 'Lights blocked by shadow casters'),
+    bloom: renderSwitch('bloom', 'The bright pass and its blur'),
+    blur: renderSwitch('blur', 'The whole-world blur post effect'),
+    dropShadows: renderSwitch('drop shadows', 'The shadows of shapes, sprites and labels'),
+    text: renderSwitch('text', 'Every label and its shadow, rasterized or not'),
+    particles: renderSwitch('particles', 'Particle fields')
+  };
+  #switches = Object.values(this.#switch);
   canvas: HTMLCanvasElement | null;
   gl: WebGL2RenderingContext | null;
   imageSmoothing: boolean;
@@ -272,6 +283,8 @@ export class WebGLRenderer extends BaseRenderer {
 
   override get gpuClock(): string { return 'webgl2'; }
 
+  override get switches(): readonly RenderSwitch[] { return this.#switches; }
+
   override beginGpuFrame(frame: number): void {
     super.beginGpuFrame(frame);
     if (!this.#ready) return;
@@ -404,17 +417,23 @@ export class WebGLRenderer extends BaseRenderer {
     const effects = this.effectsPass!;
     const content = this.#contentRect();
     if (this.#effectsActive) {
-      const ambient = this.ambientLight ? parseColor(this.ambientLight) : [1, 1, 1, 1];
+      const ambient = this.ambientLight && this.#switch.lights.on ? parseColor(this.ambientLight) : [1, 1, 1, 1];
       this.#gpuTimer!.segment('lights');
       this.stats.drawCalls += effects.drawLights(this.lights, ambient, this.shadowCasters);
       this.#gpuTimer!.segment('post');
-      this.stats.drawCalls += effects.composite(this.postEffects, content);
+      this.stats.drawCalls += effects.composite(this.#switchedPost(), content);
     } else {
       this.#gpuTimer!.segment('post');
       this.stats.drawCalls += effects.present(content);
     }
     this.targetIsScene = false;
     this.#bindDefaultTarget();
+  }
+
+  #switchedPost(): PassPost | null {
+    const post = this.postEffects;
+    if (!post || (this.#switch.bloom.on && this.#switch.blur.on)) return post;
+    return { ...post, bloom: this.#switch.bloom.on ? post.bloom : undefined, blur: this.#switch.blur.on ? post.blur : undefined };
   }
 
   override beginScreenFrame(part: ScreenPart = 'UI'): void {
@@ -559,7 +578,7 @@ export class WebGLRenderer extends BaseRenderer {
    */
   #withShadow<T extends DrawCall>(options: T, draw: (options: T) => void): void {
     const shadow = options.shadow;
-    if (!shadow) {
+    if (!shadow || !this.#switch.dropShadows.on) {
       draw(options);
       return;
     }
@@ -756,7 +775,7 @@ export class WebGLRenderer extends BaseRenderer {
    * the matrix helpers, which would allocate per particle.
    */
   override drawParticles(options: ParticlesOptions): void {
-    if (!this.#ready || !options.image || !options.data) return;
+    if (!this.#ready || !this.#switch.particles.on || !options.image || !options.data) return;
     const entry = this.textures!.get(options.image);
     if (!entry) return;
 
@@ -856,7 +875,7 @@ export class WebGLRenderer extends BaseRenderer {
   }
 
   override drawLight(options: LightOptions): void {
-    if (!this.#ready || !this.#effectsActive) return;
+    if (!this.#ready || !this.#effectsActive || !this.#switch.lights.on) return;
     const { x, y, radius, color = '#ffffff', intensity = 1, angle, cone, shadows = false, z = 0, rise = 0, squash = 1 } = options;
     const m = this.#matrixFor(options);
     const [upX, upY] = screenUp(m);
@@ -885,7 +904,7 @@ export class WebGLRenderer extends BaseRenderer {
   }
 
   override drawShadowCaster(options: ShadowCasterOptions & PassOptions): void {
-    if (!this.#ready || !this.#effectsActive) return;
+    if (!this.#ready || !this.#effectsActive || !this.#switch.lights.on || !this.#switch.lightShadows.on) return;
     const m = this.#matrixFor(options);
     let points: Array<{ x: number; y: number }>;
     if (options.points) {
@@ -936,7 +955,7 @@ export class WebGLRenderer extends BaseRenderer {
 
   /** Whether this frame routes the world pass through the effects target. */
   get #effectsActive(): boolean {
-    return Boolean(this.ambientLight || this.postEffects);
+    return Boolean((this.ambientLight && this.#switch.lights.on) || this.postEffects);
   }
 
   override drawRect(options: RectOptions): void {
@@ -995,14 +1014,14 @@ export class WebGLRenderer extends BaseRenderer {
   }
 
   override drawText(options: TextOptions): void {
-    if (!this.#ready) return;
+    if (!this.#ready || !this.#switch.text.on) return;
     this.trackPrimitive('text');
 
     // Rasterize at the density the active pass is presented with: UI text
     // follows the display, world text follows the render resolution.
     const space = this.#passSpace();
     // A shadow's blur is the pass's, so a label's own shadow fits while the transform does not scale it.
-    const shadow = options.shadow && mat.isRigid(this.#matrixFor(options)) ? options.shadow : null;
+    const shadow = options.shadow && this.#switch.dropShadows.on && mat.isRigid(this.#matrixFor(options)) ? options.shadow : null;
     const entry = this.labels!.get(options, this.frameIndex, space.pixelWidth / space.width, shadow && (shadow.blur || 0));
     if (!entry) return;
     if (shadow) {

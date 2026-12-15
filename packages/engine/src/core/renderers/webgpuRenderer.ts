@@ -15,6 +15,7 @@ import { PostPipelines, PostPass } from './webgpu/post.ts';
 import { WebGPUSources, type RecordReason, type ShadowKind } from './webgpu/sources.ts';
 import type { Profiler } from '../profiler/profiler.ts';
 import { Frame3D, INSTANCE_FLOATS, LIGHT_FLOATS, MAX_LIGHTS } from './frame3d.ts';
+import { renderSwitch, type RenderSwitch } from './switches.ts';
 import type { Camera3DLike, FrameCamera, Geometry3D, Group, Light3D, Material3D, StaticBatch } from './frame3d.ts';
 
 /** The camera members this renderer reads; `FrameCamera` and `Camera3D` both satisfy it. */
@@ -236,6 +237,15 @@ export interface Stats3D extends RendererStats {
 
 export class WebGPURenderer extends BaseRenderer {
   #sources = new WebGPUSources(this.profiler);
+  #switch = {
+    sky: renderSwitch('sky', 'The sky behind the meshes'),
+    opaque: renderSwitch('opaque meshes', 'Opaque meshes in the main pass; their shadows stay'),
+    transparent: renderSwitch('transparent meshes', 'Blended meshes in the main pass; their shadows stay'),
+    particles: renderSwitch('particles', 'Particle fields'),
+    lights: renderSwitch('point and spot lights', 'Every point and spot light, and their shadows'),
+    rebakes: renderSwitch('environment rebakes', 'Baking the environment again when the sky changes; the first bake stays')
+  };
+  #switches = Object.values(this.#switch);
   /** Set by the base constructor and widened by this one's `Object.assign`. */
   declare stats: Stats3D;
   canvas: HTMLCanvasElement | null;
@@ -1055,6 +1065,8 @@ export class WebGPURenderer extends BaseRenderer {
 
   override get gpuClock(): string { return 'webgpu'; }
 
+  override get switches(): readonly RenderSwitch[] { return this.#switches; }
+
   override beginGpuFrame(frame: number): void {
     super.beginGpuFrame(frame);
     if (this.gpuTiming && this.device) this.#sources.gpu.begin(this.device);
@@ -1101,6 +1113,10 @@ export class WebGPURenderer extends BaseRenderer {
    */
   render(frame: Frame3D): void {
     super.beginFrame();
+    if (!this.#switch.lights.on) {
+      frame.lights = [];
+      frame.lightInfo = [];
+    }
     this.#advanceClock();
     const { profiler } = this;
     const zones = this.#sources;
@@ -1172,7 +1188,8 @@ export class WebGPURenderer extends BaseRenderer {
     for (const copy of layout.copies) {
       encoder.copyBufferToBuffer(copy.buffer, 0, this.instanceBuffer!, copy.offset * INSTANCE_BYTES, copy.count * INSTANCE_BYTES);
     }
-    if (this.environment!.update(encoder, frame, primary.sceneBindGroup!)) {
+    const environment = this.environment!;
+    if ((this.#switch.rebakes.on || !environment.baked) && environment.update(encoder, frame, primary.sceneBindGroup!)) {
       this.stats.stateChanges++;
       this.profiler.count(this.#sources.environmentBakes);
     }
@@ -1279,12 +1296,14 @@ export class WebGPURenderer extends BaseRenderer {
       }
     });
     pass.setBindGroup(0, view.sceneBindGroup);
-    pass.setPipeline(this.skyPipeline!);
-    pass.draw(3);
-    this.stats.drawCalls++;
+    if (this.#switch.sky.on) {
+      pass.setPipeline(this.skyPipeline!);
+      pass.draw(3);
+      this.stats.drawCalls++;
+    }
 
     this.stats.stateChanges += 2;
-    this.#drawGroupsBundled(pass, layout, 'main', passIndex, MAIN_BUNDLE, [view.sceneBindGroup!, this.lightingBindGroup!]);
+    if (this.#switch.opaque.on) this.#drawGroupsBundled(pass, layout, 'main', passIndex, MAIN_BUNDLE, [view.sceneBindGroup!, this.lightingBindGroup!]);
     // A bundle leaves the pass with no state; the blended groups and the
     // particles, drawn directly since their order changes every frame,
     // need the frame's groups again.
@@ -1293,10 +1312,10 @@ export class WebGPURenderer extends BaseRenderer {
     // Blended surfaces last, over the finished opaque depth, farthest
     // first. They share the view's cull and its indirect arguments, so
     // all this costs is a second walk of its groups.
-    const transparent = this.#transparentOrder(layout, camera);
+    const transparent = this.#switch.transparent.on ? this.#transparentOrder(layout, camera) : [];
     if (transparent.length) this.#drawGroups(pass, layout, 'transparent', passIndex, transparent);
     // Particles over everything, blended, tested against the opaque depth.
-    const particleCount = this.#writeParticles(frame, camera);
+    const particleCount = this.#switch.particles.on ? this.#writeParticles(frame, camera) : 0;
     if (particleCount) {
       pass.setPipeline(this.particlePipeline!);
       pass.setBindGroup(1, this.particleBindGroup);

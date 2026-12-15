@@ -204,8 +204,9 @@ npx playwright install chromium   # once, for test:browser
   `packages/editor-host/src/pipeline/`. The examples' `fetchPolyHaven.ts`
   and `compileModel.ts` wrap it with the lot's lists and paths.
 - A new renderer feature is mandatory for every backend, with its
-  conformance tests in the same change. Every backend must pass `npm test`,
-  which draws through them in Node.
+  conformance tests and a switch that turns it off
+  (`docs/contributing/renderer-backend.md`) in the same change. Every
+  backend must pass `npm test`, which draws through them in Node.
 - Anything attached to `window` or `document` keeps a stable handler
   reference so `destroy()` can remove it.
 - Tooling runs on Windows, macOS and Linux: npm scripts call Node scripts,

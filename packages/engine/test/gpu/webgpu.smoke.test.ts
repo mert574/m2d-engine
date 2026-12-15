@@ -11,6 +11,7 @@ import { StaticBatch } from '../../src/core/renderers/frame3d.ts';
 import { SCENE_VERSION } from '../../src/core/sceneLoader.ts';
 import { createCanvasElement } from '../../src/testing/environment.ts';
 import { describeGpuTimingConformance } from '../conformance/gpuTiming.ts';
+import { describeSwitchConformance } from '../conformance/switches.ts';
 import { makeRedBlueBitmap } from '../helpers/fixtures.ts';
 import type { Animator3D } from '../../src/core/animator3d.ts';
 import type { PointerMove } from '../../src/constraints/pointerMove.ts';
@@ -132,6 +133,12 @@ describe('WebGPU in the test environment', () => {
 
 describe('the 3D renderer, its HUD included', () => {
   beforeAll(() => initWebGPU());
+
+  describeSwitchConformance('WebGPURenderer', () => {
+    const renderer = quiet(new WebGPURenderer());
+    renderer.init(canvasInDocument(48, 36), { width: 48, height: 36 });
+    return renderer;
+  });
 
   describeGpuTimingConformance('WebGPURenderer', {
     clocks: ['webgpu', 'webgl2'],

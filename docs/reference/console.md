@@ -76,6 +76,7 @@ Prefixes follow the Quake convention the completion is built around: `r_` render
 | `prof` | number 0–2 | | The [profiler](./profiler)'s level: 0 off, 1 records, 2 also times each [class](./profiler#class-costs) and slows the frame |
 | `prof_freeze` | boolean | | Keep the recorded frames and stop recording. Turning it off records again from empty |
 | `prof_budget` | number | | Freeze the recording when a frame takes longer than this many milliseconds. 0 is no budget |
+| `r_dbg_*` | boolean | | One per rendering feature: off skips its work, to measure what it costs. See [switches](./profiler#switches) |
 | `net_log` | number 0–2 | | Net logging: 0 silent, 1 the connection's life, 2 leads, corrections and rates |
 | `net_predict` | boolean | | Run the local avatar's movement early instead of waiting for the server |
 | `net_interp` | number | | Extra ticks to draw remote entities behind the server, on top of the usual delay |

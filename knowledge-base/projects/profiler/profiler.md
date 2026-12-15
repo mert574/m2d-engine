@@ -7,7 +7,7 @@ Goal: say exactly what a slow frame spent its time on, in 2D and 3D, and use tha
 As of 15 Dec 2026, on the branch `profiler`, not merged:
 
 - **Done:** milestones 1 to 3 (phases 1 to 10), and the fixes that came out of them: 2D batch storage, blur and label shadows, the 3D environment bake. The record has each one's numbers.
-- **Next in the plan:** phase 11, pass switches. Not started.
+- **Milestone 4:** phase 11, pass switches, is done (15 Dec 2026). Next is phase 12, automatic costs.
 - **Settled at the checkpoint after milestone 3** (owner, 15 Dec 2026): milestone 6 starts with phase 15, shader switches, since post effects were the largest costs found and only that phase prices the composite's effects. The branch merges when the project is done, fixes included; there is no rush.
 - **A second machine, 15 Dec 2026:** on Windows with an RTX 5080, `npm test` and the browser tier pass, and the benchmark has a baseline and phase 10's comparisons. The record has the numbers: the 2D fixes gain nothing there, and the 3D frame has time no timer names.
 
@@ -59,7 +59,7 @@ Six milestones, each a layer on the ones before it (owner, 14 Dec 2026; the rule
 | **1. Foundation** | 1 Recorder; 2 Renderer contract | Somewhere to put every measurement, and the way renderers report theirs | Done |
 | **2. Instrument the frame** | 3 CPU zones; 4 Counters; 5 3D GPU spans; 6 2D GPU spans and the HUD; 7 Class costs | Every measurement of a frame, CPU and GPU, 2D and 3D | Done |
 | **3. Measure and investigate** | 8 Benchmark; 9 Comparing commits; 10 Investigation | Repeatable numbers, a baseline, and where the slowdown came from | Done |
-| **4. Price each feature** | 11 Pass switches; 12 Automatic costs | What each rendering feature costs | Not started |
+| **4. Price each feature** | 11 Pass switches; 12 Automatic costs | What each rendering feature costs | Phase 11 done |
 | **5. Everyday tools** | 13 Overlay; 14 Export and the MCP tool | A tool anyone can open when a game feels slow | Not started |
 | **6. Full coverage** | 15 Shader switches; 16 Render target switches; 17 GPU memory; 18 The server; 19 The CI workflow, disabled | Everything can be switched off and measured, and CI is ready once it has a machine | Not started |
 
@@ -445,5 +445,19 @@ Ryzen 7 7800X3D, RTX 5080, Chrome 159; ANGLE on Direct3D 11 for WebGL2, D3D12 fo
 - **The 3D frame is 3 to 10 ms more than its CPU and GPU times add up to**: yard 4.09 ms with 0.55 of CPU and 0.25 of GPU, lot 12.2 with 2.2 and 1.4. On the Mac the lot's parts did add up. In the backlog.
 
 Baseline at `28aadc5`, 1280x720, 3 repeats, frame and CPU in ms: showcase 6.79 and 5.53, facility 3.26 and 2.49, circuit 1.63 and 0.74, yard 4.09 and 0.55, lot 12.17 and 2.24.
+
+### Phase 11, pass switches (15 Dec 2026)
+
+`core/renderers/switches.ts`, `renderer.switches` and `whenSwitched()`, `game.renderSwitches`, the `r_dbg_*` cvars. Tested in `test/gpu/engine/renderSwitches.test.ts` and `test/conformance/switches.ts`. Decisions a later phase meets:
+
+- **A switch is an object with an `on` field that the backend reads** once per pass or draw. The engine makes each an `r_dbg_` cvar, never saved. The engine owns two of its own: `hud` (the scene's UI, in 2D and 3D) and `tile layers` (2D).
+- **Off is the frame of a scene that never used the feature.** The 2D test compares draw counts with that frame, so leftover work fails it. Three 3D switches cannot be held to that: no scene goes without a sky, and opaque and transparent meshes keep casting shadows.
+- **What is left when a switch is off:** 2D lights still clear the light map to white when post effects run, and 3D environment rebakes keep the first bake.
+- **3D lights go before anything plans for them**: the frame's lights are emptied as rendering starts, so their shadow passes and uploads go too.
+- **`game.renderSwitches` lists the player's post-stage toggles too** (`r_taa`, `r_ao`, `r_dof`, `r_motionblur`, `r_autoexposure`, `r_bloom`). They are saved settings, so phase 12 must set them without writing storage: `cvars.set` saves them today.
+- **Not listed:** `r_film`, a strength whose pass still runs (phase 15), and `r_shadows`, a level. A 3D game's HUD backend's own switches (text, drop shadows) are not exposed; `hud` covers the HUD whole.
+- **Every switch applies on the next frame**, so `whenSwitched()` resolves at once. Phase 15's compiled shaders are the first to wait.
+- Two switches broken on purpose (text, 3D particles) failed their tests.
+- **The switches cost nothing measurable while on.** `8264465` against the phase, recording off, RTX 5080, 3 repeats of 30 frames: facility, circuit and yard, nothing beyond the noise. The yard's `frame` moved most, 4.11 to 4.42 ms, within its spread; its CPU and GPU did not move.
 
 Related: [[3d]], [[upscaling]], [[working-style]], [[code-style]]

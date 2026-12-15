@@ -85,6 +85,25 @@ A backend with zones or counters of its own overrides `attachProfiler(profiler)`
 
 While `gpuTiming` is `false` the backend makes no query and reads nothing back. It is decided as the frame begins and does not change inside it. A backend that draws through a second one gives it the same `gpuAskers` and passes both calls on, as the 3D renderer does for its HUD.
 
+## Switches
+
+A new rendering feature ships with a switch that turns it off, so its cost can be measured. A switch skips the feature's work: its passes, its draws and what it uploads. Setting a strength to 0 is not a switch while the pass still runs.
+
+```ts
+import { renderSwitch, type RenderSwitch } from './switches.ts';
+
+#switch = { glow: renderSwitch('glow', 'The glow around bright sprites') };
+#switches = Object.values(this.#switch);
+
+override get switches(): readonly RenderSwitch[] { return this.#switches; }
+```
+
+The code that does the work reads `this.#switch.glow.on`, once per pass or per draw and never per vertex. `takes` names the backend's other switches that go off with it. The engine makes each switch an `r_dbg_` cvar.
+
+Override `whenSwitched()` when a switch takes frames to apply, for example because a shader compiles first. It resolves once every frame drawn after it obeys the switches.
+
+The conformance harness checks that the switches start on and have names of their own. Add a test beside the backend that the work goes when the switch is off and comes back when it is on, as `test/gpu/engine/renderSwitches.test.ts` does.
+
 ## Draw primitives
 
 Every draw method receives one options object. The shapes and defaults are in the [renderer API reference](../reference/renderer#primitives). Each method must:

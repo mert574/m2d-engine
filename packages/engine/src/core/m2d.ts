@@ -63,6 +63,8 @@ import type { Token, TokenTree } from './ui/theme.ts';
 import type { NetClient } from '../net/client.ts';
 import type { IntentSet } from '../net/intents.ts';
 import type { Baseline } from '../net/replication.ts';
+import { renderSwitch, switchCvar } from './renderers/switches.ts';
+import type { RenderSwitch } from './renderers/switches.ts';
 
 /** Restart and menu keys on the game-over screen, by physical key code. */
 const KEY_RESTART = 'KeyR';
@@ -307,6 +309,14 @@ export type GameRenderer = BaseRenderer & Partial<Pick<WebGPURenderer,
   'uiBackend' | 'effects' | 'shadowQuality' | 'setShadowQuality' | 'fullscreenElement' | 'transcodeTarget' |
   'createFrame' | 'render' | 'createView' | 'resizeView' | 'removeView' | 'unloadModel'>>;
 
+/** A rendering feature the cvar `cvar` switches off. See `M2D.renderSwitches`. */
+export interface GameSwitch {
+  cvar: string;
+  description: string;
+  /** The cvars of the switches that go off with it. */
+  takes: readonly string[];
+}
+
 /** A live view of the world beside the game's own canvas. See `M2D.addView`. */
 export type GameView =
   | { dimensions: 2; canvas: HTMLCanvasElement; camera: Camera; renderer: BaseRenderer }
@@ -504,6 +514,9 @@ export class M2D {
   console!: DevConsole | null;
   statsHotkey?: () => void;
   layers!: LayerManager;
+  #hud = renderSwitch('HUD', "The scene's UI; menus, the readout and other overlays stay");
+  /** Every rendering feature that can be switched off to see its cost, by cvar. None is ever saved. */
+  renderSwitches: readonly GameSwitch[] = [];
   fonts?: UIFontsResult;
   /** Game time (pauses, scales), wall time (does neither) and the timers on both. */
   time!: Time;
@@ -759,6 +772,7 @@ export class M2D {
     }
 
     this.layers = new LayerManager();
+    this.#registerSwitchCvars();
     this.layers.setGame(this);
   }
 
@@ -1146,6 +1160,32 @@ export class M2D {
   }
 
   /** None persists: a game always starts unprofiled. */
+  /**
+   * An `r_dbg_` cvar for each switch of the renderer and the engine, and the
+   * effect toggles the player also has. Debug switches are never saved and
+   * never in the settings menu.
+   */
+  #registerSwitchCvars(): void {
+    const own = [...this.renderer.switches, this.#hud, ...(this.renderer.dimensions === 2 ? [this.layers.switch] : [])];
+    for (const each of own) {
+      this.cvars.register(switchCvar(each.name), {
+        type: 'boolean',
+        default: true,
+        description: `Debug: ${each.description}. Off skips its work, to measure what it costs`,
+        get: () => each.on,
+        set: (value) => {
+          each.on = value;
+          this.invalidate();
+        }
+      });
+    }
+    const effects = ['r_taa', 'r_ao', 'r_dof', 'r_motionblur', 'r_autoexposure', 'r_bloom'].filter((name) => this.cvars.has(name));
+    this.renderSwitches = [
+      ...own.map((each: RenderSwitch) => ({ cvar: switchCvar(each.name), description: each.description, takes: each.takes.map(switchCvar) })),
+      ...effects.map((cvar) => ({ cvar, description: this.cvars.describe(cvar)!.description, takes: [] }))
+    ];
+  }
+
   #registerProfilerCvars(): void {
     const { cvars } = this;
 
@@ -1945,6 +1985,7 @@ export class M2D {
   }
 
   drawUI(currentScene: Scene, deltaTime = 0): void {
+    if (!this.#hud.on) return;
     this.uiRenderer.beginFrame();
     currentScene.drawUI(deltaTime);
     this.uiRenderer.endFrame();

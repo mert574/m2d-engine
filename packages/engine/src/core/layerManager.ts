@@ -3,6 +3,7 @@ import type { M2D } from './m2d.ts';
 import type { Projection } from './projection.ts';
 import type { SpriteSheet } from './spriteSheet.ts';
 import type { ZoneId } from './profiler/profiler.ts';
+import { renderSwitch } from './renderers/switches.ts';
 
 /**
  * Tiled layers: a spritesheet frame repeated on a grid, drawn under the
@@ -63,6 +64,7 @@ export interface LayerOptions {
 export class LayerManager {
   layers: Array<[string, TileLayer]>;
   game: M2D | null;
+  readonly switch = renderSwitch('tile layers', 'Every tile layer and the background');
 
   constructor() {
     this.layers = [];
@@ -112,6 +114,7 @@ export class LayerManager {
 
   /** Draw one layer, parallax applied and tiles off the view skipped. */
   drawOne(layer: TileLayer): void {
+    if (!this.switch.on) return;
     const draw = () => {
       if (this.game?.projection) this.#drawProjected(layer, this.game.projection);
       else this.#drawFlat(layer);

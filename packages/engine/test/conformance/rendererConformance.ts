@@ -7,6 +7,7 @@ import {
   differsFrom
 } from '../helpers/pixels.ts';
 import { describeGpuTimingConformance } from './gpuTiming.ts';
+import { describeSwitchConformance } from './switches.ts';
 import { PARTICLE_STRIDE } from '../../src/core/renderers/baseRenderer.ts';
 import type {
   BaseRenderer, CameraView, Filter, HitShape, ImageOptions, PathOptions, SpriteOptions, TextOptions, TextStyle
@@ -63,6 +64,12 @@ export function describeRendererConformance<Target extends HTMLCanvasElement>(ha
   const W = 200;
   const H = 120;
   const BG = '#000000';
+
+  describeSwitchConformance(harness.name, () => {
+    const renderer = harness.createRenderer();
+    renderer.init(harness.createTarget(W, H), { width: W, height: H });
+    return renderer;
+  });
 
   describeGpuTimingConformance(harness.name, {
     clocks: [harness.createRenderer().gpuClock],

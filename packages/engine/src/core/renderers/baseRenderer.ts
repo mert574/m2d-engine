@@ -63,6 +63,7 @@ import type { SpriteSheet } from '../spriteSheet.ts';
 import type { Geometry } from './geometry/primitives.ts';
 import { Profiler } from '../profiler/profiler.ts';
 import type { GpuAsker, GpuTimes } from '../profiler/profiler.ts';
+import type { RenderSwitch } from './switches.ts';
 
 /**
  * Floats per particle in a `drawParticles` buffer:
@@ -638,6 +639,17 @@ export class BaseRenderer {
       if (asker.wantsGpuTimes) asker.addGpuFrame?.({ frame, clock: this.gpuClock, times });
     }
   }
+
+  // === Switches ===
+
+  /**
+   * Every feature of this backend that can be switched off, all on to start.
+   * A new rendering feature ships with one.
+   */
+  get switches(): readonly RenderSwitch[] { return []; }
+
+  /** Resolves once every frame drawn from now on obeys the switches as they are set. */
+  whenSwitched(): Promise<void> { return Promise.resolve(); }
 
   /**
    * Begin a new world frame. Clears the world to opaque black so no content

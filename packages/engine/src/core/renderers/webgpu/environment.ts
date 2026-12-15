@@ -175,6 +175,10 @@ export class Environment {
    * Re-bake if what the sky is made of changed. Encodes into `encoder`,
    * ahead of the frame's own passes. Returns whether a bake happened.
    */
+  get baked(): boolean {
+    return this.key !== null;
+  }
+
   update(encoder: GPUCommandEncoder, frame: Frame3D, sceneBindGroup: GPUBindGroup): boolean {
     const key = skyKey(frame);
     if (key === this.key) return false;

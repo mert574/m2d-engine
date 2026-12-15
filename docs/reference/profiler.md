@@ -199,6 +199,36 @@ WebGL2 times need the `EXT_disjoint_timer_query_webgl2` extension, which not eve
 
 A frame that drew no world answers with no spans.
 
+## Switches
+
+Each rendering feature can be switched off to see what it costs. Off skips the feature's work: its passes, its draws and what it uploads. Each switch is a boolean cvar named `r_dbg_` and the feature. All are on to start, none is saved and none is in the settings menu.
+
+```text
+r_dbg_bloom 0
+r_dbg_bloom 1
+```
+
+| Cvar | Dimensions | Off skips |
+| --- | --- | --- |
+| `r_dbg_lights` | 2D | The light map: ambient light and every light. Light shadows go with it |
+| `r_dbg_light_shadows` | 2D | Lights blocked by shadow casters. The lights draw unshadowed |
+| `r_dbg_bloom` | 2D | The bright pass and its blur |
+| `r_dbg_blur` | 2D | The `blur` post effect |
+| `r_dbg_drop_shadows` | 2D | The shadows of shapes, sprites and labels |
+| `r_dbg_text` | 2D | Every label and its shadow |
+| `r_dbg_particles` | 2D and 3D | Particle fields |
+| `r_dbg_tile_layers` | 2D | Every tile layer and the background |
+| `r_dbg_sky` | 3D | The sky behind the meshes |
+| `r_dbg_opaque_meshes` | 3D | Opaque meshes in the main pass. Their shadows stay |
+| `r_dbg_transparent_meshes` | 3D | Blended meshes in the main pass. Their shadows stay |
+| `r_dbg_point_and_spot_lights` | 3D | Every point and spot light and their shadows |
+| `r_dbg_environment_rebakes` | 3D | Baking the environment again when the sky changes. The first bake stays |
+| `r_dbg_hud` | 2D and 3D | The scene's UI. Menus, the readout and other overlays stay |
+
+`game.renderSwitches` lists every switch of the game as `{ cvar, description, takes }`, where `takes` holds the cvars of the switches that go off with it. In a 3D game it also lists the post stages the player can turn off: `r_taa`, `r_ao`, `r_dof`, `r_motionblur`, `r_autoexposure` and `r_bloom`. Those are saved settings.
+
+A renderer's own switches are `renderer.switches`. `renderer.whenSwitched()` resolves once every frame drawn from then on obeys them.
+
 ## The snapshot
 
 `{ version, level, frozen, sources, frames }`. `sources` describes each counter, gauge and table. `frames` is oldest first and leaves out the frame still open.

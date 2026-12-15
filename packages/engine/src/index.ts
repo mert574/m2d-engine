@@ -4,7 +4,7 @@
 // `/renderers`, `/net`, `/nav`, `/quality`, `/testing`); nothing else
 // in the package is public.
 export { M2D } from './core/m2d.ts';
-export type { GameCamera, GameRenderer, GameView, M2DOptions, PrefabTemplate, ResolvedOptions, SpawnSpec } from './core/m2d.ts';
+export type { GameCamera, GameRenderer, GameSwitch, GameView, M2DOptions, PrefabTemplate, ResolvedOptions, SpawnSpec } from './core/m2d.ts';
 export { Entity } from './core/entity.ts';
 export type { ActorBody, ActorOptions, ActorSprite, ConstraintNameMap } from './core/entity.ts';
 export { Constraint, KEY_BINDINGS } from './core/constraint.ts';
