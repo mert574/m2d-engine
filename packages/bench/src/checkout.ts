@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { constants, existsSync } from 'node:fs';
 import { copyFile, mkdir, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 
 export interface Checkout {
   folder: string;
@@ -20,7 +20,8 @@ export async function checkOut(repo: string, revision: string, parent: string): 
   await mkdir(unfinished, { recursive: true });
   const archive = `${unfinished}.tar`;
   execFileSync('git', ['archive', '--format=tar', `--output=${archive}`, commit], { cwd: repo });
-  execFileSync('tar', ['-xf', archive, '-C', unfinished]);
+  // GNU tar reads `C:` in a path as a remote host, so it is given none.
+  execFileSync('tar', ['-xf', relative(unfinished, archive)], { cwd: unfinished });
   await rm(archive);
   await writeFile(join(unfinished, '.gitignore'), '*\n');
   installDependencies(unfinished);
