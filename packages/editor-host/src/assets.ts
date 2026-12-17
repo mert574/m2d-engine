@@ -28,7 +28,7 @@ import type { CompileReply } from './pipeline/compileJob.ts';
 import type { AssetType } from './pipeline/polyhaven.ts';
 import type { Project } from './project.ts';
 
-export type AssetKind = 'model' | 'image' | 'environment' | 'audio' | 'navmesh';
+export type AssetKind = 'model' | 'image' | 'texture' | 'environment' | 'audio' | 'navmesh';
 
 export interface AssetFile {
   /** Project-relative, forward slashes. */
@@ -75,6 +75,7 @@ export interface Job {
 const KINDS: Record<string, AssetKind> = {
   '.glb': 'model', '.gltf': 'model',
   '.png': 'image', '.jpg': 'image', '.jpeg': 'image', '.webp': 'image',
+  '.ktx2': 'texture',
   '.hdr': 'environment',
   '.wav': 'audio', '.mp3': 'audio', '.ogg': 'audio',
   '.navmesh': 'navmesh'
