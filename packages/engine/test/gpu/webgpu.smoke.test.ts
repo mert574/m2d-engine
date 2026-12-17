@@ -77,6 +77,21 @@ function quiet(renderer: WebGPURenderer) {
 }
 
 /**
+ * Stops the renderer's clock: each frame sees the time the test has moved
+ * it to, however long the GPU takes to draw and read back (over a second a
+ * frame on a software driver). Returns the function that moves it on.
+ */
+function stopClock(renderer: WebGPURenderer): (seconds: number) => void {
+  let elapsed = 10;
+  const render = renderer.render.bind(renderer);
+  renderer.render = (frame) => {
+    renderer.startTime = performance.now() - elapsed * 1000;
+    render(frame);
+  };
+  return (seconds) => { elapsed += seconds; };
+}
+
+/**
  * Every group drawn in every pass the plan issues, as before draws were
  * skipped, and no view's fading draws: for a test that counts draws to see
  * which passes there are.
@@ -398,7 +413,7 @@ describe('the 3D renderer', () => {
     // At z 0 the ball covers 0.27 of the view, above the boundary; at z -1.5, 0.19, below it.
     const boundary = 0.8 * 0.5 / (Math.hypot(1, 3) * Math.tan(Math.PI / 6));
     const NEAR = 0, FAR = -1.5;
-    const later = (seconds: number) => { renderer.startTime -= seconds * 1000; };
+    const later = stopClock(renderer);
     const colours = async (z: number, lamp = false) => {
       const frame = renderer.createFrame();
       frame.setCamera(camera);
@@ -468,7 +483,7 @@ describe('the 3D renderer', () => {
     const coarse = new StaticBatch(sphere(), null, 1, [0, boundary]);
     fine.push({ position: { x: 0, y: 0.5, z: 0 }, color: [1, 0, 0], roughness: 1 });
     coarse.push({ position: { x: 0, y: 0.5, z: 0 }, color: [0, 0, 1], roughness: 1 });
-    const later = (seconds: number) => { renderer.startTime -= seconds * 1000; };
+    const later = stopClock(renderer);
     // From z 3 the ball is above the boundary, from 4.5 below it.
     const colours = async (cameraZ: number) => {
       const frame = renderer.createFrame();
@@ -507,7 +522,7 @@ describe('the 3D renderer', () => {
     // Ground cover's last level: drawn down to its draw distance, not to the horizon.
     const last = new StaticBatch(sphere(), null, 1, [boundary, Infinity]);
     last.push({ position: { x: 0, y: 0.5, z: 0 }, color: [1, 0, 0], roughness: 1 });
-    const later = (seconds: number) => { renderer.startTime -= seconds * 1000; };
+    const later = stopClock(renderer);
     const red = async (cameraZ: number) => {
       const frame = renderer.createFrame();
       frame.setCamera(cameraAt(W, H, { x: 0, y: 1.5, z: cameraZ }));

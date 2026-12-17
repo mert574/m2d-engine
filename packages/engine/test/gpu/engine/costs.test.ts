@@ -40,6 +40,9 @@ describe('measuring what each feature costs a game', () => {
       while (performance.now() < until);
       drawSprite(options);
     };
+    // Mesa's llvmpipe times a query on the CPU's clock, so its GPU column would count the wait above.
+    const reportGpuTimes = played.renderer.reportGpuTimes.bind(played.renderer);
+    played.renderer.reportGpuTimes = (frame) => reportGpuTimes(frame, 'unavailable');
     played.lastTime = 1000;
     const settings = played.renderSwitches.map(({ cvar }) => played.cvars.get(cvar));
 
